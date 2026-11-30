@@ -4,7 +4,7 @@ import test from 'node:test';
 import {
   createSmtpTransport, createSmtpNotificationsRouter, processSmtpDelivery, resolvePinnedSmtp,
 } from '../src/notifications/smtp-delivery.mjs';
-import { HONORARIUM_RECIPIENTS, smtpSettingsFields } from '../src/notifications/smtp-store.mjs';
+import { HONORARIUM_RECIPIENTS, SmtpMySqlStore, smtpSettingsFields } from '../src/notifications/smtp-store.mjs';
 
 const fakeSettings = {
   enabled: true, host: 'smtp.test.example', port: 587, username: 'equipe', password: 'secret-for-test-only',
@@ -118,4 +118,29 @@ test('rota SMTP exige administração da Tecnologia e nunca retorna senha', asyn
   assert(!JSON.stringify(result.body).includes(fakeSettings.password));
   assert.deepEqual(await router.handleHttp({ ...context, user, req: { method: 'POST' }, route: '/notifications/smtp/verify' }),
     { status: 200, body: { ok: true } });
+});
+
+
+test('a fila de honorários revalida a visibilidade da empresa antes de ler a mensagem para envio', async () => {
+  const document = '11222333000181';
+  const email = HONORARIUM_RECIPIENTS[0].email;
+  const seen = [];
+  const pool = {
+    async execute(sql) {
+      seen.push(sql);
+      if (sql.includes('FROM platform_honorarium_deliveries WHERE status')) return [[{ id: 'delivery', dossier_id: 'dossier', fee_version: 1, recipient: email, attempts: 0 }]];
+      if (sql.includes('SELECT company_cnpj FROM platform_dossiers')) return [[{ company_cnpj: document }]];
+      if (sql.includes('FROM platform_users WHERE')) return [[{ id: 'director', email, role: 'admin', active: 1, module_grants: '{"diretoria":"view"}' }]];
+      if (sql.includes('COALESCE(c.cnpj,p.document_number)')) return [[{ client_id: 'company', document, cnpj: document }]];
+      if (sql.includes('SELECT c.cnpj FROM platform_companies')) return [[]];
+      if (sql.startsWith('UPDATE platform_honorarium_deliveries')) return [{ affectedRows: 1 }];
+      assert.fail('Consulta inesperada');
+    },
+  };
+  const store = new SmtpMySqlStore({ pool, transaction: fn => fn(pool) });
+  await assert.rejects(store.queueHonorarium(pool, { id: 'dossier', version: 1, companyCnpj: document }), { code: 'HONORARIUM_NO_RECIPIENTS' });
+  const job = await store.claimDelivery();
+  assert.equal(job.allowed, false);
+  assert.equal(job.message, undefined);
+  assert.ok(!seen.some(sql => sql.includes('FROM platform_honorarium_messages')));
 });

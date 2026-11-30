@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
-import { canAccessWorkItemCompany } from '../platform/policy.mjs';
+import { canAccessWorkItemCompany, companyScope } from '../platform/policy.mjs';
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS platform_marketing_metrics (
@@ -56,7 +56,7 @@ function metricRecord(row) {
 }
 
 function visibleScope(user) {
-  const portfolio = user.role === 'admin' ? null : user.companyCnpjs || [];
+  const portfolio = companyScope(user);
   if (portfolio === null) return { predicate: `(metric.task_id IS NULL OR task.module = 'marketing')`, params: [] };
   const allowed = portfolio.length ? ` OR task.company_cnpj IN (${portfolio.map(() => '?').join(',')})` : '';
   return {

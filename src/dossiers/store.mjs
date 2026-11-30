@@ -111,8 +111,14 @@ function dossierColumns(dossier) {
 }
 
 function scope(user, values, { links = false } = {}) {
-  if (user.role === 'admin') return '1=1';
-  const companies = Array.isArray(user.companyCnpjs) ? user.companyCnpjs : [];
+  if (user.role === 'admin') {
+    const hidden = user.hiddenCompanyDocuments || [];
+    if (!hidden.length) return '1=1';
+    values.push(...hidden);
+    const visible = `company_cnpj NOT IN (${hidden.map(() => '?').join(',')})`;
+    return links ? `(company_cnpj IS NULL OR ${visible})` : visible;
+  }
+  const companies = (user.companyCnpjs || []).filter(cnpj => canAccessCompany(user, cnpj));
   if (!companies.length) return '1=0';
   values.push(...companies);
   const byCompany = `company_cnpj IN (${companies.map(() => '?').join(',')})`;
@@ -121,8 +127,13 @@ function scope(user, values, { links = false } = {}) {
   return `(${byCompany} AND created_by = ?)`;
 }
 
+function containsRestrictedAffiliate(user, dossier) {
+  return dossier.filiais?.some(affiliate => user.hiddenCompanyDocuments?.includes(affiliate.cnpj));
+}
+
 function checkDossier(row, user, revision) {
-  if (!row || !canAccessCompany(user, row.company_cnpj)) {
+  if (!row || !canAccessCompany(user, row.company_cnpj) || user.hiddenCompanyDocuments?.includes(row.company_cnpj)
+    || (row.dossier_json && containsRestrictedAffiliate(user, JSON.parse(row.dossier_json)))) {
     throw new ApiError(404, 'DOSSIER_NOT_FOUND', 'Dossiê não encontrado.');
   }
   if (revision !== undefined && row.revision !== revision) {
@@ -137,7 +148,7 @@ function requireOpen(row) {
 }
 
 function companyScope(user, companyCnpj) {
-  if (!canAccessCompany(user, companyCnpj)) {
+  if (!canAccessCompany(user, companyCnpj) || user.hiddenCompanyDocuments?.includes(companyCnpj)) {
     throw new ApiError(403, 'DOSSIER_COMPANY_SCOPE', 'Selecione uma empresa da sua carteira.');
   }
 }
@@ -160,8 +171,10 @@ async function liveLink(executor, token, lock = false) {
 
 async function getCompany(executor, cnpj, lock = false) {
   const selection = /^\d{14}$/.test(cnpj)
-    ? 'SELECT active FROM platform_companies WHERE cnpj = ?'
-    : 'SELECT active FROM platform_client_profiles WHERE document_number = ?';
+    ? `SELECT c.active, r.client_id AS restricted FROM platform_companies c
+        LEFT JOIN platform_client_restrictions r ON r.client_id = c.id WHERE c.cnpj = ?`
+    : `SELECT p.active, r.client_id AS restricted FROM platform_client_profiles p
+        LEFT JOIN platform_client_restrictions r ON r.client_id = p.id WHERE p.fiscal_cnpj IS NULL AND p.document_number = ?`;
   const [[company]] = await executor.execute(selection + (lock ? ' FOR UPDATE' : ''), [cnpj]);
   return company;
 }
@@ -180,7 +193,7 @@ async function checkLiveLinkScope(executor, link, companyCnpj, lock = false) {
     || (companyCnpj && !canAccessCompany(issuer, companyCnpj))) throw expiredLink();
   if (companyCnpj) {
     const company = await getCompany(executor, companyCnpj, lock);
-    if (company && !company.active) throw expiredLink();
+    if (company && (!company.active || company.restricted)) throw expiredLink();
   }
 }
 
@@ -262,6 +275,7 @@ export function createDossierStore({ platformStore, smtpStore }) {
 
     async create(user, dossier) {
       companyScope(user, dossier.empresa.cnpj);
+      if (containsRestrictedAffiliate(user, dossier)) throw new ApiError(403, 'DOSSIER_COMPANY_SCOPE', 'Filial ou coligada indisponível.');
       return platformStore.transaction(async connection => {
         const record = await insertDossier(connection, user._id, dossier, 'internal', null);
         await platformStore.insertAudit(connection, 'dossier.create', user._id, record.id);
@@ -276,6 +290,8 @@ export function createDossierStore({ platformStore, smtpStore }) {
         // Acquire the protocol locks in the same order for overlapping batches.
         const orderedItems = [...items].sort((a, b) => a.protocolo.localeCompare(b.protocolo));
         for (const { protocolo, createdAt, dossier } of orderedItems) {
+          companyScope(user, dossier.empresa.cnpj);
+          if (containsRestrictedAffiliate(user, dossier)) throw new ApiError(403, 'DOSSIER_COMPANY_SCOPE', 'Filial ou coligada indisponível.');
           const id = randomUUID();
           const date = new Date(createdAt);
           await connection.execute(INSERT_DOSSIER + ' ON DUPLICATE KEY UPDATE protocol = protocol',
@@ -296,6 +312,7 @@ export function createDossierStore({ platformStore, smtpStore }) {
     },
 
     async update(user, id, revision, dossier) {
+      if (containsRestrictedAffiliate(user, dossier)) throw new ApiError(403, 'DOSSIER_COMPANY_SCOPE', 'Filial ou coligada indisponível.');
       return platformStore.transaction(async connection => {
         const row = await dossierRow(connection, id, true);
         checkDossier(row, user, revision);
@@ -382,6 +399,7 @@ export function createDossierStore({ platformStore, smtpStore }) {
       await platformStore.transaction(async connection => {
         if (companyCnpj) {
           const company = await getCompany(connection, companyCnpj, true);
+          if (company?.restricted) throw new ApiError(403, 'DOSSIER_PRIVATE_COMPANY', 'Esta empresa permite acesso apenas aos participantes selecionados.');
           if (company && !company.active) {
             throw new ApiError(409, 'DOSSIER_COMPANY_INACTIVE', 'A empresa vinculada está inativa.');
           }
@@ -434,10 +452,13 @@ export function createDossierStore({ platformStore, smtpStore }) {
     async submitFromLink(token, dossier, submissionId) {
       return platformStore.transaction(async connection => {
         const link = await liveLink(connection, token, true);
+        await checkLiveLinkScope(connection, link, link.company_cnpj || dossier.empresa.cnpj, true);
         if (link.company_cnpj && link.company_cnpj !== dossier.empresa.cnpj) {
           throw new ApiError(400, 'DOSSIER_LINK_COMPANY', 'Use o CNPJ da empresa vinculada ao link.');
         }
-        await checkLiveLinkScope(connection, link, dossier.empresa.cnpj, true);
+        for (const doc of [...new Set((dossier.filiais || []).map(affiliate => affiliate.cnpj).filter(Boolean))].sort()) {
+          if ((await getCompany(connection, doc, true))?.restricted) throw expiredLink();
+        }
         const reusable = Boolean(link.reusable_link_id);
         let payloadHash;
         if (reusable) {

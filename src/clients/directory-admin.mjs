@@ -1,3 +1,4 @@
+import { assertVisibilityMember } from './visibility.mjs';
 import { createHash } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { LEVELS, MODULES, grantLevel } from '../platform/policy.mjs';
@@ -43,8 +44,8 @@ export function responsibleSelection(input) {
   return { ids, expected: input.revision };
 }
 
-export async function listDirectory(clients) {
-  const [records, staff] = await Promise.all([clients.list(), clients.platformStore.rows(
+export async function listDirectory(clients, user) {
+  const [records, staff] = await Promise.all([clients.list(user), clients.platformStore.rows(
     'SELECT a.client_id,' + peopleColumns + ' FROM platform_client_responsibles a JOIN platform_users u ON a.user_id=u.id' + photoJoin +
     ' WHERE ' + activePeople + ' ORDER BY u.name,u.id')]);
   const byClient = new Map();
@@ -72,6 +73,7 @@ export async function assignmentOptions(clients, client) {
 export async function saveAssignments(clients, client, { ids, expected }, actorId) {
   return clients.platformStore.transaction(async connection => {
     if (!await clients.find(connection, client.document, false, true)) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
+    await assertVisibilityMember(connection, client.id, actorId);
     const [old] = await connection.execute('SELECT user_id FROM platform_client_responsibles WHERE client_id=? FOR UPDATE', [client.id]);
     const priorRevision = revision(old.map(row => row.user_id));
     const requestedRevision = revision(ids);

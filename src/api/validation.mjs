@@ -26,33 +26,45 @@ function required(value, condition, field) {
   return value;
 }
 
-export function validateBatch(body) {
+export function validateBatch(body, { centralAdn = false } = {}) {
   required(body, body && typeof body === 'object' && !Array.isArray(body), 'body');
   const batchId = required(body.batchId, typeof body.batchId === 'string' && /^[a-zA-Z0-9_-]{8,80}$/.test(body.batchId), 'batchId');
   const companyCnpj = required(body.companyCnpj, CNPJ.test(body.companyCnpj), 'companyCnpj');
   const source = required(body.source, SOURCES.has(body.source), 'source');
   const firstNsu = required(body.firstNsu, NSU.test(body.firstNsu), 'firstNsu');
   const lastNsu = required(body.lastNsu, NSU.test(body.lastNsu) && BigInt(body.lastNsu) >= BigInt(firstNsu), 'lastNsu');
-  required(body.documents, Array.isArray(body.documents) && body.documents.length > 0 && body.documents.length <= 20, 'documents');
+  required(body.documents, Array.isArray(body.documents) && body.documents.length > 0 && body.documents.length <= (centralAdn ? 50 : 20), 'documents');
   required(body.documents, BigInt(lastNsu) - BigInt(firstNsu) + 1n === BigInt(body.documents.length), 'documents (intervalo NSU incompleto)');
 
   const documents = body.documents.map((entry, index) => {
     required(entry, entry && typeof entry === 'object' && !Array.isArray(entry), `documents[${index}]`);
     const allowed = new Set(['nsu', 'documentKey', 'number', 'issuedAt', 'competence', 'providerCnpj', 'recipientCnpj', 'amountCents', 'status', 'municipalityCode', 'eventType']);
     if (source === 'NFSE') allowed.add('intermediaryCnpj');
+    const review = centralAdn && source === 'NFSE' && entry.eventType === 'unverified';
+    if (review) {
+      allowed.add('reviewReason');
+      allowed.add('reviewHash');
+    }
     required(entry, Object.keys(entry).every(key => allowed.has(key)), `documents[${index}] (somente metadados; XML não é aceito)`);
     const nsu = required(entry.nsu, NSU.test(entry.nsu) && BigInt(entry.nsu) >= BigInt(firstNsu) && BigInt(entry.nsu) <= BigInt(lastNsu), `documents[${index}].nsu`);
     const documentKey = required(entry.documentKey, typeof entry.documentKey === 'string' && (source === 'NFSE' ? /^\d{50}$/ : /^\d{44}$/).test(entry.documentKey), `documents[${index}].documentKey`);
     if (source === 'CTE') required(documentKey, documentKey.slice(20, 22) === '57', 'CT-e modelo 57');
     if (source === 'NFCE') required(documentKey, documentKey.slice(20, 22) === '65', 'NFC-e modelo 65');
-    const eventType = required(entry.eventType, EVENTS.has(entry.eventType), `documents[${index}].eventType`);
+    const eventType = required(entry.eventType, (review || EVENTS.has(entry.eventType)), `documents[${index}].eventType`);
     // Distribution can deliver a cancellation event before the full invoice.
     // Keep its NSU and key, but never invent the invoice's number or amount.
     if (eventType !== 'issued') {
-      required(entry, Object.keys(entry).every(key => ['nsu', 'documentKey', 'eventType', 'status'].includes(key)), `documents[${index}] (evento sem dados da nota)`);
+      const eventFields = ['nsu', 'documentKey', 'eventType', 'status'];
+      if (review) {
+        eventFields.push('reviewReason', 'reviewHash');
+        required(entry.reviewReason, typeof entry.reviewReason === 'string' && entry.reviewReason.length > 0 && entry.reviewReason.length <= 220, 'motivo de conferência ADN');
+        required(entry.reviewHash, typeof entry.reviewHash === 'string' && SHA256.test(entry.reviewHash), 'hash do evento ADN');
+      }
+      required(entry, Object.keys(entry).every(key => eventFields.includes(key)), `documents[${index}] (evento sem dados da nota)`);
       const status = eventType === 'cancelled' ? 'cancelled' : eventType === 'substituted' ? 'substituted' : 'unknown';
       required(entry, entry.status === undefined || entry.status === status, `documents[${index}].status`);
-      const normalized = { nsu, documentKey, number: null, issuedAt: null, competence: null, providerCnpj: null, recipientCnpj: null, amountCents: null, status, municipalityCode: null, eventType };
+      const normalized = { nsu, documentKey, number: null, issuedAt: null, competence: null, providerCnpj: null, recipientCnpj: null, amountCents: null, status, municipalityCode: null, eventType,
+        ...(review ? { reviewReason: entry.reviewReason, reviewHash: entry.reviewHash } : {}) };
       return { ...normalized, metadataSha256: sha256(JSON.stringify(normalized)) };
     }
     const number = required(entry.number, typeof entry.number === 'string' && /^\d{1,30}$/.test(entry.number), `documents[${index}].number`);

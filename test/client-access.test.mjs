@@ -68,6 +68,7 @@ async function harness(t, secureCookies = false, profile = {}) {
   const record = { ...client, ...profile };
   const documentReads = [];
   const clientStore = {
+    async isRestricted() { return Boolean(record.restricted); },
     async get(key) { return [record.id, record.document].includes(key) ? record : null; },
     async listPortalDocuments(cnpj, source, page, limit) {
       documentReads.push({ cnpj, source, page, limit });
@@ -225,4 +226,22 @@ test('portal autoriza apenas os módulos atuais do próprio cliente e de sessõe
   assert.equal(unavailable.data.data.collectionAvailable, false);
   assert.deepEqual(unavailable.data.data.documents, []);
   assert.equal(documentReads.length, 2);
+});
+
+
+test('restrição da empresa encerra a visualização externa de sessões e impede novos logins pelo aplicativo', async t => {
+  const { request, record } = await harness(t);
+  const path = '/clients/' + record.id + '/access/reset';
+  const issued = (await request(path, { method: 'POST', headers: { 'test-admin': '1' } })).data;
+  const login = () => request('/v1/client/login', { method: 'POST', body: { username: record.document, password: issued.activationCode } });
+  const existing = await login();
+  assert.equal(existing.status, 200);
+  const cookie = existing.cookie?.split(';')[0];
+  assert.ok(cookie);
+  record.restricted = true;
+  assert.equal((await request('/v1/client/session', { headers: { cookie } })).data.client, null);
+  assert.equal((await request('/v1/client/modules/cadastro', { headers: { cookie } })).status, 401);
+  const fresh = (await request(path, { method: 'POST', headers: { 'test-admin': '1' } })).data;
+  const reply = await request('/v1/client/login', { method: 'POST', body: { username: record.document, password: fresh.activationCode } });
+  assert.equal(reply.status, 401);
 });

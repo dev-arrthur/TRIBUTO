@@ -1,3 +1,4 @@
+import { mountCompanyVisibility } from './company-visibility.js';
 import { openDirectChat } from './chat.js';
 
 const byId = id => document.getElementById(id);
@@ -43,9 +44,12 @@ function feedback(id, text = '') {
   target.textContent = text;
 }
 
-export function mountCompanyDirectory({ request, session, permissions, currentView, sectorLabel, normalize, edit, update, onError }) {
+export function mountCompanyDirectory({ request, session, permissions, currentView, sectorLabel, normalize, edit, update, onError, onVisibilitySaved }) {
   const peopleDialog = byId('companyPeopleDialog');
   const statusDialog = byId('companyDeactivateDialog');
+  const isAdmin = () => session()?.user?.role === 'admin';
+  const visibility = mountCompanyVisibility({ host: byId('view-companies'), request, isAdmin, onSaved: onVisibilitySaved, onSessionExpired: onError });
+  byId('companyVisibilityButton').addEventListener('click', () => visibility.open());
   let panel = null;
   let statusChange = null;
 
@@ -303,6 +307,12 @@ export function mountCompanyDirectory({ request, session, permissions, currentVi
       modify.addEventListener('click', () => void editClient(client, modify));
       actions.append(modify);
     }
+    if (isAdmin()) {
+      const control = iconAction('button', 'visibility', 'Visibilidade de ' + client.name, 'shield-lock');
+      control.setAttribute('aria-haspopup', 'dialog');
+      control.addEventListener('click', () => visibility.open(client.id, client.name));
+      actions.append(control);
+    }
     const action = active ? 'deactivate' : 'reactivate';
     if (permissions()[action]) {
       const button = iconAction('button', action, (active ? 'Desativar cadastro de ' : 'Reativar cadastro de ') + client.name, active ? 'ban' : 'arrow-clockwise');
@@ -319,6 +329,7 @@ export function mountCompanyDirectory({ request, session, permissions, currentVi
     close() {
       panel = null;
       statusChange = null;
+      visibility.close();
       peopleDialog.close();
       statusDialog.close();
     },

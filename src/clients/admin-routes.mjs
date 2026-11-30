@@ -1,5 +1,7 @@
+import { visibleIdentity, listVisibility, readVisibility, saveVisibility } from './visibility.mjs';
 import { handleTechClientApp, requireClientAppManager } from './tech-admin.mjs';
 import { assignmentOptions, directoryPermissions, listDirectory, requireDirectoryPermission, responsibleSelection, saveAssignments } from './directory-admin.mjs';
+import { certificateRequests } from './certificate-requests.mjs';
 import { handleClientConsultations } from './followups.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
@@ -11,6 +13,7 @@ const CLIENT = /^\/clients\/(\d{11}|[a-z\d]{12}\d{2}|[a-f\d]{8}(?:-[a-f\d]{4}){3
 const directoryAction = /^\/clients\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(deactivate|reactivate|responsibles)$/i;
 
 export function createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore }) {
+  const a1 = certificateRequests(clients, certificates);
   async function withCertificate(client) {
     return { ...client, certificate: await certificates.status(client.id) };
   }
@@ -23,6 +26,21 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
     disableAccess,
     async handleHttp(context) {
       const { req, res, route, user, send, readBody, requireAdmin, logger } = context;
+      if (route === '/clients/visibility' && req.method === 'GET') {
+        requireAdmin(user);
+        return send(res, 200, await listVisibility(clients, user));
+      }
+      const visibility = /^\/clients\/([^/]+)\/visibility$/.exec(route);
+      if (visibility) {
+        requireAdmin(user);
+        const client = await clients.get(visibility[1]);
+        if (!client) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
+        if (req.method === 'GET') return send(res, 200, await readVisibility(clients.pool, client.id, user._id));
+        if (req.method === 'PUT') return send(res, 200, await saveVisibility(clients, client.id, await readBody(req), user._id));
+        throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Método não permitido.');
+      }
+      const key = /^\/clients\/(?:app\/)?([^/]+)/.exec(route)?.[1];
+      if (key && !visibleIdentity(user, key)) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
       if (route === '/clients/app' || route.startsWith('/clients/app/')) {
         return handleTechClientApp(context, clients, workspaceStore);
       }
@@ -33,6 +51,8 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
       requireAdmin(user);
       const { method } = req;
       try {
+        const fiscalCertificate = /^\/clients\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\/fiscal-certificate$/i.exec(route);
+        if (fiscalCertificate) return await a1.company(context, fiscalCertificate[1].toLowerCase());
         const action = directoryAction.exec(route);
         if (action) {
           const [, id, name] = action;
@@ -53,32 +73,31 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
         }
         if (route.includes('/pendencias/') || route.includes('/consultas/')) return await handleClientConsultations(context, clients, certificates);
         if (route === '/clients/groups') {
-          if (method === 'GET') return send(res, 200, { groups: await clients.listGroups() });
+          if (method === 'GET') return send(res, 200, { groups: await clients.listGroups(user) });
           if (method === 'POST') {
             const { groups } = await readBody(req);
-            return send(res, 200, { groups: await clients.saveGroups(companyGroupNames(groups), user._id) });
+            return send(res, 200, { groups: await clients.saveGroups(companyGroupNames(groups), user._id, user) });
           }
         }
         if (method === 'GET' && route === '/clients/config') {
           return send(res, 200, { certificateUploadConfigured: certificates.configured });
         }
         if (method === 'POST' && route === '/clients/certificate/verify') {
-          const certificate = certificates.verify(await readBody(req, 710_000));
-          return send(res, 200, { certificate });
+          return await a1.verify(context);
         }
         if (route === '/clients') {
-          if (method === 'GET') return send(res, 200, { clients: await listDirectory(clients), permissions: directoryPermissions(user) });
+          if (method === 'GET') return send(res, 200, { clients: await listDirectory(clients, user), permissions: directoryPermissions(user) });
           if (method === 'POST') {
             const input = await readBody(req, 900_000);
             const fields = clientFields(input);
             const id = randomUUID();
-            const certificate = await certificates.prepare(input.certificate, id);
+            const certificate = await a1.profileChange(context, input.certificate, id);
             const activation = fields.active ? prepareClientActivation() : null;
             let access;
             const client = await clients.create(fields, user._id, {
               id,
               afterWrite: async (connection, record) => {
-                await certificates.save(connection, record.id, certificate);
+                await a1.save(connection, record.id, certificate, user);
                 if (activation) {
                   access = await accessStore.installActivation(connection, {
                     clientId: record.id, username: record.document, activation, actorId: user._id,
@@ -101,10 +120,11 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
           if (input.active === false) requireDirectoryPermission(user, 'deactivate');
           if (input.active === true && !current.active) requireDirectoryPermission(user, 'reactivate');
           const fields = clientFields(input, { partial: true });
-          const certificate = await certificates.prepare(input.certificate, current.id);
+          const certificate = await a1.profileChange(context, input.certificate, current.id);
           const updated = await clients.update(current.id, fields, user._id, {
             afterWrite: async (connection, record, previous) => {
-              await certificates.save(connection, record.id, certificate);
+              if (certificate !== undefined) await clients.assertVisible(record.id, user, connection);
+              await a1.save(connection, record.id, certificate, user);
               if (previous.active && !record.active) await disableAccess(connection, record.id, user._id);
             },
           });

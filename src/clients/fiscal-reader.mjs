@@ -1,11 +1,12 @@
+import { visibleIdentity } from './visibility.mjs';
 import { ApiError } from '../api/validation.mjs';
-import { canAccessCompany, canPerform } from '../platform/policy.mjs';
+import { canAccessCompany, canPerform, companyScope } from '../platform/policy.mjs';
 import { taxCategories, taxRegularity } from './fiscal-regularity.mjs';
 
 const sources = ['NFE', 'NFCE', 'CTE', 'NFSE'];
 const statuses = ['regular', 'pending', 'overdue', 'unknown'];
 const roles = { issued: 'provider_cnpj', received: 'recipient_cnpj', intermediary: 'intermediary_cnpj' };
-const companyPath = /^\/fiscal\/companies\/(\d{14}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/(summary|issues|documents)(?:\/(NFE|NFCE|CTE|NFSE)\/(\d{44}|\d{50})\/events)?$/;
+const companyPath = /^\/fiscal\/companies\/(\d{14}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/(summary|issues|documents|collection)(?:\/(NFE|NFCE|CTE|NFSE)\/(\d{44}|\d{50})\/events)?$/;
 const jsonValue = (value, empty) => typeof value === 'string' ? JSON.parse(value) : value ?? empty;
 const asIso = value => value instanceof Date ? value.toISOString() : new Date(value.replace(' ', 'T') + 'Z').toISOString();
 
@@ -46,10 +47,11 @@ function searchKey(text) {
   return String(text ?? '').toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
-async function portfolio(store, allowed, filters, now) {
+async function portfolio(store, user, filters, now) {
+  const allowed = companyScope(user);
   const totals = Object.fromEntries(statuses.map(status => [status, 0]));
-  if (allowed && !allowed.length) return { ...pageData([], filters, 'companies'), totals };
-  const scope = allowed ? ' AND c.cnpj IN (' + allowed.map(() => '?').join(',') + ')' : '';
+  if (allowed && !allowed.length && user.role !== 'admin') return { ...pageData([], filters, 'companies'), totals };
+  const scope = allowed === null ? '' : allowed.length ? ' AND c.cnpj IN (' + allowed.map(() => '?').join(',') + ')' : ' AND 1=0';
   // Fetch only the labels and deadlines needed for classification; a source's full export can
   // also include lengthy notes that the portfolio must not load or disclose.
   const [rows, standalone] = await Promise.all([
@@ -60,11 +62,12 @@ async function portfolio(store, allowed, filters, now) {
         THEN s.items_json END AS unaligned_items
       FROM platform_companies c LEFT JOIN platform_client_collected_consultations s
       ON s.company_cnpj=c.cnpj AND s.category IN ('cnds','tributarias') WHERE c.active=1${scope}`, allowed ?? []),
-    allowed === null ? store.rows(`SELECT id,document_number AS cnpj,COALESCE(legal_name,trade_name,nickname) AS name
+    user.role === 'admin' ? store.rows(`SELECT id,document_number AS cnpj,COALESCE(legal_name,trade_name,nickname) AS name
       FROM platform_client_profiles WHERE active=1 AND client_type='pj' AND fiscal_cnpj IS NULL`) : [],
   ]);
   const groups = new Map();
   for (const row of [...rows, ...standalone]) {
+    if (!visibleIdentity(user, row.id)) continue;
     if (!groups.has(row.cnpj)) groups.set(row.cnpj, { id: row.id, name: row.name, cnpj: row.cnpj, document: row.cnpj, snapshots: new Map() });
     if (!row.category) continue;
     const labels = jsonValue(row.labels, []), dues = jsonValue(row.dues, []);
@@ -110,11 +113,11 @@ async function documentMetrics(store, cnpj, filters) {
   const [counts, checkpoints] = cnpj ? await Promise.all([
     store.rows(`SELECT source,COUNT(*) AS n,SUM(CASE WHEN status='active' THEN amount_cents ELSE 0 END) AS amount,
       SUM(CASE WHEN status='cancelled' THEN 1 ELSE 0 END) AS cancelled FROM documents WHERE ${where} GROUP BY source`, params),
-    store.rows('SELECT source,last_nsu,updated_at FROM checkpoints WHERE company_cnpj=?', [cnpj]),
+    store.rows('SELECT source,last_nsu,updated_at FROM checkpoints WHERE company_cnpj=? ORDER BY updated_at DESC', [cnpj]),
   ]) : [[], []];
   return sources.map(source => {
     const row = counts.find(item => item.source === source);
-    const checkpoint = checkpoints.find(item => item.source === source);
+    const checkpoint = checkpoints.find(item => item.source === source || (source === 'NFSE' && item.source === 'ADN'));
     return { source, count: row || checkpoint ? Number(row?.n ?? 0) : null,
       amountCents: row || checkpoint ? String(row?.amount ?? 0) : null,
       cancelledCount: row || checkpoint ? Number(row?.cancelled ?? 0) : null,
@@ -148,25 +151,38 @@ async function readDocuments(store, cnpj, filters) {
 async function readEvents(store, cnpj, source, documentKey, { page, limit }) {
   const document = cnpj && await store.one('SELECT id FROM documents WHERE company_cnpj=? AND source=? AND document_key=?', [cnpj, source, documentKey]);
   if (!document) fail(404, 'NOT_FOUND', 'Documento não encontrado.');
-  const where = ' FROM document_events WHERE company_cnpj=? AND source=? AND document_id=?';
+  const fields = 'nsu,event_type,status,received_at,issued_at,review_reason,source';
+  const local = ' FROM document_events WHERE company_cnpj=? AND source=? AND document_id=?';
+  let where = local;
   const params = [cnpj, source, document.id];
+  if (source === 'NFSE') {
+    // Imported file NSUs and national distribution NSUs are independent. When
+    // a Windows ADN receipt is replayed by the server show the same event once.
+    where = ` FROM (SELECT ${fields}${local}
+      AND NOT EXISTS (SELECT 1 FROM document_events central WHERE central.source='ADN'
+        AND central.company_cnpj=document_events.company_cnpj AND central.nsu=document_events.nsu
+        AND central.document_id=document_events.document_id AND central.metadata_sha256=document_events.metadata_sha256)
+      UNION ALL SELECT ${fields}${local}) AS history`;
+    params.push(cnpj, 'ADN', document.id);
+  }
   const offset = (page - 1) * limit;
   const [total, rows] = await Promise.all([
     store.count('SELECT COUNT(*) AS n' + where, params),
-    store.rows('SELECT nsu,event_type,status,received_at,issued_at' + where + ' ORDER BY nsu DESC LIMIT ? OFFSET ?', [...params, limit, offset]),
+    store.rows('SELECT ' + fields + where + ' ORDER BY nsu DESC,source LIMIT ? OFFSET ?', [...params, limit, offset]),
   ]);
   const events = rows.map(row => ({ nsu: String(row.nsu), eventType: row.event_type, status: row.status,
+    ...(row.review_reason ? { reviewReason: row.review_reason } : {}),
     receivedAt: asIso(row.received_at), issuedAt: row.issued_at ? asIso(row.issued_at) : null }));
   return { events, total, page, hasMore: offset + rows.length < total };
 }
 
-export function createFiscalReader({ clients, certificates, store, clock = () => new Date() }) {
-  return async ({ req, res, route, user, send }) => {
+export function createFiscalReader({ clients, certificates, store, adnCollection, clock = () => new Date() }) {
+  return async ({ req, res, route, user, send, readBody }) => {
     if (!canPerform(user, 'fiscal', 'fiscalDocumentsRead')) fail(403, 'FORBIDDEN', 'Sem acesso à consulta fiscal.');
-    if (req.method !== 'GET') fail(405, 'CONSULTATION_READ_ONLY', 'Consulta fiscal disponível apenas para leitura.');
+    const force = req.method === 'POST' && route.endsWith('/collection');
+    if (req.method !== 'GET' && !force) fail(405, 'CONSULTATION_READ_ONLY', 'Consulta fiscal disponível apenas para leitura.');
     if (route === '/fiscal/portfolio') {
-      const allowed = user.role === 'admin' ? null : user.companyCnpjs ?? [];
-      return send(res, 200, await portfolio(store, allowed, readFilters(req, 'portfolio'), clock()));
+      return send(res, 200, await portfolio(store, user, readFilters(req, 'portfolio'), clock()));
     }
     const match = companyPath.exec(route);
     if (!match) fail(404, 'NOT_FOUND', 'Consulta não encontrada.');
@@ -175,10 +191,22 @@ export function createFiscalReader({ clients, certificates, store, clock = () =>
       fail(404, 'NOT_FOUND', 'Documento não encontrado.');
     }
     const section = source ? 'events' : action;
+    if (!visibleIdentity(user, key)) fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
     if (/^\d{14}$/.test(key) && !canAccessCompany(user, key)) fail(403, 'FORBIDDEN', 'Sem acesso ao Fiscal desta empresa.');
     const client = await clients.get(key);
-    if (!client || !canAccessCompany(user, client.cnpj)) fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
+    if (!client || !visibleIdentity(user, client.id) || !canAccessCompany(user, client.cnpj)) fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
     const cnpj = client.type === 'pj' && /^\d{14}$/.test(client.cnpj ?? '') ? client.cnpj : null;
+    if (section === 'collection') {
+      if (!adnCollection) fail(503, 'COLLECTION_UNAVAILABLE', 'A coleta não está disponível nesta instalação.');
+      if (new URL(req.url, 'http://localhost').search) fail(400, 'INVALID_FISCAL_FILTER', 'A coleta usa a empresa selecionada na ficha.');
+      const admin = user.role === 'admin';
+      if (force) {
+        if (!admin) fail(403, 'FORBIDDEN', 'Somente um administrador pode solicitar a coleta.');
+        if (Object.keys(await readBody(req, 256)).length) fail(400, 'INVALID_INPUT', 'A coleta usa a empresa selecionada na ficha.');
+        await adnCollection.request(client, user._id);
+      }
+      return send(res, force ? 202 : 200, { collection: await adnCollection.status(client, admin) });
+    }
     const filters = readFilters(req, section);
     if (section === 'events') return send(res, 200, await readEvents(store, cnpj, source, documentKey, filters));
     if (section === 'documents') return send(res, 200, await readDocuments(store, cnpj, filters));

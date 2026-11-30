@@ -102,8 +102,13 @@ export function capabilitiesFor(user) {
     [id, Object.fromEntries(actions.map(action => [action, canPerform(user, id, action)]))]));
 }
 
+export function companyScope(user) {
+  if (!user?.active) return [];
+  return user.role === 'admin' ? user.visibleCompanyCnpjs ?? null : (user.companyCnpjs ?? []).filter(cnpj => !user.hiddenCompanyCnpjs?.includes(cnpj));
+}
+
 export function canAccessCompany(user, cnpj) {
-  return Boolean(user?.active && (user.role === 'admin' || user.companyCnpjs?.includes(cnpj)));
+  return Boolean(user?.active && !user.hiddenCompanyCnpjs?.includes(cnpj) && (user.role === 'admin' || user.companyCnpjs?.includes(cnpj)));
 }
 
 export const INTERNAL_WORK_ITEM_MODULES = Object.freeze(['tecnologia', 'marketing', 'sucesso-do-cliente']);

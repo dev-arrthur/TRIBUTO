@@ -84,3 +84,19 @@ test('comentários só são gravados depois de travar a tarefa no escopo atual e
   assert.equal(await store.addMarketingComment(item, author, input), null);
   assert.equal(inserts, 1);
 });
+
+test('credenciais pendentes não podem ser assumidas por administrador excluído de uma empresa deste participante', async () => {
+  const store = new PlatformMySqlStore({});
+  const executed = [];
+  store.transaction = fn => fn({
+    async execute(sql) {
+      executed.push(sql);
+      if (sql.startsWith('SELECT u.*')) return [[{ id: 'member', role: 'member', active: 0, company_cnpjs: '[]' }]];
+      if (sql.includes('FROM platform_client_visibility_members target')) return [[{ denied: 1 }]];
+      assert.fail('A conta protegida não deve ser alterada.');
+    },
+  });
+  await assert.rejects(store.updateUser('member', { email: 'member@example.test', passwordHash: 'hash' }, { _id: 'other-admin' }),
+    { status: 403, code: 'USER_PROVISION_FORBIDDEN' });
+  assert.ok(executed.every(sql => sql.startsWith('SELECT')));
+});

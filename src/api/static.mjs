@@ -79,6 +79,7 @@ const ALLOWED = new Map([
   ['/person-name.js', ['person-name.js', 'text/javascript; charset=utf-8']],
   ['/portal.js', ['portal.js', 'text/javascript; charset=utf-8']],
   ['/portal.css', ['portal.css', 'text/css; charset=utf-8']],
+  ['/company-visibility.js', ['company-visibility.js', 'text/javascript; charset=utf-8']],
   ['/company-fiscal.js', ['company-fiscal.js', 'text/javascript; charset=utf-8']],
   ['/fiscal-dashboard.js', ['fiscal-dashboard.js', 'text/javascript; charset=utf-8']],
   ['/sectors.js', ['sectors.js', 'text/javascript; charset=utf-8']],

@@ -119,7 +119,7 @@ export function createSmtpNotificationsRouter(store, { transport = createSmtpTra
           const settings = req.method === 'PUT'
             ? await store.saveSettings(smtpSettingsFields(await readBody(req, 8_000)), user._id)
             : await store.settings();
-          return send(res, 200, { settings, recipients: HONORARIUM_RECIPIENTS, queue: await store.queueCounts() });
+          return send(res, 200, { settings, recipients: HONORARIUM_RECIPIENTS, queue: await store.queueCounts(user) });
         }
       }
       if (route === '/notifications/smtp/verify' && req.method === 'POST') {

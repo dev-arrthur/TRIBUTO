@@ -1,9 +1,11 @@
+import { readCertificate } from './client-wizard.js';
+
 const sourceNames = { NFE: 'NF-e', NFCE: 'NFC-e', CTE: 'CT-e', NFSE: 'NFS-e' };
 const categoryNames = { cnds: 'Certidões negativas', tributarias: 'Pendências tributárias e fiscais' };
 const regularityNames = { regular: 'Regular', pending: 'Pendente', overdue: 'Em atraso', unknown: 'Sem confirmação' };
 const noteStatuses = { active: 'Vigente', cancelled: 'Cancelada', substituted: 'Substituída', unknown: 'Sem informação' };
 const roleNames = { issued: 'Emitente / prestador', received: 'Destinatário / tomador', intermediary: 'Intermediário' };
-const tabs = { resumo: 'Resumo', documentos: 'Documentos fiscais', pendencias: 'Controle de pendências', acesso: 'Acesso à consulta' };
+const tabs = { resumo: 'Resumo', documentos: 'Documentos fiscais', pendencias: 'Controle de pendências', acesso: 'Coleta e certificado' };
 const officialManual = 'https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual';
 const publicLookup = 'https://www.nfse.gov.br/consultapublica';
 const dates = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
@@ -121,7 +123,7 @@ function listPager(host, result, page, go) {
   host.append(controls);
 }
 
-export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, request, tabUrl, changeUrl, profileUrl, onSessionExpired }) {
+export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, request, tabUrl, changeUrl, profileUrl, admin = false, onSessionExpired }) {
   const controller = new AbortController();
   const api = '/fiscal/companies/' + encodeURIComponent(key);
   const sourceFilter = Object.hasOwn(sourceNames, tab.toUpperCase()) ? tab.toUpperCase() : '';
@@ -151,10 +153,21 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
   root.replaceChildren(main);
   let serial = 0;
   let snapshot;
+  let accessController;
+  controller.signal.addEventListener('abort', () => accessController?.abort(), { once: true });
 
   function showError(target, error, retry) {
     if (controller.signal.aborted) return;
     if (error.status === 401) { onSessionExpired(error); return; }
+    if ([403, 404].includes(error.status)) {
+      target = body;
+      accessController?.abort();
+      title.textContent = 'Fiscal da empresa';
+      meta.textContent = '';
+      snapshot = null;
+      if (dialog.open) dialog.close();
+      dialog.replaceChildren();
+    }
     target.replaceChildren(feedback(error.message || 'Não foi possível consultar esta empresa.', 'alert'));
     if (![403,404].includes(error.status)) target.append(button('Tentar novamente', retry));
   }
@@ -226,10 +239,10 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
     const two = el('div', null, 'fiscal-company-pair');
     const issues = panel('Fontes de pendências');
     issues.append(...categories.map(coverLine));
-    const access = panel('Acesso à coleta', null, link('Ver requisitos', tabUrl('acesso'), 'text-button'));
+    const access = panel('Coleta de NFS-e', 'Todos os dias às 22h, no horário de Brasília.', link('Acompanhar coleta', tabUrl('acesso'), 'text-button'));
     const cert = snapshot.certificate;
     access.append(fact('Certificado A1 no cadastro', cert ? 'Vinculado' : 'Sem vínculo',
-      cert?.expiresAt ? 'Vencimento em ' + day(cert.expiresAt) : 'O agente utiliza o A1 instalado no servidor Windows.'));
+      cert?.expiresAt ? 'Vencimento em ' + day(cert.expiresAt) : 'Cadastre o certificado A1 na aba Coleta e certificado.'));
     two.append(issues, access);
     body.replaceChildren(coverage, docs, two);
     if (!snapshot.company.cnpj) body.prepend(feedback('Coleta automática indisponível para este cadastro. A consulta pelo agente requer um CNPJ numérico de 14 dígitos.'));
@@ -267,7 +280,7 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
     events.append(el('h3', 'Histórico do documento'), eventRows);
     dialog.replaceChildren(head, info, keyBox, events);
     dialog.showModal();
-    const labels = { issued: 'Emissão', cancelled: 'Cancelamento', substituted: 'Substituição' };
+    const labels = { issued: 'Emissão', cancelled: 'Cancelamento', substituted: 'Substituição', unverified: 'Evento a conferir' };
     let eventSerial = 0;
     async function loadEvents(page) {
       const current = ++eventSerial;
@@ -281,6 +294,7 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
           const description = el('div');
           description.append(el('strong', labels[event.eventType] || 'Evento fiscal'),
             el('small', 'Recebido em ' + when(event.receivedAt)));
+          if (event.reviewReason) description.append(el('small', event.reviewReason));
           line.append(description, el('span', 'NSU ' + event.nsu));
           eventRows.append(line);
         }
@@ -426,38 +440,158 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
   }
 
   function access() {
-    const cert = snapshot.certificate;
-    const overview = panel('Acesso à consulta de NFS-e', 'A coleta usa a distribuição de documentos do Ambiente de Dados Nacional (ADN).', external('Documentação oficial ↗', officialManual));
+    const overview = panel('Coleta de NFS-e', 'Diariamente às 22h, no horário de Brasília. A primeira busca percorre o histórico disponível no ADN. As próximas continuam do último NSU confirmado.', external('Documentação oficial ↗', officialManual));
+    const status = el('div');
     const details = el('dl', null, 'fiscal-company-details');
-    pair(details, 'CNPJ a consultar', documentLabel(snapshot.company.cnpj));
-    pair(details, 'Certificado no cadastro da Central', cert ? 'Vinculado' : 'Sem vínculo');
-    if (cert?.expiresAt) pair(details, 'Vencimento do A1 cadastrado', day(cert.expiresAt));
-    const nfse = snapshot.sources.find(s => s.source === 'NFSE');
-    pair(details, 'Último lote de NFS-e recebido', nfse?.lastSeenAt ? when(nfse.lastSeenAt) : 'Sem lote confirmado');
-    if (nfse?.lastNsu != null) pair(details, 'Último NSU de NFS-e', nfse.lastNsu);
-    overview.append(details);
+    const actions = el('div', null, 'fiscal-company-actions');
+    const note = feedback('');
+    const certCard = panel('Certificado A1', 'Credencial da empresa para consultar a distribuição nacional de NFS-e.');
+    const certBody = el('div', null, 'visibility-content');
+    certCard.append(certBody);
+    const other = panel('Outras fontes');
+    other.append(el('p', 'NF-e, NFC-e e CT-e dependem de exportações autorizadas. Para acompanhar certidões e pendências, vincule uma fonte de coleta à empresa.'));
+    overview.append(status, details, note, actions);
+    body.replaceChildren(overview, certCard, other);
     if (!snapshot.company.cnpj) {
-      overview.append(feedback('Coleta automática indisponível para este cadastro. O agente desta versão consulta apenas empresas com CNPJ numérico de 14 dígitos.'));
-      body.replaceChildren(overview);
+      status.append(feedback('A coleta de NFS-e exige um CNPJ numérico de 14 dígitos.'));
+      certCard.hidden = true;
       return;
     }
-    const requirements = panel('O que é necessário para buscar notas');
-    const list = el('ol', null, 'fiscal-company-instructions');
-    const steps = [
-      ['Identificar a empresa', 'Vincule o CNPJ consultado ao agente Windows com a fonte NFS-e e uma janela de coleta.'],
-      ['Autorizar a consulta', 'A consulta usa um certificado A1 válido. Para CNPJ de outra raiz, confira a procuração que autoriza o titular do certificado a consultar em nome da empresa.'],
-      ['Configurar o agente', 'Instale o PFX e configure a senha na conta de serviço do Windows. O certificado no cofre do cadastro é independente da configuração do agente.'],
-      ['Conferir os documentos', 'Depois do primeiro lote confirmado, os dados ficam em Documentos fiscais. A chave permite conferir a NFS-e no portal nacional.'],
-    ];
-    for (const [title, description] of steps) {
-      const item = el('li');
-      item.append(el('strong', title), el('p', description));
-      list.append(item);
+
+    const path = '/fiscal/companies/' + encodeURIComponent(snapshot.company.id || key) + '/collection';
+    accessController?.abort();
+    accessController = new AbortController();
+    const { signal } = accessController;
+    const states = {
+      not_configured: 'Aguardando configuração', idle: 'Aguardando a coleta', queued: 'Na fila',
+      running: 'Coletando documentos', waiting: 'Aguardando a próxima consulta', completed: 'Coleta concluída', failed: 'Falha na coleta',
+    };
+    let busy = false;
+    let timer;
+    let latest = null;
+    const refresh = button('Atualizar situação', () => sync());
+    const force = button('Buscar agora', () => sync(true), 'button button-primary');
+    refresh.disabled = force.disabled = true;
+    actions.append(refresh);
+    if (admin) actions.append(force);
+    actions.append(link('Ver NFS-e da empresa', tabUrl('nfse'), 'text-button'));
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) void sync(); }, { signal });
+    signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    function renderCollection(c) {
+      latest = c;
+      status.replaceChildren(badge(states[c.status] || 'Situação indisponível',
+        ({ failed: 'overdue', completed: 'regular', waiting: 'pending', queued: 'pending' })[c.status] || 'unknown'));
+      details.replaceChildren();
+      pair(details, 'CNPJ da consulta', documentLabel(snapshot.company.cnpj));
+      pair(details, 'Próxima coleta programada', c.status === 'not_configured' ? 'Aguardando configuração' : when(c.nextRunAt));
+      pair(details, 'Última coleta concluída', when(c.lastCompletedAt));
+      pair(details, 'Último NSU confirmado', c.lastNsu ?? 'Aguardando a primeira coleta');
+      if (c.retryAt) pair(details, 'Nova tentativa permitida em', when(c.retryAt));
+      if (c.lastError) pair(details, 'Ocorrência registrada', c.lastError);
+      if (c.status === 'not_configured') note.textContent = 'Confira o certificado e a configuração do agente para habilitar a coleta.';
+      const delay = ({ queued: 5000, running: 5000, waiting: 15000 })[c.status] || 60000;
+      timer = setTimeout(() => { if (!document.hidden) void sync(); }, delay);
     }
-    requirements.append(list);
-    const other = panel('Outras fontes');
-    other.append(el('p', 'NF-e, NFC-e e CT-e dependem de exportações autorizadas enviadas ao agente. As certidões e pendências precisam de uma fonte de coleta vinculada à empresa.'));
-    body.replaceChildren(overview, requirements, other);
+    async function sync(manual = false) {
+      if (busy || signal.aborted || (manual && !(admin && latest?.manualAllowed))) return;
+      busy = true;
+      clearTimeout(timer);
+      refresh.disabled = force.disabled = true;
+      note.textContent = manual ? 'Solicitando coleta…' : 'Consultando a situação…';
+      try {
+        const { collection } = await request(path, { signal, ...(manual ? { method: 'POST', body: {} } : {}) });
+        if (signal.aborted) return;
+        note.textContent = manual ? 'Solicitação de coleta recebida.' : '';
+        renderCollection(collection);
+      } catch (error) {
+        if (signal.aborted) return;
+        if ([401, 403, 404].includes(error.status)) { showError(body, error, open); return; }
+        note.textContent = error.message || 'Não foi possível consultar o agente.';
+        if (manual && [409, 429].includes(error.status)) {
+          latest = null;
+          timer = setTimeout(() => sync(), 5000);
+        }
+      } finally {
+        busy = false;
+        refresh.disabled = false;
+        force.disabled = !latest?.manualAllowed || ['queued', 'running', 'not_configured'].includes(latest?.status);
+      }
+    }
+    void sync();
+    if (!admin) {
+      const cert = snapshot.certificate;
+      certBody.append(el('p', cert ? 'Certificado vinculado' + (cert.expiresAt ? ' · Válido até ' + day(cert.expiresAt) : '') : 'Aguardando cadastro do certificado pelo administrador.'));
+      return;
+    }
+    if (!snapshot.company.id) {
+      certBody.append(feedback('O cadastro da empresa precisa estar vinculado à ficha para receber o certificado.'));
+      return;
+    }
+    const vaultPath = '/clients/' + encodeURIComponent(snapshot.company.id) + '/fiscal-certificate';
+    async function loadCertificate() {
+      certBody.replaceChildren(feedback('Consultando o certificado cadastrado…'));
+      try {
+        const { certificate, certificateUploadConfigured } = await request(vaultPath, { signal });
+        if (!signal.aborted) showCertificate(certificate, certificateUploadConfigured);
+      } catch (error) {
+        if (!signal.aborted) showError([401, 403, 404].includes(error.status) ? body : certBody, error, loadCertificate);
+      }
+    }
+    function showCertificate(certificate, configured, saved = false) {
+      const info = el('dl', null, 'fiscal-company-details');
+      pair(info, 'Certificado cadastrado', certificate?.fileName || 'Nenhum');
+      if (certificate) {
+        pair(info, 'Vencimento', day(certificate.expiresAt));
+        pair(info, 'Cadastrado em', when(certificate.createdAt));
+      }
+      certBody.replaceChildren(info);
+      if (saved) certBody.append(feedback('Certificado salvo para a coleta desta empresa.'));
+      if (!configured || !window.isSecureContext) {
+        certBody.append(feedback(configured ? 'Acesse o painel por HTTPS para cadastrar o certificado.' : 'O armazenamento de certificados precisa ser configurado no servidor.'));
+        return;
+      }
+      const form = el('form', null, 'fiscal-certificate-form');
+      const file = input('Arquivo A1 (.pfx ou .p12)', 'file');
+      file.control.accept = '.pfx,.p12';
+      file.control.required = true;
+      const password = input('Senha do certificado', 'password');
+      password.control.autocomplete = 'off';
+      password.control.maxLength = 256;
+      password.control.required = true;
+      const save = el('button', certificate ? 'Substituir certificado' : 'Cadastrar certificado', 'button button-primary');
+      save.type = 'submit';
+      const response = feedback('');
+      form.append(file.label, password.label, save);
+      certBody.append(form, response);
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (save.disabled || signal.aborted) return;
+        const selected = file.control.files[0];
+        if (!selected || selected.size === 0 || selected.size > 512 * 1024 || !/\.(pfx|p12)$/i.test(selected.name)) {
+          response.textContent = 'Selecione um arquivo .pfx ou .p12 de até 512 KB.';
+          return;
+        }
+        for (const control of form.elements) control.disabled = true;
+        response.textContent = 'Validando e salvando o certificado…';
+        try {
+          const data = await readCertificate(selected);
+          if (signal.aborted) return;
+          const result = await request(vaultPath, { method: 'PUT', signal, body: { fileName: selected.name, data, password: password.control.value } });
+          if (signal.aborted) return;
+          form.reset();
+          showCertificate(result.certificate, true, true);
+          void sync();
+        } catch (error) {
+          if (signal.aborted) return;
+          if ([401, 403, 404].includes(error.status)) { showError(body, error, open); return; }
+          response.textContent = error.message || 'Não foi possível salvar o certificado.';
+        } finally {
+          password.control.value = '';
+          for (const control of form.elements) control.disabled = false;
+        }
+      });
+    }
+    void loadCertificate();
   }
 
   async function open() {

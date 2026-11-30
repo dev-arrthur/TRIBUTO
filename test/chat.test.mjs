@@ -46,7 +46,7 @@ test('chat em polling autentica destinatários, guarda mensagens e protege anexo
       message.id = String(messages.length + 1);
       message.createdAt = new Date().toISOString();
       message.attachments = message.attachments.map(({ data, ...metadata }) => {
-        files.set(metadata.id, { ...metadata, data, roomKey: message.roomKey });
+        files.set(metadata.id, { ...metadata, data, roomKey: message.roomKey, reference: message.reference });
         return metadata;
       });
       messages.push(message);
@@ -81,7 +81,7 @@ test('chat em polling autentica destinatários, guarda mensagens e protege anexo
   async function shareTargets(rows, { id, query = '', limit, offset }, label) {
     return rows.filter(row => (!id || String(row.id) === id) && row[label].includes(query)).slice(offset, offset + limit);
   }
-  const clients = { shareTargets: options => shareTargets(options.allowedCnpjs === null || options.allowedCnpjs.includes(company.cnpj) ? [company] : [], options, 'name') };
+  const clients = { shareTargets: options => shareTargets(!options.hiddenCompanyIds?.includes(company.id) && (options.allowedCnpjs === null || options.allowedCnpjs.includes(company.cnpj)) ? [company] : [], options, 'name') };
   const supportStore = { shareTargets: options => shareTargets(!options.requesterId || options.requesterId === carla._id ? [ticket] : [], options, 'title') };
   const chat = createChat({ store, chatStore, clients, supportStore });
   const server = createApiServer({ store: {}, agentRegistry: {}, platformRouter: createPlatformRouter({ store, chat }) });
@@ -249,6 +249,21 @@ test('chat em polling autentica destinatários, guarda mensagens e protege anexo
     const sharedCompany = await sendReference('company', company.id);
     assert.equal(sharedCompany.ack.reference.href, '/home#client-' + company.id);
     assert.equal(sharedCompany.received.reference.href, '/home#company-' + company.cnpj);
+    const event = once(recipient, 'chat:message');
+    const companyFile = await sender.emitWithAck('chat:send', { clientId: randomUUID(), room: privateRoom, text: company.name,
+      attachments: [{ name: 'empresa.csv', data: Buffer.from('demo') }], reference: { type: 'company', id: company.id } });
+    await event;
+    const download = '/attachment/' + companyFile.message.attachments[0].id;
+    assert.equal((await request(bruno, download)).status, 200);
+    bruno.hiddenCompanyIds = [company.id];
+    const redacted = (await history()).at(-1);
+    assert.equal(redacted.text, '');
+    assert.deepEqual(redacted.attachments, []);
+    assert.equal(redacted.reference, null);
+    assert.equal((await request(bruno, download)).status, 404);
+    assert.deepEqual(await search(bruno, 'company'), []);
+    bruno.hiddenCompanyIds = [];
+    await sendReference('company', company.id);
     bruno.companyCnpjs = [];
     const hiddenCompany = (await history()).at(-1);
     assert.equal(hiddenCompany.reference, null);

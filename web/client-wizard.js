@@ -228,7 +228,8 @@ function showControlError(control, message) {
   return false;
 }
 
-function readCertificate(file) {
+export function readCertificate(file) {
+  if (!window.isSecureContext) return Promise.reject(new Error('Abra o painel por HTTPS para usar o certificado.'));
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.addEventListener('load', () => resolve(String(reader.result).split(',')[1]), { once: true });
@@ -569,8 +570,9 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
     const expiry = formatTime(existing?.expiresAt);
     const expired = existing?.expiresAt && Date.parse(existing.expiresAt) <= Date.now();
     const kept = existing && !removedCertificate && !file;
-    certificateFile.disabled = certificateConfigured === false;
-    configNotice.hidden = certificateConfigured !== false;
+    certificateFile.disabled = !window.isSecureContext || certificateConfigured === false;
+    configNotice.hidden = !certificateFile.disabled;
+    configNotice.textContent = window.isSecureContext ? 'O armazenamento de certificados aguarda configuração da Tecnologia.' : 'Acesse o painel por HTTPS para cadastrar o certificado.';
     currentCertificate.dataset.warning = String(Boolean(kept && expired));
     certificateStatus.textContent = file ? file.name : kept ? existing.fileName : 'Nenhum certificado anexado';
     certificateCaption.textContent = file ? 'O certificado será guardado ao salvar o cliente.' : kept && expiry
@@ -739,6 +741,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
   function validateCertificateInput() {
     const file = certificateFile.files[0];
     if (!file) return true;
+    if (window.isSecureContext === false) return showControlError(certificateFile, 'Abra o painel usando HTTPS para enviar o certificado.');
     if (!/\.(?:pfx|p12)$/i.test(file.name) || !file.size || file.size > maxCertificateBytes) {
       return showControlError(certificateFile, 'Escolha um arquivo .pfx ou .p12 válido de até 512 KB.');
     }

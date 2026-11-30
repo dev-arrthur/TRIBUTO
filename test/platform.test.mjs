@@ -916,3 +916,31 @@ test('cadastro e carteira de uma empresa exigem administração e preservam o ac
   assert.deepEqual(store.auditEntries.filter(entry => entry.action.startsWith('company.')).map(entry => entry.action),
     ['company.update', 'company.access.grant', 'company.access.revoke']);
 }));
+
+test('restrição de empresa alcança carteiras, agentes e tarefas para um administrador fora da seleção', async () => fixture(async ({ url, store }) => {
+  const admin = await setup(url);
+  const actor = store.users.get(admin.user.id);
+  Object.assign(actor, { hiddenCompanyCnpjs: [CNPJ_A], visibleCompanyCnpjs: [CNPJ_B] });
+  const colleague = { _id: randomUUID(), role: 'member', active: true, companyCnpjs: [CNPJ_A, CNPJ_B] };
+  store.users.set(colleague._id, colleague);
+  store.companies.set(CNPJ_A, { cnpj: CNPJ_A });
+  store.companies.set(CNPJ_B, { cnpj: CNPJ_B });
+  const agent = { _id: randomUUID(), name: 'Coleta restrita', active: true, assignments: [{ companyCnpj: CNPJ_A, source: 'NFSE' }] };
+  store.agents.set(agent._id, agent);
+  store.findAgentById = async id => store.agents.get(id);
+  const hiddenTask = { _id: randomUUID(), module: 'marketing', companyCnpj: CNPJ_A, title: 'Tarefa restrita', status: 'open' };
+  store.items.set(hiddenTask._id, hiddenTask);
+  const path = '/v1/platform';
+  const roster = (await request(url, path + '/users', admin)).body.users;
+  assert.deepEqual(roster.find(person => person.id === colleague._id).companyCnpjs, [CNPJ_B]);
+  const detail = await request(url, path + '/users/' + colleague._id, admin);
+  assert.deepEqual(detail.body.user.companyCnpjs, [CNPJ_B]);
+  const forgedGrant = await request(url, path + '/users/' + colleague._id, { ...admin, method: 'PATCH', data: { companyCnpjs: [CNPJ_A] } });
+  assert.equal(forgedGrant.status, 400);
+  assert.deepEqual((await request(url, path + '/agents', admin)).body.agents, []);
+  assert.equal((await request(url, path + '/agents/' + agent._id + '/revoke', { ...admin, method: 'POST' })).status, 404);
+  assert.equal(agent.active, true);
+  assert.equal((await request(url, path + '/agents', { ...admin, method: 'POST', data: { name: 'Agente', assignments: [{ companyCnpj: CNPJ_A, source: 'NFSE', startNsu: '0' }] } })).status, 400);
+  assert.deepEqual((await request(url, path + '/work-items', admin)).body.items, []);
+  assert.equal((await request(url, path + '/work-items/' + hiddenTask._id, admin)).status, 404);
+}));

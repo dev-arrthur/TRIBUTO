@@ -40,6 +40,8 @@ export const TRANSPORT_SCHEMA = [
     event_type VARCHAR(40) NULL,
     metadata_sha256 CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     received_at DATETIME(3) NOT NULL,
+    review_reason VARCHAR(220) NULL,
+    review_sha256 CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
     UNIQUE KEY uq_document_event_nsu (company_cnpj, source, nsu),
     KEY idx_document_events_document_nsu (document_id, nsu)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,

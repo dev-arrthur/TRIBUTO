@@ -1,6 +1,6 @@
 # Publicar o painel e a API na Hostinger Web Apps
 
-O TRIBUTO usa **um único Web App Node.js** para o painel e a API. O agente permanece no servidor Windows da Maximum e conecta-se à API por HTTPS de saída. Dados do painel e **metadados fiscais** ficam no **MySQL criado no hPanel da própria Hostinger**. Os lotes fiscais armazenam somente metadados. O cadastro de clientes pode guardar PFX e senha cifrados em um cofre separado do transporte do agente.
+O TRIBUTO usa um Web App Node.js para o painel, a API e a coleta de NFS-e das 22h. O MySQL guarda a fila, os últimos NSUs confirmados, os metadados fiscais e o cofre cifrado dos certificados. O agente Windows permanece disponível para fontes locais da Maximum.
 
 ## Pré-requisitos
 
@@ -39,6 +39,7 @@ Guarde `$setupToken` até concluir o primeiro acesso. Não inclua esse valor, a 
 | `MYSQL_USER` | Usuário exclusivo do TRIBUTO. |
 | `MYSQL_PASSWORD` | Senha do usuário MySQL, configurada somente como variável secreta. |
 | `MYSQL_DATABASE` | Nome exato do banco criado no hPanel. |
+| `CLIENT_CERT_ENCRYPTION_KEY` | Chave de 32 bytes representada por 64 caracteres hexadecimais. Guarde como segredo e mantenha a chave existente ao atualizar. |
 | `BOOTSTRAP_ADMIN_TOKEN_SHA256` | `$setupTokenHash` (64 caracteres hex), temporariamente. |
 | `COOKIE_SECURE` | `true` para HTTPS. |
 | `HOST` | `127.0.0.1` no modo gerenciado, salvo orientação específica para o Web App. |
@@ -54,16 +55,31 @@ Guarde `$setupToken` até concluir o primeiro acesso. Não inclua esse valor, a 
 
 Os valores de `CRM_RESEND_API_KEY` e `CRM_RESEND_WEBHOOK_SECRET` são segredos do servidor. Exercite a fila com uma lista de teste antes de preparar campanhas para a base de assinantes.
 
-## Agente Windows e coleta
+## Ativar o coletor das 22h
 
-No painel, um administrador vincula um agente aos CNPJs/fontes permitidos. O token aparece uma vez e é digitado no instalador do Windows; consulte [WINDOWS-INSTALL.md](WINDOWS-INSTALL.md). Não é preciso abrir porta de entrada no servidor. O transporte e a ficha de NFS-e estão preparados para metadados. **A consulta automática ao ADN exige configurar e homologar separadamente o conector com certificado e autorização válidos**; ela não começa apenas por marcar NFS-e no painel. O A1 e sua senha ficam no Windows.
+1. Mantenha o Web App com o processo Node ativo continuamente e reinício em caso de falha. O coletor inicia junto com `src/api/main.mjs` e usa o fuso `America/Sao_Paulo`. A fila roda dentro do processo. O navegador da equipe pode estar fechado às 22h.
+2. Permita a conexão HTTPS de saída da hospedagem até `adn.nfse.gov.br:443` com autenticação por certificado de cliente. O conector usa TLS 1.2 ou superior. Valide com um A1 autorizado na ficha de uma empresa.
+3. Abra **Empresas & Clientes → ficha da empresa → Módulos → Fiscal → Coleta e certificado** com uma conta administrativa autorizada, cadastre o A1 e clique em **Buscar agora**. Confira o resultado no painel, o NSU confirmado e os documentos retornados. Uma resposta vazia do ADN também conclui a consulta.
+4. No dia seguinte, confira **Última coleta concluída**, **Próxima coleta programada** e eventuais ocorrências. Se a hospedagem interromper o processo, os pedidos e o cursor permanecem no MySQL para retomada após o reinício.
 
-## Limite de espaço e operação
-
-**50 GB de armazenamento do site não são 50 GB de MySQL.** Na oferta atual do plano Unlimited, o limite de banco informado é **3 GB**; confirme a cota efetiva da sua contratação no hPanel, inclusive se é por banco ou agregada. Com 500 empresas, o tamanho depende do total de notas, eventos, índices e período retido. Exemplo apenas para ordem de grandeza: 500 × 100 notas/mês × 12 meses × 1 KB por registro ≈ 600 MB de dados brutos por ano, **sem** índices, eventos e auditoria. Com 500 notas/mês por empresa seriam ≈ 3 GB brutos por ano, antes desses adicionais. Faça um piloto, acompanhe crescimento real e estabeleça uma margem de segurança; não prometa capacidade por número de empresas isolado.
-
-Configure backup periódico do MySQL e teste a restauração. Monitore espaço, disponibilidade da API, última comunicação do agente e checkpoints por CNPJ. Arquivos de publicação podem ser substituídos em novos deploys: não guarde XML, PDF, certificado nem fila nessas pastas. A Hostinger Web Apps hospeda o painel/API; o processo de coleta contínua roda no Windows 24 horas.
+O serviço escolhe empresas ativas com CNPJ numérico e A1 vigente. A primeira consulta lê o histórico disponível desde o NSU zero. A rota manual é exclusiva de administrador autorizado para a ficha e respeita o intervalo do ADN. Em **Empresas & Clientes → Visibilidade**, um administrador pode restringir o acesso interno à empresa pelos participantes selecionados. A coleta continua pelo serviço quando a empresa está restrita. [Coleta, fila e códigos do ADN](ADN.md)
 
 ### Cofre de certificados A1
 
-Configure `CLIENT_CERT_ENCRYPTION_KEY` nas variáveis de ambiente do Web App para habilitar uploads. Use 32 bytes aleatórios em hexadecimal (`openssl rand -hex 32`) e guarde uma cópia no gerenciador de segredos usado pela operação. A chave precisa permanecer a mesma entre implantações para os certificados existentes.
+Para uma instalação nova, gere 32 bytes aleatórios, por exemplo com `openssl rand -hex 32`, e cadastre o resultado em `CLIENT_CERT_ENCRYPTION_KEY` nas variáveis secretas do Web App. Restrinja o acesso administrativo à hospedagem e mantenha uma cópia recuperável da chave no gerenciador de segredos da operação. Guarde os backups do banco separados da chave. Ela protege tanto o cofre de A1 quanto as credenciais SMTP vinculadas à instalação.
+
+Em uma instalação existente, preserve **exatamente o mesmo valor da chave**. O servidor reconhece os certificados da versão anterior e atualiza a representação cifrada durante o primeiro uso bem-sucedido das credenciais. Gere uma nova chave apenas com migração planejada e restauração testada. A substituição isolada da variável impede abrir os registros anteriores.
+
+O A1 e a senha ficam cifrados separadamente com AES-256-GCM, com chaves derivadas para cada finalidade. O cofre vincula empresas autorizadas ao certificado e reutiliza um único objeto cifrado para a mesma identidade de certificado. O servidor abre as credenciais em memória durante a consulta. A interface da equipe apresenta situação e validade. As operações administrativas de certificado exigem sessão autorizada e são sujeitas ao limite de tentativas. A segurança operacional inclui controlar o acesso ao processo Node, ao hPanel, ao gerenciador de segredos e às cópias de segurança.
+
+No módulo Fiscal da empresa, o administrador pode instalar ou substituir um A1 após informar a senha do arquivo. O servidor abre o PKCS#12 e verifica a presença da chave privada, o período de validade e, se especificado no certificado, o uso para autenticação de cliente. A autorização fiscal para o CNPJ é confirmada pelo ADN durante a consulta.
+
+Sirva o painel por HTTPS. Mantenha a porta interna do Node acessível somente ao proxy gerenciado, que deve enviar `X-Forwarded-Proto: https` e acrescentar o endereço da conexão a `X-Forwarded-For`. O processo aceita o proxy local por padrão. Se o proxy acessar o Node por outro endereço, configure `CLIENT_CERT_TRUSTED_PROXY_IPS` com os IPs exatos da infraestrutura, separados por vírgula. O envio e a verificação compartilham o limite de 12 tentativas por administrador e 120 por endereço em cinco minutos, persistido em MySQL. A auditoria registra operador, vínculo e resultado.
+
+Duas rotas-isca devolvem valores fictícios e registram a sondagem no log do servidor. A aplicação mantém o uso das credenciais reais restrito ao coletor interno.
+
+## Agente Windows e espaço
+
+Para receber exportações locais de NF-e, NFC-e, CT-e ou pendências, vincule os CNPJs e fontes no painel e instale o agente Windows com o token de registro. A conexão do agente com a API usa HTTPS de saída. A origem de CNDs e pendências da Maximum ainda depende da integração com o provedor escolhido. [Instalação no Windows](WINDOWS-INSTALL.md)
+
+Confira a cota do MySQL contratada e acompanhe o crescimento de notas, eventos, índices e auditoria. Configure backups periódicos e teste a restauração do banco com a chave do cofre disponível. Monitore o processo Node, a fila de cada empresa, o espaço do banco e o último heartbeat de agentes Windows utilizados. Use os diretórios do deploy apenas para o código e os arquivos estáticos.

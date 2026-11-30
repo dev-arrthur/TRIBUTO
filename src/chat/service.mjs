@@ -1,7 +1,7 @@
 import { Server } from 'socket.io';
 import { ApiError } from '../api/validation.mjs';
 import { authenticatePlatformRequest, matchesPlatformCsrf } from '../platform/routes.mjs';
-import { canAccess, canAccessWorkItemCompany, canPerform, MODULES } from '../platform/policy.mjs';
+import { canAccess, canAccessWorkItemCompany, canPerform, companyScope, MODULES } from '../platform/policy.mjs';
 import { normalizeAttachments, sendAttachment } from './attachments.mjs';
 
 const byModule = new Map(MODULES.map(module => [module.id, module]));
@@ -84,9 +84,12 @@ export function createChat({ store, chatStore, supportStore, clients, logger = c
     throw new ApiError(403, 'CHAT_FORBIDDEN', NO_ROOM);
   }
 
-  function companyScope(user) {
-    if (user.role === 'admin') return null;
-    return canPerform(user, 'fiscal', 'fiscalDocumentsRead') ? user.companyCnpjs || [] : [];
+  function companyTargets(user) {
+    // The directory includes records without CNPJ. Admins retain those except for restricted profile IDs.
+    return {
+      allowedCnpjs: user.role === 'admin' ? null : canPerform(user, 'fiscal', 'fiscalDocumentsRead') ? companyScope(user) : [],
+      hiddenCompanyIds: user.hiddenCompanyIds || [],
+    };
   }
 
   function ticketOwner(user) {
@@ -104,7 +107,7 @@ export function createChat({ store, chatStore, supportStore, clients, logger = c
       }
     }
     if (raw?.type === 'company' && validId(raw.id)) {
-      const [company] = await clients.shareTargets({ id: raw.id, allowedCnpjs: companyScope(user), limit: 1, offset: 0 });
+      const [company] = await clients.shareTargets({ id: raw.id, ...companyTargets(user), limit: 1, offset: 0 });
       if (company) return companyReference(company, user);
     }
     if (raw?.type === 'ticket' && typeof raw.id === 'string' && /^[1-9]\d{0,9}$/.test(raw.id)) {
@@ -128,13 +131,13 @@ export function createChat({ store, chatStore, supportStore, clients, logger = c
     switch (type) {
       case 'task': {
         const modules = MODULES.filter(({ id }) => canPerform(user, id, 'workItemRead')).map(({ id }) => id);
-        const tasks = await store.listWorkItems({ modules, companyCnpjs: user.role === 'admin' ? null : user.companyCnpjs || [],
+        const tasks = await store.listWorkItems({ modules, companyCnpjs: companyScope(user),
           search: text, limit: options.limit, offset: options.offset });
         matches = tasks.filter(item => item.status !== 'deleted').map(taskReference);
         break;
       }
       case 'company': {
-        const companies = await clients.shareTargets({ ...options, allowedCnpjs: companyScope(user) });
+        const companies = await clients.shareTargets({ ...options, ...companyTargets(user) });
         matches = companies.map(item => companyReference(item, user));
         break;
       }
@@ -156,12 +159,21 @@ export function createChat({ store, chatStore, supportStore, clients, logger = c
     return { references: matches.slice(0, referencePageSize), page, hasMore: matches.length > referencePageSize };
   }
 
+  async function restrictedReference(user, ref) {
+    if (ref?.type === 'company') return user.hiddenCompanyIds?.includes(ref.id) === true;
+    if (ref?.type !== 'task' || !user.hiddenCompanyCnpjs?.length) return false;
+    const task = await store.getWorkItem(ref.id);
+    // A deleted task has no readable owner. Keep attached company data private.
+    return !task || user.hiddenCompanyCnpjs.includes(task.companyCnpj);
+  }
+
   async function publicMessage(message, user) {
-    const reference = message.reference ? await resolveReference(user, message.reference) : null;
+    const restricted = await restrictedReference(user, message.reference);
+    const reference = !restricted && message.reference ? await resolveReference(user, message.reference) : null;
     return {
       id: message.id, clientId: message.clientId, room: roomForViewer(message.roomKey, user._id),
       sender: { id: message.senderId, name: message.senderName, tenureYears: message.tenureYears ?? 0 },
-      text: message.text, createdAt: message.createdAt, attachments: message.attachments,
+      text: restricted ? '' : message.text, createdAt: message.createdAt, attachments: restricted ? [] : message.attachments,
       editedAt: message.editedAt ?? null, deletedAt: message.deletedAt ?? null,
       reference, ...(message.reference && !reference ? { referenceUnavailable: true } : {})
     };
@@ -214,13 +226,13 @@ export function createChat({ store, chatStore, supportStore, clients, logger = c
     if (req.method === 'GET' && route === '/chat/tasks') {
       const module = query.get('module');
       if (!canPerform(user, module, 'workItemRead')) throw new ApiError(403, 'CHAT_FORBIDDEN', 'Sem acesso às tarefas do setor.');
-      const items = await store.listWorkItems({ modules: [module], companyCnpjs: user.role === 'admin' ? null : user.companyCnpjs, module });
+      const items = await store.listWorkItems({ modules: [module], companyCnpjs: companyScope(user), module });
       return send(res, 200, { tasks: items.map(({ _id: id, title, module: sector }) => ({ id, title, module: sector })) });
     }
     const attachmentId = route.startsWith('/chat/attachment/') && route.slice('/chat/attachment/'.length);
     if (['GET', 'HEAD'].includes(req.method) && validId(attachmentId)) {
       const file = await chatStore.getAttachment(attachmentId);
-      if (!file || !canReadRoom(user, file.roomKey)) throw new ApiError(404, 'CHAT_NOT_FOUND', 'Anexo não encontrado.');
+      if (!file || !canReadRoom(user, file.roomKey) || await restrictedReference(user, file.reference)) throw new ApiError(404, 'CHAT_NOT_FOUND', 'Anexo não encontrado.');
       return sendAttachment(res, file, req.method === 'HEAD');
     }
     throw new ApiError(404, 'NOT_FOUND', 'Rota inexistente');

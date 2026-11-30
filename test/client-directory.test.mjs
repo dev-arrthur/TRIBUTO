@@ -19,6 +19,7 @@ test('carteira é só elegibilidade; responsáveis explícitos servem para PF ou
   const ids = key => assignments.get(key) || [];
   const audit = [];
   const rows = (sql, params = []) => {
+    if (sql.startsWith('SELECT 1 AS denied')) return [];
     if (sql.startsWith('SELECT a.client_id')) return [...assignments.entries()].flatMap(([client_id, staff]) => staff.map(() => ({ ...candidate, client_id })));
     if (sql.startsWith('SELECT user_id')) return ids(params[0]).map(user_id => ({ user_id }));
     if (sql.includes('u.id IN')) return params.includes(candidate.id) ? [candidate] : [];
@@ -63,7 +64,10 @@ test('desativar e reativar preservam cadastro incompleto e não reabilitam crede
   for (const initial of [pj, pf]) {
     const client = { ...initial };
     const sqlWrites = [], actions = [];
-    const connection = { execute: async (sql, params) => { sqlWrites.push([sql, params]); } };
+    const connection = { execute: async (sql, params) => {
+      if (sql.startsWith('SELECT 1 AS denied')) return [[]];
+      sqlWrites.push([sql, params]);
+    } };
     const clients = new ClientMySqlStore({ transaction: work => work(connection),
       insertAudit: async (conn, action, actor, id) => {
         assert.equal(conn, connection); actions.push({ action, actor, id }); client.active = action === 'client.reactivate';

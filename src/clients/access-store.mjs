@@ -1,3 +1,4 @@
+import { assertVisibilityMember } from './visibility.mjs';
 import { randomBytes } from 'node:crypto';
 import { sha256, ApiError } from '../api/validation.mjs';
 
@@ -100,6 +101,7 @@ export class ClientAccessStore {
       if (!current?.active || current.id !== client.id) {
         throw new ApiError(409, 'CLIENT_INACTIVE', 'Ative o cadastro para gerar um acesso.');
       }
+      await assertVisibilityMember(connection, current.id, actorId);
       return this.installActivation(connection, {
         clientId: current.id, username: current.document, activation, actorId, action: 'client.access.reset',
       });
@@ -107,7 +109,11 @@ export class ClientAccessStore {
   }
 
   revoke(client, actorId) {
-    return this.platformStore.transaction(connection => this.revokeInTransaction(connection, client, actorId));
+    return this.platformStore.transaction(async connection => {
+      await connection.execute('SELECT client_id FROM platform_client_accounts WHERE client_id=? FOR UPDATE', [client.id]);
+      await assertVisibilityMember(connection, client.id, actorId);
+      return this.revokeInTransaction(connection, client, actorId);
+    });
   }
 
   async revokeInTransaction(connection, client, actorId) {
@@ -124,6 +130,8 @@ export class ClientAccessStore {
     return this.platformStore.transaction(async connection => {
       const current = await this.getAccount(account.clientId, connection, true);
       if (!current || current.status !== account.status) return false;
+      const [[restricted]] = await connection.execute('SELECT 1 FROM platform_client_restrictions WHERE client_id=? LOCK IN SHARE MODE', [account.clientId]);
+      if (restricted) return false;
       if (session.purpose === 'activation') {
         if (current.activationUsedAt || !current.activationHash || current.activationHash !== account.activationHash
           || Date.parse(current.activationExpiresAt) <= now.getTime()) return false;

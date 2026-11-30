@@ -197,10 +197,11 @@ export class ChatMySqlStore {
   }
 
   async getAttachment(id) {
-    const [[row]] = await this.pool.execute(`SELECT a.id, a.name, a.mime, a.size_bytes, a.payload, m.room_key
+    const [[row]] = await this.pool.execute(`SELECT a.id, a.name, a.mime, a.size_bytes, a.payload, m.room_key, m.reference_type, m.reference_id
       FROM platform_chat_attachments a JOIN platform_chat_messages m ON m.sequence_no = a.message_sequence
       WHERE a.id = ?`, [id]);
-    return row ? { ...toAttachment(row), data: row.payload, roomKey: row.room_key } : null;
+    return row ? { ...toAttachment(row), data: row.payload, roomKey: row.room_key,
+      reference: row.reference_type ? { type: row.reference_type, id: row.reference_id } : null } : null;
   }
 
   async markRead(userId, roomKey, sequence) {

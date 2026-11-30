@@ -5,7 +5,7 @@ import { access, readdir } from 'node:fs/promises';
 for (const file of ['../web/index.html', '../web/styles.css', '../web/app.js', '../web/club.js', '../web/club-routes.js', '../web/club.css', '../web/people.js', '../web/people.css',
   '../web/club-check-in.js', '../web/club-check-in.css', '../web/club-rh-mood.js', '../web/club-rh-mood.css',
   '../web/maxhub.js', '../web/maxhub.css', '../web/maxhub-social.js', '../web/maxhub-social.css', '../web/maxhub-people.js', '../web/maxhub-people.css',
-  '../web/virtual-assistant.js', '../web/virtual-assistant.css', '../web/company-directory.js', '../web/company-fiscal.js', '../web/fiscal-dashboard.js',
+  '../web/virtual-assistant.js', '../web/virtual-assistant.css', '../web/company-directory.js', '../web/company-visibility.js', '../web/company-fiscal.js', '../web/fiscal-dashboard.js',
   '../web/company-consultations.js', '../web/company-consultations.css', '../web/tech-client.js', '../web/client-registration.js', '../web/client-wizard.js', '../web/client-wizard.css', '../web/client-portal.html', '../web/client-portal.js', '../web/client-portal.css', '../web/client-modules.js',
   '../web/support-tickets.js', '../web/support-tickets.css',
   '../web/dossier-form.js', '../web/dossier.js', '../web/dossier.css', '../web/dossier-public.html', '../web/dossier-public.js', '../web/smtp-notifications.js', '../web/smtp-notifications.css',

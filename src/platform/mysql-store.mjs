@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
+import { assertVisibilityMember, hydrateCompanyVisibility } from '../clients/visibility.mjs';
 import { completedTenureYears } from './employment.mjs';
-import { INTERNAL_WORK_ITEM_MODULES, MODULES, canPerform } from './policy.mjs';
+import { INTERNAL_WORK_ITEM_MODULES, MODULES, canPerform, companyScope } from './policy.mjs';
 import { writeTaskFiles } from '../marketing/task-files.mjs';
 import { MarketingMetricsMySqlStore } from '../marketing/metrics-mysql.mjs';
 
@@ -305,6 +306,8 @@ export class PlatformMySqlStore {
     return user(await this.one(`SELECT u.*, p.username, employment.admission_date
       ${USER_ACCOUNT} WHERE p.username = ?`, [username]));
   }
+  scopeUser(user) { return hydrateCompanyVisibility(this.pool, user); }
+
   async findUserById(id) {
     return user(await this.one(`SELECT u.*, p.username, employment.admission_date
       ${USER_ACCOUNT} WHERE u.id = ?`, [id]));
@@ -314,12 +317,16 @@ export class PlatformMySqlStore {
     if (!row?.profile_json && !row?.admission_date) return null;
     return { ...parse(row.profile_json, {}), cpf: row.cpf, ...(row.admission_date ? { admissionDate: row.admission_date } : {}) };
   }
-  async listUsers({ includeAvatars = false } = {}) {
+  async listUsers({ includeAvatars = false, companyCnpj = null } = {}) {
     return (await this.rows(`SELECT u.id, u.name, u.email, u.role, u.active, u.company_cnpjs, u.module_grants,
       u.created_at, u.updated_at, u.password_changed_at, p.username, employment.admission_date,
       ${includeAvatars ? 'profile.photo_mime IS NOT NULL AS has_avatar,' : ''}
       (COALESCE(u.password_hash, '') = '' OR (COALESCE(u.email, '') = '' AND COALESCE(p.username, '') = '')) AS access_pending
-      ${USER_ACCOUNT} ${includeAvatars ? 'LEFT JOIN platform_maxhub_profiles profile ON profile.user_id = u.id' : ''} ORDER BY u.name`)).map((row) => {
+      ${USER_ACCOUNT} ${includeAvatars ? 'LEFT JOIN platform_maxhub_profiles profile ON profile.user_id = u.id' : ''}
+      ${companyCnpj ? `WHERE NOT EXISTS (SELECT 1 FROM platform_companies c
+        JOIN platform_client_restrictions r ON r.client_id=c.id WHERE c.cnpj=? AND NOT EXISTS (
+          SELECT 1 FROM platform_client_visibility_members m WHERE m.client_id=r.client_id AND m.user_id=u.id))` : ''}
+      ORDER BY u.name`, companyCnpj ? [companyCnpj] : [])).map((row) => {
       const result = user(row);
       if (includeAvatars) result.hasAvatar = Boolean(Number(row.has_avatar));
       delete result.passwordHash;
@@ -350,19 +357,35 @@ export class PlatformMySqlStore {
     }
     throw userConflict('USERNAME_UNAVAILABLE');
   }
-  async updateUser(id, changes) {
+  async updateUser(id, changes, viewer) {
     const fields = { name: 'name', active: 'active', role: 'role', companyCnpjs: 'company_cnpjs', moduleGrants: 'module_grants',
       email: 'email', passwordHash: 'password_hash' };
-    const entries = Object.entries(changes).filter(([key]) => Object.hasOwn(fields, key));
-    const values = entries.map(([key, value]) => key === 'companyCnpjs' || key === 'moduleGrants' ? json(value) : key === 'active' ? Number(value) : value);
     try {
       return await this.transaction(async connection => {
         const [[row]] = await connection.execute(`SELECT u.*, p.username, employment.admission_date
           ${USER_ACCOUNT} WHERE u.id = ? FOR UPDATE`, [id]);
         if (!row) return null;
         const previous = user(row);
+        if (viewer && changes.companyCnpjs) {
+          const actor = await hydrateCompanyVisibility(connection, viewer);
+          const hidden = new Set(actor.hiddenCompanyCnpjs);
+          if (changes.companyCnpjs.some(cnpj => hidden.has(cnpj))) throw new ApiError(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
+          // An administrator can only replace the visible part of another user's portfolio.
+          changes = { ...changes, companyCnpjs: [...changes.companyCnpjs, ...previous.companyCnpjs.filter(cnpj => hidden.has(cnpj))] };
+          if (changes.companyCnpjs.length > 1000) throw new ApiError(400, 'PORTFOLIO_LIMIT', 'A carteira deste usuário atingiu o limite de empresas');
+        }
+        const entries = Object.entries(changes).filter(([key]) => Object.hasOwn(fields, key));
+        const values = entries.map(([key, value]) => key === 'companyCnpjs' || key === 'moduleGrants' ? json(value) : key === 'active' ? Number(value) : value);
         const passwordChanged = Object.hasOwn(changes, 'passwordHash');
-        if ((passwordChanged || Object.hasOwn(changes, 'email')) && !previous.accessPending) throw userConflict('USER_ACCESS_ALREADY_READY');
+        if (passwordChanged || Object.hasOwn(changes, 'email')) {
+          if (!previous.accessPending) throw userConflict('USER_ACCESS_ALREADY_READY');
+          if (viewer) {
+            const [[protectedAccess]] = await connection.execute(`SELECT 1 FROM platform_client_visibility_members target
+              WHERE target.user_id=? AND NOT EXISTS (SELECT 1 FROM platform_client_visibility_members actor
+                WHERE actor.client_id=target.client_id AND actor.user_id=?) LIMIT 1`, [id, viewer._id]);
+            if (protectedAccess) throw new ApiError(403, 'USER_PROVISION_FORBIDDEN', 'Sem permissão para configurar o acesso deste participante.');
+          }
+        }
 
         const account = { ...previous, ...changes };
         account.accessPending = !account.passwordHash || !(account.email || account.username);
@@ -423,13 +446,14 @@ export class PlatformMySqlStore {
   }
   async clearLoginFailures(key) { await this.pool.execute('DELETE FROM platform_login_attempts WHERE id = ?', [key]); }
 
-  async companyRegistrationsByMonth() {
+  async companyRegistrationsByMonth(hiddenIds = []) {
+    const exclusion = hiddenIds.length ? ' WHERE id NOT IN (' + hiddenIds.map(() => '?').join(',') + ')' : '';
     // A classic CNPJ has both a company and an optional linked client profile.
     return this.rows(`SELECT DATE_FORMAT(DATE_SUB(created_at, INTERVAL 3 HOUR), '%Y-%m') AS month,
       COUNT(*) AS registrations FROM (
-        SELECT created_at FROM platform_companies
-        UNION ALL SELECT created_at FROM platform_client_profiles WHERE client_type = 'pj' AND fiscal_cnpj IS NULL
-      ) AS companies GROUP BY month ORDER BY month`, []);
+        SELECT id,created_at FROM platform_companies
+        UNION ALL SELECT id,created_at FROM platform_client_profiles WHERE client_type = 'pj' AND fiscal_cnpj IS NULL
+      ) AS companies${exclusion} GROUP BY month ORDER BY month`, hiddenIds);
   }
   async listCompanies(allowed = null) {
     const params = [];
@@ -449,6 +473,7 @@ export class PlatformMySqlStore {
     return this.transaction(async connection => {
       const [[row]] = await connection.execute('SELECT * FROM platform_companies WHERE cnpj = ? FOR UPDATE', [cnpj]);
       if (!row) return null;
+      await assertVisibilityMember(connection, row.id, actorId);
       const updated = { ...company(row), ...changes };
       await connection.execute('UPDATE platform_companies SET name = ?, active = ? WHERE cnpj = ?', [updated.name, Number(updated.active), cnpj]);
       if (Number(row.active) === 1 && !updated.active) await onDisabled?.(connection, updated._id);
@@ -459,6 +484,9 @@ export class PlatformMySqlStore {
 
   async setCompanyAccess(cnpj, userId, hasAccess, actorId) {
     return this.transaction(async connection => {
+      const [[targetCompany]] = await connection.execute('SELECT id FROM platform_companies WHERE cnpj=? FOR UPDATE', [cnpj]);
+      if (!targetCompany) throw new ApiError(404, 'NOT_FOUND', 'Empresa não encontrada.');
+      await assertVisibilityMember(connection, targetCompany.id, actorId);
       const [[row]] = await connection.execute('SELECT role, active, company_cnpjs FROM platform_users WHERE id = ? FOR UPDATE', [userId]);
       if (!row) return 'not_found';
       if (row.role === 'admin') return 'admin';
@@ -623,10 +651,12 @@ export class PlatformMySqlStore {
   }
 
   async dashboard(person) {
-    const allowed = person.role === 'admin' ? null : person.companyCnpjs;
+    const allowed = companyScope(person);
     const workModules = MODULES.filter(({ id }) => canPerform(person, id, 'workItemRead')).map(({ id }) => id);
     const companyParams = [], docParams = [], workParams = [];
     const fiscalAllowed = canPerform(person, 'fiscal', 'fiscalDocumentsRead');
+    const hidden = person.hiddenCompanyCnpjs || [];
+    const visibleAgent = hidden.map(() => " AND JSON_SEARCH(a.assignments,'one',?,NULL,'$[*].companyCnpj') IS NULL").join('');
     const [companies, users, documents, workItemsOpen, agentsOnline] = await Promise.all([
       this.count(`SELECT COUNT(*) AS n FROM platform_companies WHERE ${scope('cnpj', allowed, companyParams)}`, companyParams),
       person.role === 'admin' ? this.count('SELECT COUNT(*) AS n FROM platform_users WHERE active = 1') : null,
@@ -634,7 +664,7 @@ export class PlatformMySqlStore {
         AND issued_at IS NOT NULL`, docParams) : null,
       this.count(`SELECT COUNT(*) AS n FROM platform_work_items WHERE ${scope('module', workModules, workParams)} AND status IN ('open','in_progress') AND ${workItemCompanyScope(allowed, workModules, workParams)}`, workParams),
       person.role === 'admin' ? this.count(`SELECT COUNT(*) AS n FROM platform_agents a JOIN agents_health h ON a.id = h.agent_id
-        WHERE a.active = 1 AND h.server_time >= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 10 MINUTE)`) : null
+        WHERE a.active = 1 AND h.server_time >= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 10 MINUTE)${visibleAgent}`, hidden) : null
     ]);
     return { companies, users, documents, workItemsOpen, agentsOnline };
   }
@@ -716,7 +746,8 @@ export class PlatformMySqlStore {
   }
 
   async getCompanyDocumentCoverage(cnpj, source) {
-    const checkpoint = await this.one('SELECT last_nsu, updated_at FROM checkpoints WHERE company_cnpj = ? AND source = ?', [cnpj, source]);
+    const checkpoint = await this.one(`SELECT last_nsu,updated_at FROM checkpoints
+      WHERE company_cnpj=? AND source IN (?,?) ORDER BY updated_at DESC LIMIT 1`, [cnpj, source, source === 'NFSE' ? 'ADN' : source]);
     return { source, lastNsu: checkpoint ? String(checkpoint.last_nsu) : null,
       lastSeenAt: sqlDate(checkpoint?.updated_at), status: checkpoint ? 'received' : 'never_collected' };
   }

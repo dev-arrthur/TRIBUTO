@@ -604,6 +604,7 @@ function applySession(session) {
   const canReadWorkItems = allModules.some(({ id }) => canUse(id, 'workItemRead'));
   $('moduleNavigationLabel').hidden = !modules.some(({ id }) => canView(id));
   $('newCompanyButton').hidden = !isAdmin();
+  $('companyVisibilityButton').hidden = !isAdmin();
   $('newUserButton').hidden = !isAdmin();
   $('portalUsers').hidden = !isAdmin();
   $('portalAgents').hidden = !isAdmin();
@@ -805,7 +806,7 @@ function navigate(view, { replace = false } = {}) {
   if (fiscalWorkspace) {
     const key = clientRoute.key;
     disposeFiscalWorkspace = mountCompanyFiscal($('view-client-fiscal'), {
-      key, tab: clientRoute.tab, period: clientRoute.period, request,
+      key, tab: clientRoute.tab, period: clientRoute.period, request, admin: isAdmin(),
       tabUrl: tab => clientUrl(key, 'modulos', tab === 'resumo' ? 'fiscal' : 'fiscal/' + tab),
       changeUrl: isAdmin() ? '/home#companies/fiscal' : '/setor/fiscal?painel=carteira',
       profileUrl: isAdmin() ? clientUrl(key) : null,
@@ -2346,6 +2347,7 @@ const companyDirectory = mountCompanyDirectory({
   permissions: () => state.clientDirectoryPermissions || {},
   normalize: normalizedClientSearch, sectorLabel: sector => allModules.find(module => module.id === sector)?.label || sector || '',
   edit: client => clientWizard.open(client), onError: displayError,
+  onVisibilitySaved: () => location.reload(),
   update(id, changes) {
     const record = state.clients?.find(client => client.id === id);
     if (!record) return;
