@@ -2,6 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PlatformMySqlStore } from '../src/platform/mysql-store.mjs';
 
+test('editar tarefa compara o instante mesmo quando o MySQL omite milissegundos zero', async () => {
+  const row = { id: 'b8f45eef-9b1a-41ad-ab83-06919fd88d31', module: 'marketing', company_cnpj: '', assignee_id: null,
+    status: 'open', updated_at: '2026-10-01 11:00:00' };
+  const store = new PlatformMySqlStore({});
+  store.transaction = async work => work({ execute: async sql => sql.startsWith('SELECT') ? [[row]] : [{}] });
+  const expected = { companyCnpj: null, assigneeId: null, updatedAt: '2026-10-01T11:00:00.000Z' };
+  const updated = await store.updateWorkItem(row.id, { status: 'in_progress' }, { expected, actorId: 'marketing' });
+  assert.equal(updated.status, 'in_progress');
+  expected.updatedAt = '2026-10-01T11:00:00.001Z';
+  assert.equal(await store.updateWorkItem(row.id, { status: 'done' }, { expected, actorId: 'marketing' }), null);
+});
+
 test('esquema MySQL aceita cadastro inicial quando a contagem zero vem como texto', async () => {
   const events = [];
   let userCount = '0';

@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { ApiError, sha256, validateBatch, validateHeartbeat, validateConfig } from './validation.mjs';
+import { ApiError, CONSULTATION_CATEGORIES, sha256, validateBatch, validateHeartbeat, validateConfig, validateConsultationSnapshot } from './validation.mjs';
 import { serveStatic } from './static.mjs';
 import { scheduleAgentJob } from '../clients/agent-schedule.mjs';
 
@@ -47,7 +47,7 @@ function permitted(agent, companyCnpj, source) {
   if (!agent.companies.includes(companyCnpj) || !agent.sources.includes(source)) throw new ApiError(403, 'FORBIDDEN_SCOPE', 'CNPJ ou fonte fora do escopo do agente');
 }
 
-export function createApiServer({ store, agents, jobs = [], agentRegistry, platformRouter, whatsapp, publicCrm, clientPortal, publicDossier, bioStore, clientSchedules, logger = console }) {
+export function createApiServer({ store, agents, jobs = [], agentRegistry, platformRouter, whatsapp, publicCrm, clientPortal, publicDossier, bioStore, clientSchedules, consultationStore, logger = console }) {
   if (agentRegistry) {
     if (agents) throw new Error('Escolha agentRegistry ou agents estáticos');
   } else validateConfig(agents, jobs);
@@ -86,6 +86,16 @@ export function createApiServer({ store, agents, jobs = [], agentRegistry, platf
         if (agentRegistry?.recordAgentHealth) await agentRegistry.recordAgentHealth(agent.id, heartbeat);
         else await store.recordHeartbeat(agent.id, heartbeat);
         return send(res, 200, { ok: true, serverTime: new Date().toISOString() });
+      }
+      if (consultationStore && req.method === 'POST' && pathname === '/v1/agent/consultations') {
+        const snapshot = validateConsultationSnapshot(await readJson(req));
+        const source = Object.keys(CONSULTATION_CATEGORIES).find(key => CONSULTATION_CATEGORIES[key] === snapshot.category);
+        if (!agentRegistry) permitted(agent, snapshot.companyCnpj, source);
+        if (!assignedJobs.some(job => job.enabled && job.companyCnpj === snapshot.companyCnpj && job.source === source)) {
+          throw new ApiError(403, 'FORBIDDEN_SCOPE', 'Consulta fora dos vínculos deste agente.');
+        }
+        const receipt = await consultationStore.commitConsultation(agent.id, snapshot);
+        return send(res, 200, { ok: true, ...receipt });
       }
       if (req.method === 'POST' && pathname === '/v1/agent/batches') {
         const batch = validateBatch(await readJson(req));

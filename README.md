@@ -10,9 +10,9 @@ Painel consultivo em **Hostinger Web Apps (Node.js)**, API e agente para o servi
 | Empresas e clientes | Cadastro PJ/PF em seis etapas, contatos, inscrições, cofre A1, módulos, janelas fiscais e ativação individual em `/cliente`. | Importação da carteira e implementação dos módulos do Portal do Cliente. |
 | Fiscal | API de metadados com checkpoint e histórico de eventos; listagem de NFS-e por empresa; resumo mensal de prestadas/tomadas, valores e cancelamentos; sinal de cobertura. | Homologar conector de coleta autorizado, conciliação com fonte independente, fluxos de solicitação de cancelamento e análise IBS/CBS. |
 | DP, Contábil, Societário, Financeiro e Gestão | Espaços, atividades e permissões separados. | Fluxos específicos de cada departamento. |
-| Agente | Token revogável, heartbeat, fila local, retransmissão idempotente e confirmação de lotes. | Ativação homologada da coleta com A1/procuração para cada fonte. |
+| Agente | Importação automática de exportações por CNPJ, coleta de NFS-e pelo ADN com A1 local, fila de reenvio e confirmação dos lotes. | Configurar as fontes autorizadas e validar a operação com os CNPJs do escritório. |
 
-**A consulta automática a portais ainda não está ativa em produção.** O agente de transporte recebe trabalhos autorizados e envia lotes preparados localmente. Um conector do ADN da NFS-e fica separado e deve passar por configuração e homologação antes de ser usado com empresas reais. O sistema não emite, manifesta ou cancela notas.
+Na ficha de cada empresa, os módulos Fiscal e Pendências mostram os dados recebidos e a data da última coleta. O agente Windows pode importar exportações de notas, CNDs e pendências de um sistema autorizado. Para NFS-e nacional, também pode consultar o ADN com o A1 local. A ativação depende da configuração e da homologação das fontes do escritório. [Configuração das exportações](docs/AGENT.md) · [Configuração do ADN](docs/ADN.md)
 
 ## Arquitetura
 
@@ -23,7 +23,7 @@ flowchart LR
   W -.->|"Conector habilitado após homologação"| F["Fonte fiscal autorizada"]
 ```
 
-O painel e a API usam o mesmo processo Node.js. O banco guarda usuários, empresas, atividades e **chave/dados mínimos de cada nota e evento**, separados por CNPJ e fonte; o agente mantém sua fila no Windows até a confirmação do banco. O agente mantém seu A1 e a senha no Windows, com acesso restrito à conta de serviço. O cofre A1 da Central usa `CLIENT_CERT_ENCRYPTION_KEY` e mantém o cadastro separado da coleta fiscal. As janelas diurna e noturna chegam à API de trabalhos do agente, que atualmente transmite lotes preparados localmente.
+O painel e a API usam o mesmo processo Node.js. O banco guarda usuários, empresas, atividades e **chave/dados mínimos de cada nota e evento**, separados por CNPJ e fonte; o agente mantém sua fila no Windows até a confirmação do banco. O agente mantém seu A1 e a senha no Windows, com acesso restrito à conta de serviço. O cofre A1 da Central usa `CLIENT_CERT_ENCRYPTION_KEY` e mantém o cadastro separado da coleta fiscal. Os vínculos por CNPJ autorizam as fontes de cada empresa. O agente consulta as janelas de coleta fiscal e transmite os lotes pela fila local.
 
 ## Capacidade: 500 empresas e 50 GB
 

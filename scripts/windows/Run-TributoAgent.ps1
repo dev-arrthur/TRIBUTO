@@ -18,6 +18,16 @@ try {
     $env:AGENT_TOKEN = [Text.Encoding]::UTF8.GetString($tokenBytes)
     $env:API_BASE_URL = $settings.ApiBaseUrl
     $env:AGENT_STATE_DIR = $settings.StateDir
+    Remove-Item Env:\AGENT_ADN_CONFIG -ErrorAction SilentlyContinue
+    if ($settings.PSObject.Properties['AdnConfigFile'] -and $settings.AdnConfigFile) {
+        $env:AGENT_ADN_CONFIG = $settings.AdnConfigFile
+    }
+    if ($settings.PSObject.Properties['FiscalInbox']) {
+        $env:AGENT_FISCAL_INBOX = $settings.FiscalInbox
+    }
+    if ($settings.PSObject.Properties['ConsultationDirectory']) {
+        $env:AGENT_CONSULTATION_DIR = $settings.ConsultationDirectory
+    }
     & $settings.NodePath $settings.AgentPath *>> $logFile
     $exitCode = $LASTEXITCODE
     if ($null -eq $exitCode) { $exitCode = 1 }
@@ -26,6 +36,9 @@ try {
     Add-Content -LiteralPath $logFile -Value ('{0:o} Agente não iniciou; confira configuração e permissões.' -f (Get-Date))
     $exitCode = 1
 } finally {
+    Remove-Item Env:\AGENT_ADN_CONFIG -ErrorAction SilentlyContinue
+    Remove-Item Env:\AGENT_FISCAL_INBOX -ErrorAction SilentlyContinue
+    Remove-Item Env:\AGENT_CONSULTATION_DIR -ErrorAction SilentlyContinue
     Remove-Item Env:\AGENT_TOKEN -ErrorAction SilentlyContinue
     Remove-Item Env:\API_BASE_URL -ErrorAction SilentlyContinue
     Remove-Item Env:\AGENT_STATE_DIR -ErrorAction SilentlyContinue

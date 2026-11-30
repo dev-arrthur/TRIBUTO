@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ApiError, sha256 } from '../api/validation.mjs';
+import { CONSULTATION_CATEGORIES, ApiError, sha256 } from '../api/validation.mjs';
 import { hashPassword, verifyPassword, newSecret, safeEqualHex } from './auth.mjs';
 import { lookupCep } from './cep.mjs';
 import { saoPauloDate } from './employment.mjs';
@@ -20,6 +20,7 @@ const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const WORK_ITEM_STATUSES = ['open', 'in_progress', 'done'];
 const MARKETING_PAGE_SIZE = 100;
+const CALENDAR_DAY_PAGE_SIZE = 50;
 
 function validWorkItemStatus(module, status) {
   return WORK_ITEM_STATUSES.includes(status) || (module === 'marketing' && status === 'archived');
@@ -580,7 +581,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         const seen = new Set();
         for (const entry of input.assignments) {
           const companyCnpj = cnpj(entry?.companyCnpj);
-          check(['NFE', 'NFSE', 'NFCE', 'CTE'].includes(entry?.source), 'assignments.source');
+          check(['NFE', 'NFSE', 'NFCE', 'CTE'].includes(entry?.source) || Object.hasOwn(CONSULTATION_CATEGORIES, entry?.source), 'assignments.source');
           check(NSU.test(entry?.startNsu), 'assignments.startNsu');
           if (!await store.companyExists(companyCnpj)) fail(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
           const key = `${companyCnpj}:${entry.source}`;
@@ -599,6 +600,29 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         if (!agent) fail(404, 'NOT_FOUND', 'Agente não encontrado ou já revogado');
         await store.audit('agent.revoke', user._id, agentMatch[1]);
         return send(res, 200, { ok: true });
+      }
+      if (req.method === 'GET' && route === '/work-items/calendar') {
+        const query = new URL(req.url, 'http://localhost').searchParams;
+        const module = query.get('module');
+        const permitted = MODULES.filter(entry => canPerform(user, entry.id, 'workItemRead')).map(entry => entry.id);
+        if (module !== null && !permitted.includes(module)) fail(403, 'FORBIDDEN', 'Sem acesso às tarefas do módulo');
+        const companyCnpj = query.has('companyCnpj') ? cnpj(query.get('companyCnpj')) : null;
+        if (companyCnpj && !canAccessCompany(user, companyCnpj)) fail(403, 'FORBIDDEN', 'Sem acesso à empresa');
+        const access = { modules: module === null ? permitted : [module],
+          companyCnpjs: user.role === 'admin' ? null : user.companyCnpjs || [], companyCnpj };
+        check(query.has('month') !== query.has('date'), 'mês ou dia');
+        if (query.has('month')) {
+          const selected = month(query.get('month'), 'month');
+          const from = selected + '-01';
+          const last = new Date(from + 'T00:00:00Z');
+          last.setUTCMonth(last.getUTCMonth() + 1, 0);
+          const days = await store.countWorkItemDeadlines(access, from, last.toISOString().slice(0, 10));
+          return send(res, 200, { month: selected, days });
+        }
+        const date = dateField(query.get('date'), 'date');
+        const page = pageNumber(query, 'page', 1, 1_000_000);
+        const rows = await store.listWorkItemDeadlines(access, date, CALENDAR_DAY_PAGE_SIZE + 1, (page - 1) * CALENDAR_DAY_PAGE_SIZE);
+        return send(res, 200, { date, items: rows.slice(0, CALENDAR_DAY_PAGE_SIZE), page, hasMore: rows.length > CALENDAR_DAY_PAGE_SIZE });
       }
       if (req.method === 'GET' && route === '/work-items') {
         const url = new URL(req.url, 'http://localhost');

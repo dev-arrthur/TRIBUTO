@@ -99,7 +99,7 @@
     <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
     <header class="portal-header" aria-label="Cabeçalho da Central">
       <div class="portal-brand">
-        <button id="openMenu" class="portal-icon portal-menu" type="button" aria-label="Abrir menu de setores" aria-expanded="false"><i class="bi bi-grid" aria-hidden="true"></i></button>
+        <button id="openMenu" class="portal-icon portal-menu" type="button" aria-label="Abrir menu de setores" aria-controls="sidebar" aria-expanded="false"><i class="bi bi-grid" aria-hidden="true"></i></button>
         <a class="portal-brand-link" href="/home" aria-label="Página inicial da Central Maximum"><img class="portal-logo" src="/maximum-logo.png" width="512" height="107" alt="Maximum Assessoria Contábil"></a>
         <span class="portal-header-divider" aria-hidden="true"></span>
         <span id="portalSector" class="portal-sector">Central Maximum</span>
@@ -191,6 +191,7 @@
         <img class="sidebar-logo" src="/maximum-logo.png" width="512" height="107" alt="Maximum Assessoria Contábil">
         <button id="closeMenu" class="icon-button sidebar-close" type="button" aria-label="Fechar menu">×</button>
       </div>
+      <nav id="companyModuleSidebar" class="company-context-menu" aria-label="Navegação de Empresas e Clientes" hidden></nav>
       <nav id="navigation" class="navigation" aria-label="Seções">
         <a class="nav-link" data-view="overview" href="/home"><span class="nav-icon" aria-hidden="true">⌂</span> Início</a>
         <p id="moduleNavigationLabel" class="nav-caption">MÓDULOS</p>
@@ -253,6 +254,8 @@
                 </div>
               </details>
             </div>
+            <div class="portal-home-aside">
+            <aside id="homeWorkAgenda" hidden></aside>
             <aside class="portal-news" aria-labelledby="portalNewsTitle">
               <header class="portal-news-head">
                 <h2 id="portalNewsTitle"><i class="bi bi-megaphone" aria-hidden="true"></i> Notícias da Maximum</h2>
@@ -278,6 +281,7 @@
                 <button id="portalNewsNext" class="portal-news-button" type="button" aria-label="Próxima notícia"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
               </footer>
             </aside>
+            </div>
           </div>
         </section>
 
@@ -442,8 +446,7 @@
         </section>
 
         <section class="view" id="view-companies" aria-labelledby="companiesTitle" hidden>
-          <div class="page-heading"><div><h1 id="companiesTitle">Empresas &amp; Clientes</h1><p id="companyDirectoryHint">Cadastros e acessos da carteira da Maximum.</p></div><button id="newCompanyButton" class="button button-primary" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> Adicionar Cliente</button></div>
-          <nav id="companiesSubnav" class="company-subnav" aria-label="Navegação de Empresas e Clientes"></nav>
+          <div class="page-heading"><div><h1 id="companiesTitle">Empresas &amp; Clientes</h1><p>Cadastros e acessos da carteira da Maximum.</p></div><button id="newCompanyButton" class="button button-primary" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> Adicionar Cliente</button></div>
           <article class="surface company-directory"><div class="list-toolbar"><label class="search-field"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Buscar cliente</span><input id="companySearch" type="search" placeholder="Buscar por código, nome, CNPJ ou CPF"></label><select id="companyOrder" aria-label="Ordenar empresas"><option value="asc">A – Z</option><option value="desc">Z – A</option></select><span id="companiesCount" class="list-count">— clientes</span></div><p id="clientListError" class="form-message" role="alert" hidden></p><button id="clientListRetry" class="button button-quiet" type="button" hidden>Tentar novamente</button><h2 class="companies-label">Empresas</h2><div id="companiesList" class="list-content" aria-live="polite"><p>Carregando clientes…</p></div>
             <nav id="companyDirectoryPager" class="company-pages" aria-label="Páginas de clientes" hidden>
               <button id="companyPagePrev" type="button" class="button button-quiet">Anterior</button>
@@ -454,7 +457,6 @@
         </section>
 
         <section class="view client-admin" id="view-client-detail" aria-labelledby="clientDetailTitle" hidden>
-          <nav id="clientSubnav" class="company-subnav" aria-label="Navegação de Empresas e Clientes"></nav>
           <a id="clientDirectoryBack" class="text-button client-back" href="/home#companies">← Voltar a Empresas &amp; Clientes</a>
           <div class="page-heading client-heading">
             <div><h1 id="clientDetailTitle">Ficha do cliente</h1><p id="clientDetailCnpj" hidden></p></div>
@@ -523,6 +525,7 @@
           <article class="surface"><div class="surface-header"><div><p class="eyebrow">SERVIDORES</p><h3>Instalações vinculadas</h3></div><span id="agentsCount" class="list-count">— agentes</span></div><div id="agentsList" class="list-content" aria-live="polite"></div></article>
           <div class="module-message"><span aria-hidden="true">⌁</span><div><strong>O A1 permanece no servidor Windows</strong><p>O agente abre a conexão com a API, transmite lotes confirmados e informa sua saúde. O cadastro de clientes mantém certificados em um cofre separado. O agente usa o A1 configurado no servidor Windows.</p></div></div>
         </section>
+        <aside id="sectorWorkAgenda" hidden></aside>
       </main>
     </div>
     </div>
@@ -626,6 +629,12 @@
       <div class="field"><label for="agentName">Identificação</label><input id="agentName" name="name" required maxlength="100" placeholder="Servidor fiscal Maximum"></div>
       <fieldset class="access-fieldset"><legend>Empresas deste servidor</legend><button id="selectAllAgentCompanies" type="button" class="text-button">Selecionar todas</button><div id="agentCompanyOptions" class="checkbox-grid"></div></fieldset>
       <fieldset class="access-fieldset"><legend>Fontes</legend><div class="checkbox-grid"><label><input type="checkbox" name="agentSource" value="NFE" checked> NF-e</label><label><input type="checkbox" name="agentSource" value="NFSE"> NFS-e</label><label><input type="checkbox" name="agentSource" value="NFCE"> NFC-e</label><label><input type="checkbox" name="agentSource" value="CTE"> CT-e</label></div></fieldset>
+      <fieldset class="access-fieldset"><legend>Consultas do sistema integrado</legend><div class="checkbox-grid">
+        <label><input type="checkbox" name="agentSource" value="CND"> CNDs</label>
+        <label><input type="checkbox" name="agentSource" value="TRIB"> Tributárias e Fiscais</label>
+        <label><input type="checkbox" name="agentSource" value="TRAB"> Trabalhistas</label>
+        <label><input type="checkbox" name="agentSource" value="CONT"> Contábeis</label>
+      </div></fieldset>
       <p id="agentPairCount" class="small-muted">Selecione empresas e fontes para criar os vínculos.</p>
       <div class="field"><label for="agentStartNsu">Último NSU já tratado</label><input id="agentStartNsu" name="startNsu" inputmode="numeric" pattern="[0-9]+" value="0" required><small>Use 0 para começar na primeira posição disponível. A consulta fiscal real depende do conector.</small></div>
       <p id="agentError" class="form-message" role="alert" hidden></p>

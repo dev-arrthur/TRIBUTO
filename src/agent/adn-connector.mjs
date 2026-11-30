@@ -144,12 +144,22 @@ export async function queryAdnDfe({ environment = 'restricted', pfxPath, passphr
   const url = new URL(`/contribuintes/DFe/${nsu}?cnpjConsulta=${companyCnpj}`, ORIGINS[environment]);
   return new Promise((resolve, reject) => {
     const request = https.request(url, {
-      method: 'GET', pfx: stat, passphrase, minVersion: 'TLSv1.2', rejectUnauthorized: true,
+      agent: false, signal: AbortSignal.timeout(TIMEOUT_MS), method: 'GET', pfx: stat, passphrase, minVersion: 'TLSv1.2', rejectUnauthorized: true,
       timeout: TIMEOUT_MS, headers: { Accept: 'application/json', 'Accept-Encoding': 'identity' },
     }, (response) => {
       if (response.statusCode >= 300 && response.statusCode < 400) {
         response.resume();
         reject(new AdnFormatError('ADN respondeu com redirecionamento; requisição não será repetida em outra origem'));
+        return;
+      }
+      if (response.statusCode === 429 || response.statusCode === 503) {
+        const value = response.headers['retry-after'];
+        const deadline = typeof value === 'string' && /^\d{1,9}$/.test(value) ? Date.now() + Number(value) * 1000
+          : typeof value === 'string' ? Date.parse(value) : NaN;
+        const error = new AdnFormatError(`ADN não confirmou a consulta (HTTP_${response.statusCode}); NSU preservado`);
+        if (Number.isFinite(deadline)) error.retryAfterMs = Math.max(0, deadline - Date.now());
+        response.resume();
+        reject(error);
         return;
       }
       const chunks = []; let size = 0;

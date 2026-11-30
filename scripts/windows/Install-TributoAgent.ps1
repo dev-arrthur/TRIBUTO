@@ -8,6 +8,9 @@ param(
 
     [string]$InstallRoot = (Join-Path $env:ProgramData 'TRIBUTO'),
     [string]$TaskName = 'TRIBUTO Agent',
+    [AllowEmptyString()][string]$AdnConfigFile,
+    [string]$ConsultationDirectory,
+    [string]$FiscalInbox,
     [string]$NodePath
 )
 
@@ -76,6 +79,42 @@ function Protect-InstallTree {
     }
 }
 
+function Install-AdnRuntime {
+    param([string]$Directory, [string]$Connector, [string]$Node)
+    $npmCli = Join-Path (Split-Path $Node) 'node_modules\npm\bin\npm-cli.js'
+    if (-not (Test-Path -LiteralPath $npmCli -PathType Leaf)) {
+        throw 'Para habilitar o ADN, instale a distribuição do Node.js com npm ao lado de node.exe.'
+    }
+    $lockDir = Join-Path $PSScriptRoot 'adn-dependencies'
+    $stage = Join-Path $Directory ('adn-stage-' + [Guid]::NewGuid().ToString('N'))
+    $previous = Join-Path $Directory ('adn-previous-' + [Guid]::NewGuid().ToString('N'))
+    $modules = Join-Path $Directory 'node_modules'
+    $null = New-Item -ItemType Directory -Path $stage
+    try {
+        foreach ($name in @('package.json', 'package-lock.json')) {
+            Copy-Item -LiteralPath (Join-Path $lockDir $name) -Destination $stage
+        }
+        Copy-Item -LiteralPath $Connector -Destination $stage
+        Push-Location -LiteralPath $stage
+        try {
+            & $Node $npmCli ci --ignore-scripts --omit=dev --no-audit --no-fund --no-bin-links
+            if ($LASTEXITCODE -ne 0) { throw 'Não foi possível instalar as dependências XML do ADN.' }
+            & $Node (Join-Path $stage 'adn-connector.mjs')
+            if ($LASTEXITCODE -ne 0) { throw 'O conector ADN não carregou com as dependências instaladas.' }
+        } finally { Pop-Location }
+
+        if (Test-Path -LiteralPath $modules) { Move-Item -LiteralPath $modules -Destination $previous }
+        try {
+            Move-Item -LiteralPath (Join-Path $stage 'node_modules') -Destination $modules
+        } catch {
+            if (Test-Path -LiteralPath $previous) { Move-Item -LiteralPath $previous -Destination $modules }
+            throw
+        }
+        Copy-Item -LiteralPath (Join-Path $stage 'adn-connector.mjs') -Destination $Directory -Force
+        if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Force -Recurse }
+    } finally { Remove-Item -LiteralPath $stage -Recurse -Force }
+}
+
 $apiUri = $null
 if (-not [Uri]::TryCreate($ApiBaseUrl, [UriKind]::Absolute, [ref]$apiUri) -or
     $apiUri.Scheme -ne 'https' -or
@@ -135,9 +174,27 @@ try {
         $null = New-Item -ItemType Directory -Path $directory -Force
     }
 
+    $settingsPath = Join-Path $InstallRoot 'settings.json'
+    if (-not $PSBoundParameters.ContainsKey('AdnConfigFile') -and (Test-Path -LiteralPath $settingsPath)) {
+        $old = Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($old.PSObject.Properties['AdnConfigFile']) { $AdnConfigFile = $old.AdnConfigFile }
+    }
+    if ($AdnConfigFile) {
+        if ($AdnConfigFile -notmatch '^(?:[a-zA-Z]:[\\/]|\\\\[^\\]+\\[^\\]+\\)' -or
+            -not (Test-Path -LiteralPath $AdnConfigFile -PathType Leaf)) {
+            throw 'AdnConfigFile deve indicar um arquivo existente por caminho absoluto.'
+        }
+        $AdnConfigFile = [IO.Path]::GetFullPath($AdnConfigFile)
+        Install-AdnRuntime -Directory $agentBinDir -Connector (Join-Path (Split-Path $sourceAgent) 'adn-connector.mjs') -Node $NodePath
+    }
+
     $agentPath = Join-Path $agentBinDir 'agent.mjs'
     $runnerPath = Join-Path $InstallRoot 'Run-TributoAgent.ps1'
+    Copy-Item -LiteralPath (Join-Path (Split-Path $sourceAgent) 'adn-runner.mjs') -Destination $agentBinDir -Force
     Copy-Item -LiteralPath $sourceAgent -Destination $agentPath -Force
+    foreach ($moduleName in @('consultation-inbox.mjs','fiscal-inbox.mjs','provider-export.mjs')) {
+        Copy-Item -LiteralPath (Join-Path (Split-Path $sourceAgent) $moduleName) -Destination $agentBinDir -Force
+    }
     Copy-Item -LiteralPath $sourceValidation -Destination (Join-Path $apiBinDir 'validation.mjs') -Force
     Copy-Item -LiteralPath $sourceRunner -Destination $runnerPath -Force
     # Check module resolution from the installed layout, before registering
@@ -147,12 +204,27 @@ try {
 
     $settings = [ordered]@{
         ApiBaseUrl = $ApiBaseUrl
+        AdnConfigFile = $AdnConfigFile
         NodePath = $NodePath
         AgentPath = $agentPath
         StateDir = $stateDir
         LogsDir = $logsDir
     }
-    $settingsPath = Join-Path $InstallRoot 'settings.json'
+    $priorSettings = $null
+    if (Test-Path -LiteralPath $settingsPath) {
+        $priorSettings = Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    }
+    foreach ($folderSetting in @('ConsultationDirectory','FiscalInbox')) {
+        if ($PSBoundParameters.ContainsKey($folderSetting)) {
+            $folder = $PSBoundParameters[$folderSetting]
+            if ($folder -and -not [IO.Path]::IsPathRooted($folder)) {
+                throw "$folderSetting deve ser um caminho absoluto para as exportações."
+            }
+            $settings[$folderSetting] = $folder
+        } elseif ($priorSettings -and $priorSettings.PSObject.Properties[$folderSetting]) {
+            $settings[$folderSetting] = $priorSettings.$folderSetting
+        }
+    }
     $settings | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $settingsPath -Encoding UTF8
 
     Add-Type -AssemblyName System.Security

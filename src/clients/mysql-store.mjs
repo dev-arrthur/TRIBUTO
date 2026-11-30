@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ApiError } from '../api/validation.mjs';
+import { ApiError, sha256 } from '../api/validation.mjs';
 import { clientFields } from './profile-fields.mjs';
 
 const clientSchema = 'CREATE TABLE IF NOT EXISTS platform_client_profiles (' +
@@ -75,6 +75,12 @@ export class ClientMySqlStore {
 
   async initialize() {
     await this.pool.query(clientSchema);
+    await this.pool.query(`CREATE TABLE IF NOT EXISTS platform_client_collected_consultations (
+      company_cnpj CHAR(14) NOT NULL, category VARCHAR(24) NOT NULL,
+      provider_name VARCHAR(160) NOT NULL, observed_at DATETIME(3) NOT NULL, received_at DATETIME(3) NOT NULL,
+      agent_id VARCHAR(64) NOT NULL, digest CHAR(64) NOT NULL, items_json LONGTEXT NOT NULL,
+      PRIMARY KEY (company_cnpj,category)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     await this.pool.query(`CREATE TABLE IF NOT EXISTS platform_client_followups (
       id CHAR(36) CHARACTER SET ascii PRIMARY KEY, client_id CHAR(36) CHARACTER SET ascii NOT NULL,
       category VARCHAR(24) NOT NULL, title VARCHAR(160) NOT NULL, note TEXT NOT NULL, due_date DATE NULL,
@@ -128,6 +134,44 @@ export class ClientMySqlStore {
       ' ORDER BY name,id LIMIT ? OFFSET ?', [...params, limit, offset]);
   }
 
+  async commitConsultation(agentId, snapshot) {
+    const { companyCnpj, category, source, collectedAt, items } = snapshot;
+    const digest = sha256(JSON.stringify(snapshot));
+    return this.platformStore.transaction(async connection => {
+      // The company row exists even before the first snapshot and serializes concurrent writers.
+      const [[company]] = await connection.execute('SELECT active FROM platform_companies WHERE cnpj=? FOR UPDATE', [companyCnpj]);
+      if (!company || !Number(company.active)) throw new ApiError(403, 'COMPANY_INACTIVE', 'A coleta exige uma empresa ativa.');
+      const [[prior]] = await connection.execute(`SELECT observed_at,digest FROM platform_client_collected_consultations
+        WHERE company_cnpj=? AND category=? FOR UPDATE`, [companyCnpj, category]);
+      if (prior) {
+        const last = new Date(isoDate(prior.observed_at)).getTime();
+        const current = Date.parse(collectedAt);
+        if (current < last) return { result: 'superseded', digest };
+        if (current === last) {
+          if (prior.digest !== digest) throw new ApiError(409, 'CONSULTATION_CONFLICT', 'A fonte alterou a consulta sem atualizar a data de observação.');
+          return { result: 'unchanged', digest };
+        }
+      }
+      await connection.execute(`INSERT INTO platform_client_collected_consultations
+        (company_cnpj,category,provider_name,observed_at,received_at,agent_id,digest,items_json) VALUES (?,?,?,?,?,?,?,?)
+        ON DUPLICATE KEY UPDATE provider_name=VALUES(provider_name),observed_at=VALUES(observed_at),
+        received_at=VALUES(received_at),agent_id=VALUES(agent_id),digest=VALUES(digest),items_json=VALUES(items_json)`,
+      [companyCnpj, category, source, new Date(collectedAt), new Date(), agentId, digest, JSON.stringify(items)]);
+      return { result: 'stored', digest };
+    });
+  }
+
+  async listCollectedConsultations(cnpj, category, page) {
+    const [[row]] = await this.pool.execute(`SELECT provider_name,observed_at,received_at,items_json
+      FROM platform_client_collected_consultations WHERE company_cnpj=? AND category=?`, [cnpj, category]);
+    if (!row) return { items: [], coverage: null, hasMore: false, page };
+    const items = JSON.parse(row.items_json);
+    const size = 50;
+    return { items: items.slice((page - 1) * size, page * size).map(item => ({ ...item, source: row.provider_name })),
+      coverage: { available: true, collectedAt: isoDate(row.observed_at), receivedAt: isoDate(row.received_at), source: row.provider_name },
+      page, hasMore: items.length > page * size };
+  }
+
   async listFollowups(clientId, category, page) {
     const [rows] = await this.pool.execute(`SELECT id, title, note, DATE_FORMAT(due_date, '%Y-%m-%d') AS due, status
       FROM platform_client_followups WHERE client_id=? AND category=?
@@ -135,26 +179,13 @@ export class ClientMySqlStore {
     return { items: rows.slice(0, 25), hasMore: rows.length > 25, page };
   }
 
-  async createFollowup(clientId, category, { title, note, due }, actorId) {
-    const id = randomUUID();
-    return this.platformStore.transaction(async connection => {
-      await connection.execute(`INSERT INTO platform_client_followups (id, client_id, category, title, note, due_date, status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, 'open', UTC_TIMESTAMP(3))`, [id, clientId, category, title, note, due]);
-      await this.platformStore.insertAudit(connection, 'client.followup.create', actorId, clientId, { category, id });
-      return { id };
-    });
+  async hasLegacyFollowups(clientId, category) {
+    const row = await this.platformStore.one('SELECT 1 AS present FROM platform_client_followups WHERE client_id=? AND category=? LIMIT 1', [clientId, category]);
+    return !!row;
   }
 
-  async updateFollowup(clientId, category, id, status, actorId) {
-    return this.platformStore.transaction(async connection => {
-      const [[item]] = await connection.execute('SELECT status FROM platform_client_followups WHERE client_id=? AND category=? AND id=? FOR UPDATE', [clientId, category, id]);
-      if (!item) throw new ApiError(404, 'CLIENT_FOLLOWUP_MISSING', 'Registro não encontrado.');
-      if (item.status !== status) {
-        await connection.execute('UPDATE platform_client_followups SET status=? WHERE id=?', [status, id]);
-        await this.platformStore.insertAudit(connection, 'client.followup.status', actorId, clientId, { category, id, status });
-      }
-      return { id, status };
-    });
+  documentCoverage(cnpj, source) {
+    return this.platformStore.getCompanyDocumentCoverage(cnpj, source);
   }
 
   async listGroups() {

@@ -1,28 +1,41 @@
-# Conector experimental de leitura NFS-e nacional (ADN)
+# Coleta automática de NFS-e pelo ADN
 
-O módulo `src/agent/adn-connector.mjs` faz **consulta somente leitura** na API oficial de Distribuição aos Contribuintes, usando certificado A1 por TLS mútuo. Ele extrai campos da NFS-e do DF-e distribuído e devolve um lote de **chave e metadados**. Não envia XML, PDF, senha do A1 ou certificado para o Web App. Nenhum endpoint emite ou cancela nota.
+O agente instalado no servidor do escritório pode consultar a distribuição nacional de NFS-e por CNPJ, usando um certificado A1 local e a autorização do contribuinte. A Central recebe a chave e os metadados das notas. O agente interpreta o XML em memória e mantém o PFX e sua senha no servidor do escritório.
 
-> **Estado da integração:** cliente e parser conservadores, opt-in. Ainda faltam validação com resposta real em produção restrita, tratamento dos documentos `EVENTO`, agendamento e instalação do conector no servidor Windows. O agente de transporte existente não invoca este módulo sozinho. Um NSU desconhecido ou evento não processado gera erro; o cursor não deve avançar. Não indique cobertura completa ou cancelamentos confiáveis enquanto essas etapas não estiverem concluídas.
+## Habilitação
 
-## O que é consultado
+1. No painel, atribua a fonte **NFS-e** e o CNPJ ao agente. Confira o último NSU confirmado ou o NSU inicial do vínculo. Na ficha da empresa, habilite o horário de consulta de notas de serviço. O agente respeita a janela em São Paulo informada pela API. Vínculos de instalações anteriores que não possuam uma configuração de janela seguem sua atribuição ativa.
+2. Disponibilize o PFX para leitura pela identidade que executa o serviço. Configure nessa identidade a variável de ambiente que contém a senha do PFX. O JSON local referencia apenas o nome da variável.
+3. Crie um arquivo JSON local em UTF-8 com o ambiente e os CNPJs que deverão usar o ADN. Cada entrada aceita o caminho do PFX e o nome da variável da senha. Um caminho relativo de PFX parte da pasta do arquivo de configuração.
 
-- Produção restrita: `https://adn.producaorestrita.nfse.gov.br/contribuintes/DFe/{NSU}?cnpjConsulta={CNPJ}`.
-- Produção: `https://adn.nfse.gov.br/contribuintes/DFe/{NSU}?cnpjConsulta={CNPJ}`.
-- A autorização usa o certificado do escritório e a procuração eletrônica do CNPJ consultado; sem outorga válida a API pode retornar `E2245`.
-- O NSU é individual por inscrição interessada. Mantenha um cursor separado para cada CNPJ. O retorno do ADN é o documento fiscal, não uma lista nacional somente com chaves: o XML precisa ser recebido **temporariamente**, interpretado e descartado antes de persistir somente os metadados.
+```json
+{
+  "environment": "production",
+  "companies": {
+    "11222333000181": {
+      "pfxPath": "certificados/escritorio.pfx",
+      "passphraseEnv": "ADN_A1_ESCRITORIO"
+    }
+  }
+}
+```
 
-Referências oficiais: [Guia de utilização das APIs do ADN](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/manual-municipios-apis-adn-sistema-nacional-nfs-e-v1-1-20261103.pdf/@@download/file), [endereços de produção e produção restrita](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/apis-prod-restrita-e-producao/apis-prod-restrita-e-producao), [documentação atual e esquemas](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/documentacao-atual).
+4. Na instalação do Windows, informe o caminho absoluto em `-AdnConfigFile`. Essa opção instala as dependências do parser de XML. Para execução diretamente pelo Node, instale as dependências do projeto e defina `AGENT_ADN_CONFIG` com o caminho absoluto do JSON. Reinicie o processo após alterar as variáveis do serviço. Consulte o [guia de instalação no Windows](WINDOWS-INSTALL.md).
 
-## Integração do serviço Windows
+Os CNPJs da configuração usam o ADN como origem da sequência de NSUs de NFS-e. Os demais CNPJs continuam aptos a usar a pasta de exportações. Ao trocar de origem para um CNPJ, confira se o último NSU confirmado na Central corresponde à sequência da nova fonte. Um arquivo de configuração ADN ilegível interrompe a seleção da origem de NFS-e até sua correção.
 
-O conector recebe `environment` (`restricted` ou `production`), `pfxPath`, `passphrase`, `companyCnpj` e **o próximo NSU**, não o último confirmado. `queryAdnDfe` estabelece TLS mútuo com somente os dois domínios oficiais fixados, desabilita redirecionamento, limita tempo e tamanho de resposta, rejeita XML com DTD/entidades e compara a chave da resposta com `infNFSe/@Id`. `interpretAdnResponse` trata `E2220`/`E2230` como ausência temporária de documentos; erros de certificado/procuração não são confundidos com ausência de notas. `batchFromAdn` cria ID de lote estável e recusa lacunas ou CNPJ sem relação com o documento.
+## Entrega e retomada
 
-Para agendar a coleta, um processo supervisionado no Windows deverá:
+A cada ciclo, o agente entrega os lotes pendentes e consulta novamente a Central para obter os vínculos ativos, o horário e o último NSU confirmado. Ele seleciona até três CNPJs elegíveis, priorizando os que aguardam há mais tempo, e consulta o próximo NSU de cada um. Cada requisição tem limite de 30 segundos.
 
-1. Ler as tarefas `NFSE` do painel e seu último NSU confirmado para **aquele CNPJ**.
-2. Chamar `queryAdnDfe` com `NSU = último confirmado + 1`, com A1 protegido por uma conta de serviço dedicada; não colocar PFX ou senha no repositório, diretório de deploy, linha de comando ou logs.
-3. Se houver documento reconhecido, criar o lote com `batchFromAdn`, gravá-lo duravelmente na fila local e enviar pelo agente de transporte. Só avançar após ACK remoto persistido.
-4. Se vier `no_document`, registrar a última consulta e esperar **no mínimo uma hora** antes de consultar esse CNPJ novamente. Não interpretar isso como prova de que a empresa não recebeu ou emitiu nota.
-5. Se vier evento, erro de autorização, formato inesperado ou falha de parse, manter o mesmo cursor e sinalizar o CNPJ para investigação. Eventos de cancelamento/substituição exigem processamento próprio para atualizar o status anterior da nota.
+Para cada retorno reconhecido, o agente confere o CNPJ, a chave e a sequência antes de preparar lotes de até 20 documentos. Grava os metadados na fila local e envia os lotes em ordem. A confirmação da Central avança o checkpoint. Se a conexão cair após o envio, o agente mantém o lote para repetir a entrega com o mesmo identificador e conteúdo.
 
-O código ainda **não** executa esses passos automaticamente. Antes de ativar em produção para 500 empresas, valide com procurações e respostas reais em produção restrita, cubra documentos `EVENTO`, fixe ritmo por CNPJ, confira reenvio idempotente e restauração de backup, e compare uma amostra com o portal das empresas. Municípios que não compartilham ou compartilham com atraso no ADN precisam de conectores específicos; o painel deve exibir a cobertura da fonte.
+Quando o ADN indica ausência de documentos com E2220 ou E2230, o agente preserva o NSU e aguarda pelo menos uma hora. Falhas consecutivas geram esperas progressivas de uma até 24 horas. Em HTTP 429 ou 503, um prazo maior no cabeçalho `Retry-After` prevalece. O arquivo `adn-retry.json`, na pasta de estado, registra as tentativas por CNPJ, inclusive na reinicialização do serviço.
+
+O parser reconhece notas do leiaute nacional em que o CNPJ consultado consta como prestador ou tomador. Um evento de cancelamento, uma nota de intermediação sem o CNPJ nesses campos, uma lacuna de NSU ou um formato desconhecido deixa a coleta daquele CNPJ pendente para análise. Os outros CNPJs seguem a programação. A cobertura depende dos documentos compartilhados por cada município. A validação desta implementação usou respostas simuladas e reenvios de lotes. A homologação com o A1 e a autorização efetivos do escritório continua necessária para confirmar os retornos de seus CNPJs.
+
+## API oficial
+
+A operação usada é `GET /contribuintes/DFe/{NSU}?cnpjConsulta={CNPJ}` em `https://adn.nfse.gov.br`, com autenticação TLS mútua. O CNPJ da mesma raiz do certificado pode consultar documentos conforme o manual. Para outra raiz, é necessária procuração válida. O manual identifica a ausência de procuração pelo código E2245. [Manual de Contribuintes do ADN, versão 1.1](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/manual-contribuintes-api-adn-snnfse-v1-1-20261103.pdf)
+
+A função de consulta também aceita o ambiente de produção restrita para homologação isolada. O coletor que grava lotes na Central aceita a configuração de produção. [Documentação técnica e ambientes da NFS-e Nacional](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual)

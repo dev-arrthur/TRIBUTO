@@ -12,6 +12,8 @@ const CNPJ = /^\d{14}$/;
 const NSU = /^(0|[1-9]\d{0,14})$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const SOURCES = new Set(['NFE', 'NFSE', 'NFCE', 'CTE']);
+export const CONSULTATION_CATEGORIES = Object.freeze({ CND: 'cnds', TRIB: 'tributarias', TRAB: 'trabalhistas', CONT: 'contabeis' });
+const AGENT_SOURCES = new Set([...SOURCES, ...Object.keys(CONSULTATION_CATEGORIES)]);
 const STATUSES = new Set(['active', 'cancelled', 'substituted', 'unknown']);
 const EVENTS = new Set(['issued', 'cancelled', 'substituted', 'other']);
 
@@ -86,13 +88,51 @@ export function validateConfig(agents, jobs) {
   const ids = new Set();
   const hashes = new Set();
   for (const agent of agents) {
-    if (!agent || !/^[a-zA-Z0-9_-]{2,64}$/.test(agent.id) || !SHA256.test(agent.tokenSha256) || !Array.isArray(agent.companies) || !agent.companies.every(x => CNPJ.test(x)) || !Array.isArray(agent.sources) || !agent.sources.every(x => SOURCES.has(x)) || ids.has(agent.id) || hashes.has(agent.tokenSha256)) throw new Error('Configuração de agente inválida ou token duplicado');
+    if (!agent || !/^[a-zA-Z0-9_-]{2,64}$/.test(agent.id) || !SHA256.test(agent.tokenSha256) || !Array.isArray(agent.companies) || !agent.companies.every(x => CNPJ.test(x)) || !Array.isArray(agent.sources) || !agent.sources.every(x => AGENT_SOURCES.has(x)) || ids.has(agent.id) || hashes.has(agent.tokenSha256)) throw new Error('Configuração de agente inválida ou token duplicado');
     ids.add(agent.id);
     hashes.add(agent.tokenSha256);
   }
   for (const job of jobs) {
-    if (!job || !/^[a-zA-Z0-9_-]{2,64}$/.test(job.id) || !CNPJ.test(job.companyCnpj) || !SOURCES.has(job.source) || !NSU.test(job.startNsu) || typeof job.enabled !== 'boolean') throw new Error('Configuração de tarefa inválida');
+    if (!job || !/^[a-zA-Z0-9_-]{2,64}$/.test(job.id) || !CNPJ.test(job.companyCnpj) || !AGENT_SOURCES.has(job.source) || !NSU.test(job.startNsu) || typeof job.enabled !== 'boolean') throw new Error('Configuração de tarefa inválida');
   }
   const pairs = jobs.map(job => `${job.companyCnpj}:${job.source}`);
   if (new Set(pairs).size !== pairs.length) throw new Error('Tarefas duplicadas para CNPJ/fonte');
+}
+
+export function validateConsultationSnapshot(input) {
+  const check = (condition, label) => required(null, condition, label);
+  const text = (value, max, label) => {
+    check(typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max, label);
+    return value.trim();
+  };
+  check(input && typeof input === 'object' && !Array.isArray(input), 'consulta');
+  check(typeof input.companyCnpj === 'string' && CNPJ.test(input.companyCnpj), 'CNPJ');
+  check(Object.values(CONSULTATION_CATEGORIES).includes(input.category), 'categoria');
+  const source = text(input.source, 160, 'fonte');
+  const stamp = input.collectedAt;
+  const time = typeof stamp === 'string' ? Date.parse(stamp) : NaN;
+  check(typeof stamp === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(stamp)
+    && Number.isFinite(time) && new Date(time).toISOString() === (stamp.length === 20 ? stamp.slice(0, -1) + '.000Z' : stamp)
+    && stamp >= '1000' && time <= Date.now() + 300_000, 'data da consulta UTC');
+  check(input.complete === true, 'consulta completa');
+  check(Array.isArray(input.items) && input.items.length <= 500, 'registros');
+  const ids = new Set();
+  const items = input.items.map(record => {
+    check(record && typeof record === 'object', 'registro');
+    const id = text(record.id, 128, 'identificação do registro');
+    check(!ids.has(id), 'identificação duplicada');
+    ids.add(id);
+    let due = null;
+    if (record.due != null) {
+      check(typeof record.due === 'string', 'validade ou prazo');
+      const date = new Date(record.due + 'T00:00:00Z');
+      check(/^\d{4}-\d{2}-\d{2}$/.test(record.due) && Number.isFinite(+date)
+        && date.toISOString().startsWith(record.due + 'T'), 'validade ou prazo');
+      due = record.due;
+    }
+    return { id, title: text(record.title, 200, 'título'), statusLabel: text(record.statusLabel, 100, 'situação da fonte'),
+      issuer: record.issuer == null ? null : text(record.issuer, 160, 'emissor'),
+      note: record.note == null ? null : text(record.note, 1500, 'observação'), due };
+  }).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return { companyCnpj: input.companyCnpj, category: input.category, source, collectedAt: new Date(time).toISOString(), complete: true, items };
 }

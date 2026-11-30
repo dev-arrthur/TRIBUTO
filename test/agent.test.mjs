@@ -235,3 +235,103 @@ test('arquivo inválido é isolado em quarentena sem impedir lote válido', asyn
     await fs.rm(tempDir, { recursive: true, force: true });
   }
 });
+
+test('pasta fiscal coleta em sequência, isola escopos e preserva os originais durante a repetição de ACK', async () => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'tributo-inbox-'));
+  const directory = path.join(temp, 'exportacoes');
+  const stateDir = path.join(temp, 'state');
+  await fs.mkdir(directory);
+  const cnpj = '11222333000181';
+  const badCompany = '12345678000190';
+  const exportFor = (source, nsu) => {
+    const doc = document(nsu, source, cnpj);
+    if (source === 'NFCE' || source === 'CTE') {
+      doc.documentKey = '0'.repeat(20) + (source === 'CTE' ? '57' : '65') + nsu.padStart(22, '0');
+    }
+    return { batchId: 'fixture_' + source + '_' + nsu, companyCnpj: cnpj, source, firstNsu: nsu, lastNsu: nsu, documents: [doc] };
+  };
+  const batches = [exportFor('NFE', '1'), exportFor('NFE', '2'), exportFor('NFCE', '1'), exportFor('CTE', '1'), exportFor('NFSE', '1')];
+  const file = value => path.join(directory, value.companyCnpj + '-' + value.source + '-' + value.firstNsu + '.json');
+  for (const value of batches) await fs.writeFile(file(value), JSON.stringify(value));
+  const badFile = path.join(directory, badCompany + '-NFE-1.json');
+  await fs.writeFile(badFile, JSON.stringify(batches[0]));
+  const jobs = ['NFE','NFCE','CTE','NFSE'].map(source => ({
+    source, companyCnpj: cnpj, enabled: true, inCollectionWindow: source !== 'CTE',
+  })).concat({ companyCnpj: badCompany, source: 'NFE', enabled: true });
+  const confirmations = new Map(), received = [];
+  let rejectFirstAck = true;
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/v1/agent/heartbeat') return res.end('{"ok":true}');
+    if (req.url === '/v1/agent/jobs') return res.end(JSON.stringify({ jobs: jobs.map(job => ({
+      ...job, lastCommittedNsu: confirmations.get(job.companyCnpj + '-' + job.source) || '0'
+    })) }));
+    if (req.url !== '/v1/agent/batches') { res.writeHead(404); return res.end('{}'); }
+    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    received.push(value.batchId);
+    // Simulate the API committing the first batch before the acknowledgment reaches the agent.
+    confirmations.set(value.companyCnpj + '-' + value.source, value.lastNsu);
+    if (rejectFirstAck && value.batchId === batches[0].batchId) {
+      rejectFirstAck = false;
+      return res.end('{"ok":false}');
+    }
+    return res.end(JSON.stringify({ ok: true, batchId: value.batchId, committedThroughNsu: value.lastNsu }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const env = { API_BASE_URL: 'http://127.0.0.1:' + server.address().port, AGENT_TOKEN: 'z'.repeat(48), AGENT_STATE_DIR: stateDir,
+    AGENT_FISCAL_INBOX: directory, AGENT_ADN_CONFIG: '', AGENT_CONSULTATION_DIR: '' };
+  try {
+    const first = await runAgent(['--once'], env);
+    assert.equal(first.code, 1);
+    assert.equal(received.includes(batches[1].batchId), false);
+    const checkpointFile = path.join(stateDir, 'checkpoints.json');
+    assert.equal(JSON.parse(await fs.readFile(checkpointFile))['NFE:' + cnpj], undefined);
+    assert.deepEqual((await fs.readdir(path.join(stateDir, 'queue'))).sort(),
+      batches.slice(0, 2).map(value => 'batch-' + value.batchId + '.json').sort());
+    assert.ok(received.includes(batches[2].batchId) && received.includes(batches[4].batchId));
+    assert.equal(received.includes(batches[3].batchId), false);
+    await fs.unlink(badFile);
+    jobs.find(job => job.source === 'CTE').inCollectionWindow = true;
+    const second = await runAgent(['--once'], env);
+    assert.equal(second.code, 0, second.stdout);
+    assert.deepEqual(received.filter(id => id.includes('_NFE_')), [batches[0].batchId, batches[0].batchId, batches[1].batchId]);
+    assert.equal(JSON.parse(await fs.readFile(checkpointFile))['NFE:' + cnpj], '2');
+    assert.ok(received.includes(batches[3].batchId));
+    const numPosts = received.length;
+    const third = await runAgent(['--once'], env);
+    assert.equal(third.code, 0, third.stdout);
+    assert.equal(received.length, numPosts);
+    for (const value of batches) assert.equal(await fs.readFile(file(value), 'utf8'), JSON.stringify(value));
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await fs.rm(temp, { recursive: true, force: true });
+  }
+});
+
+test('entrada fiscal ignora arquivos fora do escopo e rejeita links ou exportações grandes', async () => {
+  const { collectFiscalExports } = await import('../src/agent/fiscal-inbox.mjs');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tributo-export-check-'));
+  const base = { companyCnpj: '11222333000181', source: 'NFE', enabled: true, lastCommittedNsu: '0' };
+  const candidate = path.join(dir, base.companyCnpj + '-NFE-1.json');
+  let failure;
+  const check = () => collectFiscalExports({ directory: dir, jobs: [base], pending: [], enqueueBatch: () => assert.fail('Lote inesperado'),
+    onFailure: (_, message) => { failure = message; } });
+  try {
+    const extra = path.join(dir, 'origem.json');
+    await fs.writeFile(extra, '{}');
+    assert.deepEqual(await check(), { added: 0, failures: 0 });
+    if (process.platform !== 'win32') {
+      await fs.symlink(extra, candidate);
+      assert.equal((await check()).failures, 1);
+      assert.match(failure, /regular/);
+      await fs.unlink(candidate);
+    }
+    await fs.writeFile(candidate, '');
+    await fs.truncate(candidate, 1_000_001);
+    assert.equal((await check()).failures, 1);
+    assert.match(failure, /1 MB/);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});

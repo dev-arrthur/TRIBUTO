@@ -57,36 +57,30 @@ function status(text) {
   return p;
 }
 
-export function renderDirectoryNav(nav, module, key) {
-  const list = link('Empresas & Clientes', directoryUrl(), !key && !module);
-  const dropdown = el('details', null, 'company-dropdown');
-  const summary = el('summary', module ? 'Módulos · ' + labels[module] : 'Módulos');
-  if (module) summary.classList.add('current');
-  const menu = el('div', null, 'company-dropdown-panel');
-  for (const [group, entries] of Object.entries(groups)) {
-    const sub = el('details');
-    sub.open = Object.hasOwn(entries, module);
-    sub.append(el('summary', group));
-    for (const [id, label] of Object.entries(entries)) sub.append(link(label, key ? clientUrl(key, 'modulos', id) : directoryUrl(id), id === module));
-    menu.append(sub);
-  }
-  dropdown.append(summary, menu);
-  nav.replaceChildren(list, dropdown);
-  dropdown.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { dropdown.open = false; summary.focus(); }
-  });
-  nav.onfocusout = event => {
-    if (!nav.contains(event.relatedTarget)) dropdown.open = false;
-  };
-  return module ? 'Selecione uma empresa para consultar ' + labels[module] + '.' : 'Cadastros e acessos da carteira da Maximum.';
+function menuIcon(name) {
+  const glyph = el('i', null, 'bi bi-' + name);
+  glyph.setAttribute('aria-hidden', 'true');
+  return glyph;
 }
 
-function field(label, tag, options) {
-  const wrap = el('label', null, 'company-field');
-  const control = el(tag);
-  Object.assign(control, options);
-  wrap.append(el('span', label), control);
-  return wrap;
+export function renderCompanySidebar(nav, key, selected = '', step = '') {
+  const directory = link('Empresas & Clientes', directoryUrl(), !key);
+  directory.prepend(menuIcon('buildings'));
+  nav.replaceChildren(directory);
+  if (!key) return;
+  const modules = el('details', null, 'company-sidebar-modules');
+  modules.open = true;
+  const title = el('summary', 'Módulos');
+  title.prepend(menuIcon('grid'));
+  modules.append(title);
+  for (const [group, entries] of Object.entries(groups)) {
+    const section = el('details', null, 'company-sidebar-group');
+    section.open = Object.hasOwn(entries, selected) || (step === 'modulos' && !selected && group === 'Fiscal');
+    section.append(el('summary', group));
+    for (const [id, label] of Object.entries(entries)) section.append(link(label, clientUrl(key, 'modulos', id), id === selected));
+    modules.append(section);
+  }
+  nav.append(modules);
 }
 
 function appendPageControls(root, page, hasMore, load) {
@@ -98,113 +92,130 @@ function appendPageControls(root, page, hasMore, load) {
   root.append(nav);
 }
 
-export function renderConsultations(root, { client, module, fiscal, request, edit }) {
-  const menu = el('nav', null, 'company-module-menu');
-  menu.setAttribute('aria-label', 'Consultas da empresa');
-  for (const [group, entries] of Object.entries(groups)) {
-    const section = el('section');
-    section.append(el('h3', group));
-    for (const [key, label] of Object.entries(entries)) section.append(link(label, clientUrl(client.id, 'modulos', key), key === module));
-    menu.append(section);
-  }
+export function renderConsultations(root, { client, module, fiscal, request }) {
   const panel = el('article', null, 'surface company-query');
   panel.append(el('h2', labels[module] || 'Consultas da empresa'));
-  root.replaceChildren(menu, panel);
+  root.replaceChildren(panel);
   if (!module) {
-    panel.append(status('Escolha o documento ou a pendência que deseja consultar.'));
+    panel.append(status('Selecione uma consulta em Fiscal ou Pendências no menu lateral.'));
+    const choose = action('Escolher consulta', () => document.getElementById('openMenu').click(), 'button button-quiet company-mobile-choose');
+    panel.append(choose);
     return;
   }
-  const heading = text => panel.append(el('p', text, 'company-note'));
-  if (module === 'certificados') {
-    const cert = client.certificate;
-    if (cert) {
-      const expired = Date.parse(cert.expiresAt) <= Date.now();
-      panel.append(el('strong', cert.fileName, 'company-cert-name'), el('p', (expired ? 'Vencido em ' : 'Válido até ') + date(cert.expiresAt)));
-    } else heading('Nenhum certificado A1 cadastrado para este cliente.');
-    panel.append(action('Gerenciar certificado', edit));
-    return;
-  }
+  const invoices = Object.hasOwn(groups.Fiscal, module);
+  const certificate = module === 'certificados';
+  const base = '/clients/' + encodeURIComponent(client.id) + (invoices || certificate ? '/consultas/' : '/pendencias/') + module;
   const list = el('div', null, 'company-query-list');
-  let serial = 0;
-  async function load(page = 1) {
-    const token = ++serial;
-    list.replaceChildren(status('Consultando registros…'));
-    const path = Object.hasOwn(groups.Fiscal, module)
-      ? '/fiscal/documents?' + new URLSearchParams({ source: module.toUpperCase(), companyCnpj: fiscal, limit: 15, page })
-      : '/clients/' + encodeURIComponent(client.id) + '/pendencias/' + module + '?page=' + page;
+  const feedback = status('Consultando…');
+  const refresh = action('Atualizar', () => void load(page));
+  const legacy = el('details', null, 'company-legacy');
+  const legacyItems = el('div', null, 'company-query-list');
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  let page = 1, serial = 0, inFlight = false, legacySerial = 0;
+  const current = () => !controller.signal.aborted && panel.isConnected;
+  const fetched = value => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(new Date(value));
+  const drawItem = row => {
+    const item = el('article', null, 'company-query-item');
+    item.append(el('strong', row.title));
+    if (row.statusLabel) item.append(el('span', row.statusLabel));
+    if (row.issuer) item.append(el('small', row.issuer));
+    if (row.note) item.append(el('p', row.note));
+    if (row.due) item.append(el('small', (module === 'cnds' ? 'Validade / prazo ' : 'Prazo ') + date(row.due)));
+    if (row.source) item.append(el('small', 'Fonte: ' + row.source));
+    return item;
+  };
+  async function loadLegacy(legacyPage = 1) {
+    const generation = ++legacySerial;
     try {
-      const result = await request(path);
-      if (!panel.isConnected || token !== serial) return;
+      const result = await request(base + '?historico=manual&page=' + legacyPage, options);
+      if (!current() || generation !== legacySerial) return;
+      legacyItems.replaceChildren(...result.items.map(row => drawItem({ ...row, statusLabel: statuses[row.status] })));
+      appendPageControls(legacyItems, legacyPage, result.hasMore, loadLegacy);
+    } catch (error) {
+      if (current() && generation === legacySerial) legacyItems.replaceChildren(status(error.message), action('Tentar novamente', () => loadLegacy(legacyPage)));
+    }
+  }
+  if (!invoices && !certificate) {
+    legacy.hidden = true;
+    legacy.append(el('summary', 'Histórico de registros manuais'), legacyItems);
+    legacy.addEventListener('toggle', () => { if (legacy.open) void loadLegacy(); });
+  }
+  function drawDocuments(result) {
+    if (!result.linked) {
+      feedback.textContent = 'Esta empresa não possui CNPJ numérico vinculado para consultar documentos fiscais.';
+      return;
+    }
+    const coverage = result.coverage;
+    feedback.textContent = coverage?.lastSeenAt
+      ? 'Último lote do agente em ' + fetched(coverage.lastSeenAt) + ' · NSU ' + coverage.lastNsu
+      : 'Ainda não há lote confirmado do agente para este CNPJ e tipo de documento.';
+    if (!result.documents.length) list.append(status('Nenhum documento de emissão recebido nesta consulta.'));
+    for (const row of result.documents) {
+      const item = el('article', null, 'company-query-item');
+      item.append(el('strong', labels[module] + ' nº ' + (row.number || '—')), el('small', row.documentKey, 'company-document-key'));
+      const details = [date(row.issuedAt), row.amountCents != null ? money.format(Number(row.amountCents) / 100) : null, documentStatus[row.status]].filter(Boolean);
+      item.append(el('span', details.join(' · ')));
+      list.append(item);
+    }
+  }
+  function drawCertificate(cert) {
+    feedback.textContent = cert ? 'Certificado A1 vinculado ao cadastro desta empresa.' : 'Nenhum certificado A1 vinculado a esta empresa.';
+    if (cert) {
+      list.append(el('strong', cert.fileName), el('span', (Date.parse(cert.expiresAt) <= Date.now() ? 'Vencido em ' : 'Validade até ') + fetched(cert.expiresAt)));
+      if (cert.createdAt) list.append(el('small', 'Cadastrado em ' + fetched(cert.createdAt)));
+    }
+  }
+  function drawCollection(result) {
+    legacy.hidden = !result.legacyAvailable;
+    if (!result.linked) {
+      feedback.textContent = 'Esta empresa não possui CNPJ numérico vinculado para consultar a coleta.';
+      return;
+    }
+    const coverage = result.coverage;
+    if (!coverage?.available) {
+      feedback.textContent = 'O agente ainda não enviou uma consulta desta categoria para este CNPJ.';
+      return;
+    }
+    feedback.textContent = 'Consulta de ' + fetched(coverage.collectedAt) + (coverage.source ? ' · ' + coverage.source : '');
+    if (!result.items.length) list.append(status('A fonte não informou registros nesta consulta.'));
+    list.append(...result.items.map(drawItem));
+  }
+  async function load(targetPage = page) {
+    const generation = ++serial;
+    page = targetPage;
+    inFlight = true;
+    refresh.disabled = true;
+    try {
+      const result = await request(base + '?page=' + page, options);
+      if (!current() || generation !== serial) return;
+      if (targetPage > 1 && !(result.items ?? result.documents)?.length) return load(1);
       list.replaceChildren();
-      const rows = result.documents || result.items;
-      if (!rows.length) list.append(status(result.documents ? 'Nenhum documento deste tipo recebido para a empresa.' : 'Nenhum registro cadastrado nesta categoria.'));
-      for (const row of rows) {
-        const item = el('article', null, 'company-query-item');
-        if (result.documents) {
-          item.append(el('strong', labels[module] + ' nº ' + (row.number || '—')), el('small', row.documentKey, 'company-document-key'));
-          const details = [date(row.issuedAt), row.amountCents != null ? money.format(Number(row.amountCents) / 100) : null, documentStatus[row.status]].filter(Boolean);
-          item.append(el('span', details.join(' · ')));
-        } else {
-          item.append(el('strong', row.title));
-          if (row.note) item.append(el('p', row.note));
-          if (row.due) item.append(el('small', (module === 'cnds' ? 'Validade / prazo ' : 'Prazo ') + date(row.due)));
-          const select = el('select');
-          select.setAttribute('aria-label', 'Situação de ' + row.title);
-          for (const [value, label] of Object.entries(statuses)) select.add(new Option(label, value));
-          select.value = row.status;
-          const feedback = status('');
-          select.onchange = async () => {
-            select.disabled = true;
-            try {
-              await request(path.split('?')[0] + '/' + encodeURIComponent(row.id), { method: 'PATCH', body: { status: select.value } });
-              row.status = select.value;
-              feedback.textContent = 'Situação atualizada.';
-            } catch (error) { select.value = row.status; feedback.textContent = error.message; }
-            finally { select.disabled = false; }
-          };
-          item.append(select, feedback);
-        }
-        list.append(item);
-      }
+      if (invoices) drawDocuments(result);
+      else if (certificate) drawCertificate(result.certificate);
+      else drawCollection(result);
       appendPageControls(list, page, result.hasMore, load);
     } catch (error) {
-      if (panel.isConnected && token === serial) list.replaceChildren(status(error.message), action('Tentar novamente', () => load(page)));
+      if (current() && generation === serial) {
+        if ([401, 403, 404].includes(error.status)) { list.replaceChildren(); legacy.hidden = true; legacyItems.replaceChildren(); }
+        feedback.textContent = 'Falha ao atualizar a consulta. ' + error.message;
+      }
+    } finally {
+      if (current() && generation === serial) { inFlight = false; refresh.disabled = false; }
     }
   }
-  if (Object.hasOwn(groups.Fiscal, module)) {
-    if (!fiscal) { heading('A consulta fiscal necessita de um CNPJ numérico vinculado à empresa.'); return; }
-    heading('Documentos recebidos pelo agente fiscal para este CNPJ.');
-    if (module === 'nfse') {
-      const details = link('Abrir consulta por competência e situação', '/home#company-' + fiscal);
-      details.className = 'text-button'; panel.append(details);
-    }
-    panel.append(action('Configurar consultas', edit), list);
-  } else {
-    heading(module === 'cnds' ? 'Certidões e prazos registrados pela equipe.' : 'Pendências registradas pela equipe para este cliente.');
-    const expand = el('details', null, 'company-new-followup');
-    expand.append(el('summary', module === 'cnds' ? 'Registrar certidão' : 'Adicionar pendência'));
-    const form = el('form');
-    form.append(field('Título', 'input', { name: 'title', required: true, maxLength: 160 }),
-      field(module === 'cnds' ? 'Validade ou prazo' : 'Prazo', 'input', { name: 'due', type: 'date' }),
-      field('Observação', 'textarea', { name: 'note', maxLength: 2000, rows: 2 }));
-    const save = el('button', 'Salvar registro', 'button button-primary');
-    save.type = 'submit';
-    const feedback = status('');
-    form.append(save, feedback);
-    form.onsubmit = async event => {
-      event.preventDefault();
-      if (save.disabled) return;
-      save.disabled = true; feedback.textContent = '';
-      try {
-        await request('/clients/' + encodeURIComponent(client.id) + '/pendencias/' + module, {
-          method: 'POST', body: Object.fromEntries(new FormData(form)),
-        });
-        if (panel.isConnected) { form.reset(); expand.open = false; await load(); }
-      } catch (error) { feedback.textContent = error.message; }
-      finally { save.disabled = false; }
-    };
-    expand.append(form);
-    panel.append(expand, list);
+  panel.append(refresh, feedback, list);
+  if (!certificate && !invoices) panel.append(legacy);
+  if (module === 'nfse' && fiscal) panel.append(link('Consultar por competência e situação', '/home#company-' + fiscal));
+  function refreshVisible() {
+    if (current() && !document.hidden && !inFlight) void load();
   }
   void load();
+  const timer = setInterval(refreshVisible, 60_000);
+  document.addEventListener('visibilitychange', refreshVisible);
+  return () => {
+    clearInterval(timer);
+    controller.abort();
+    document.removeEventListener('visibilitychange', refreshVisible);
+  };
 }

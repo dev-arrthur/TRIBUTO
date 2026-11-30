@@ -92,6 +92,20 @@ function workItemCompanyScope(allowed, modules, parameters) {
     : companies;
 }
 
+function deadlineScope({ modules, companyCnpjs, companyCnpj }, params) {
+  const sector = scope('task.module', modules, params);
+  let companies;
+  if (companyCnpj) {
+    companies = scope('task.company_cnpj', companyCnpjs === null || companyCnpjs.includes(companyCnpj) ? [companyCnpj] : [], params);
+  } else if (companyCnpjs === null) {
+    const internal = INTERNAL_WORK_ITEM_MODULES.filter(module => modules.includes(module));
+    companies = `(task.company_cnpj <> '' OR ${scope('task.module', internal, params)})`;
+  } else {
+    companies = workItemCompanyScope(companyCnpjs, modules, params);
+  }
+  return `${sector} AND ${companies} AND task.status IN ('open', 'in_progress')`;
+}
+
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS platform_setup (
     id VARCHAR(16) NOT NULL PRIMARY KEY, created_at DATETIME(3) NOT NULL
@@ -149,7 +163,8 @@ const TABLES = [
     created_by CHAR(36) NOT NULL, created_at DATETIME(3) NOT NULL,
     updated_at DATETIME(3) NOT NULL,
     KEY idx_platform_work_scope (module, company_cnpj, status, due_at),
-    KEY idx_platform_work_updated (updated_at)
+    KEY idx_platform_work_updated (updated_at),
+    KEY idx_platform_work_deadline (module, status, due_at, company_cnpj)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS platform_marketing_task_details (
     work_item_id CHAR(36) NOT NULL PRIMARY KEY,
@@ -184,6 +199,14 @@ export class PlatformMySqlStore {
 
   async initialize() {
     for (const statement of TABLES) await this.pool.query(statement);
+    const [indexes] = await this.pool.query("SHOW INDEX FROM platform_work_items WHERE Key_name = 'idx_platform_work_deadline'");
+    if (!indexes.length) {
+      try {
+        await this.pool.query('CREATE INDEX idx_platform_work_deadline ON platform_work_items (module, status, due_at, company_cnpj)');
+      } catch (error) {
+        if (error.code !== 'ER_DUP_KEYNAME') throw error;
+      }
+    }
     await this.marketingMetrics.initialize();
     await this.allowOptionalAccountFields();
     await this.cleanupExpired();
@@ -454,6 +477,30 @@ export class PlatformMySqlStore {
     }
     return (await this.rows(`${WORK_ITEM_SELECT} WHERE ${clauses.join(' AND ')} ORDER BY updated_at DESC, task.id DESC LIMIT ? OFFSET ?`, [...params, limit, offset])).map(workItem);
   }
+  async countWorkItemDeadlines(access, from, to) {
+    const params = [];
+    const filter = deadlineScope(access, params);
+    const rows = await this.rows(`SELECT task.due_at, COUNT(*) AS n FROM platform_work_items task
+      WHERE ${filter} AND task.due_at BETWEEN ? AND ?
+      GROUP BY task.due_at ORDER BY task.due_at`, [...params, from, to]);
+    return rows.filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row.due_at)).map(row => ({ date: row.due_at, count: Number(row.n) }));
+  }
+
+  async listWorkItemDeadlines(access, date, limit, offset) {
+    const params = [];
+    const filter = deadlineScope(access, params);
+    const rows = await this.rows(`SELECT task.id, task.module, task.title, task.status, task.due_at,
+        task.company_cnpj, task.assignee_id,
+        JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(details.details_json), details.details_json, NULL), '$.priority')) AS priority
+      FROM platform_work_items task LEFT JOIN platform_marketing_task_details details ON details.work_item_id = task.id
+      WHERE ${filter} AND task.due_at = ?
+      ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'low' THEN 3 ELSE 2 END, task.title, task.id
+      LIMIT ? OFFSET ?`, [...params, date, limit, offset]);
+    return rows.map(row => ({ id: row.id, module: row.module, title: row.title, status: row.status,
+      dueAt: row.due_at, companyCnpj: row.company_cnpj || null, assigneeId: row.assignee_id ?? null,
+      priority: ['urgent', 'high', 'low'].includes(row.priority) ? row.priority : 'normal' }));
+  }
+
   async getWorkItem(id) { return workItem(await this.one(`${WORK_ITEM_SELECT} WHERE task.id = ? AND task.status <> 'deleted'`, [id])); }
   async readMarketingFile(item, fileId) {
     const meta = item.attachments?.find(file => file.id === fileId);
@@ -507,7 +554,7 @@ export class PlatformMySqlStore {
     if (expected) return this.transaction(async connection => {
       // Lock the task before reading or changing its optional details.
       const [[locked]] = await connection.execute('SELECT * FROM platform_work_items WHERE id = ? FOR UPDATE', [id]);
-      if (!locked || locked.status === 'deleted' || !['marketing', 'sucesso-do-cliente'].includes(locked.module) || sqlDate(locked.updated_at) !== new Date(expected.updatedAt).toISOString()
+      if (!locked || locked.status === 'deleted' || !['marketing', 'sucesso-do-cliente'].includes(locked.module) || Date.parse(sqlDate(locked.updated_at)) !== new Date(expected.updatedAt).getTime()
         || (locked.company_cnpj || null) !== expected.companyCnpj || locked.assignee_id !== expected.assigneeId) return null;
       const [[row]] = await connection.execute(`${WORK_ITEM_SELECT} WHERE task.id = ?`, [id]);
       const current = workItem(row);
@@ -620,9 +667,13 @@ export class PlatformMySqlStore {
     return { summary: map(single), byMonth: monthly.map((row) => ({ month: row.month, ...map(row) })) };
   }
 
-  async getCompanyNfseCoverage(cnpj) {
-    const checkpoint = await this.one("SELECT last_nsu, updated_at FROM checkpoints WHERE company_cnpj = ? AND source = 'NFSE'", [cnpj]);
-    return { source: 'NFSE', lastNsu: checkpoint ? String(checkpoint.last_nsu) : null,
+  getCompanyNfseCoverage(cnpj) {
+    return this.getCompanyDocumentCoverage(cnpj, 'NFSE');
+  }
+
+  async getCompanyDocumentCoverage(cnpj, source) {
+    const checkpoint = await this.one('SELECT last_nsu, updated_at FROM checkpoints WHERE company_cnpj = ? AND source = ?', [cnpj, source]);
+    return { source, lastNsu: checkpoint ? String(checkpoint.last_nsu) : null,
       lastSeenAt: sqlDate(checkpoint?.updated_at), status: checkpoint ? 'received' : 'never_collected' };
   }
 

@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 
-// Transport for the TRIBUTO collector. It deliberately does not fetch fiscal
-// documents, execute jobs, manifest a recipient, or cancel an invoice.
+// Transport and optional read-only collection for the TRIBUTO agent.
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
+import { collectFiscalExports } from './fiscal-inbox.mjs';
+import { collectAdnJobs, readAdnConfiguration } from './adn-runner.mjs';
+import { collectConsultations } from './consultation-inbox.mjs';
 import path from 'node:path';
 import { validateBatch as validateMetadataBatch } from '../api/validation.mjs';
 
+const consultationReceipts = new Map();
 const VERSION = '0.1.0';
 const MAX_BATCH_FILE_BYTES = 1_000_000;
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -48,7 +51,7 @@ async function syncDirectory(directory) {
   }
 }
 
-async function atomicWrite(file, data) {
+async function atomicWrite(file, data, { exclusive = false } = {}) {
   const temporary = `${file}.${randomUUID()}.tmp`;
   let handle;
   try {
@@ -57,7 +60,8 @@ async function atomicWrite(file, data) {
     await handle.sync();
     await handle.close();
     handle = undefined;
-    await fs.rename(temporary, file);
+    if (exclusive) await fs.link(temporary, file);
+    else await fs.rename(temporary, file);
     await syncDirectory(path.dirname(file));
   } finally {
     if (handle) await handle.close();
@@ -94,16 +98,29 @@ async function getAgentId() {
 async function enqueue(file) {
   const stat = await fs.stat(file);
   if (stat.size > MAX_BATCH_FILE_BYTES) throw new Error('Arquivo de lote acima do limite');
-  const batch = validateBatch(JSON.parse(await fs.readFile(file, 'utf8')));
+  return enqueueBatch(JSON.parse(await fs.readFile(file, 'utf8')));
+}
+
+async function enqueueBatch(input) {
+  const batch = validateBatch(input);
   const destination = path.join(queueDir, `batch-${batch.batchId}.json`);
-  const existing = await readJson(destination, null);
-  if (existing) {
-    if (JSON.stringify(existing) !== JSON.stringify(batch)) throw new Error('batchId já existe com conteúdo diferente');
-    log('info', 'Lote já está na fila', { batchId: batch.batchId });
-    return;
+  const serialized = JSON.stringify(batch);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await atomicWrite(destination, serialized, { exclusive: true });
+      log('info', 'Lote adicionado à fila local', { batchId: batch.batchId });
+      return;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const existing = await readJson(destination, null);
+      // A successful delivery can remove the existing file while another producer enqueues it.
+      if (!existing) continue;
+      if (JSON.stringify(existing) !== serialized) throw new Error('batchId já existe com conteúdo diferente');
+      log('info', 'Lote já está na fila', { batchId: batch.batchId });
+      return;
+    }
   }
-  await atomicWrite(destination, JSON.stringify(batch));
-  log('info', 'Lote adicionado à fila local', { batchId: batch.batchId });
+  throw new Error('Fila ocupada. O lote permanece na origem para o próximo ciclo.');
 }
 
 function getConfig() {
@@ -162,7 +179,7 @@ async function listQueue() {
   for (const name of names) {
     try {
       const batch = validateBatch(await readJson(path.join(queueDir, name), null));
-      entries.push({ name, companyCnpj: batch.companyCnpj, source: batch.source, firstNsu: BigInt(batch.firstNsu) });
+      entries.push({ name, companyCnpj: batch.companyCnpj, source: batch.source, firstNsu: BigInt(batch.firstNsu), lastNsu: BigInt(batch.lastNsu) });
     } catch {
       // The filename has passed the allowlist above, so it cannot escape the
       // queue directory. Keep the original bytes for investigation/restoration.
@@ -211,7 +228,7 @@ async function deliverBatch(config, filename) {
 }
 
 async function oneCycle(config, agentId) {
-  const { entries: pending, quarantinedCount } = await listQueue();
+  let { entries: pending, quarantinedCount } = await listQueue();
   await apiRequest(config, '/v1/agent/heartbeat', 'POST', {
     agentId,
     hostname: os.hostname(),
@@ -222,7 +239,20 @@ async function oneCycle(config, agentId) {
   });
   const jobsResponse = await apiRequest(config, '/v1/agent/jobs');
   const jobs = Array.isArray(jobsResponse?.jobs) ? jobsResponse.jobs : [];
-  log('info', 'Tarefas disponíveis para futuros conectores; nenhuma executada', { jobs: jobs.length });
+  const adnFile = process.env.AGENT_ADN_CONFIG;
+  let adnCompanies;
+  let adnFailures = 0;
+  try { adnCompanies = await readAdnConfiguration(adnFile); }
+  catch {
+    adnFailures++;
+    log('error', 'Revise o arquivo de configuração ADN e as permissões de leitura do serviço.');
+  }
+  // Each NFSE cursor has one local source. An unreadable ADN config cannot safely select a fallback.
+  const inboxJobs = jobs.filter(job => job.source !== 'NFSE' || (adnCompanies && !adnCompanies.has(job.companyCnpj)));
+  const inbox = await collectFiscalExports({ directory: process.env.AGENT_FISCAL_INBOX, jobs: inboxJobs, pending, enqueueBatch,
+    onFailure: (scope, error) => log('error', 'Exportação fiscal não sincronizada', { scope, error })
+  });
+  if (inbox.added) ({ entries: pending, quarantinedCount } = await listQueue());
   const failedPairs = new Set();
   for (const entry of pending) {
     const pair = `${entry.source}:${entry.companyCnpj}`;
@@ -239,7 +269,25 @@ async function oneCycle(config, agentId) {
       });
     }
   }
-  return { failedPairs: failedPairs.size, quarantinedCount };
+  if (adnCompanies?.size) {
+    try {
+      // Refresh the authoritative cursors/schedule after any queued batches delivered above.
+      const current = await apiRequest(config, '/v1/agent/jobs');
+      if (!Array.isArray(current?.jobs)) throw new Error('JOBS');
+      adnFailures += await collectAdnJobs({ companies: adnCompanies, jobs: current.jobs, skipPairs: failedPairs,
+        stateFile: path.join(stateDir, 'adn-retry.json'), readJson, atomicWrite, enqueueBatch, log,
+        deliver: batch => deliverBatch(config, `batch-${batch.batchId}.json`) });
+    } catch {
+      adnFailures++;
+      log('error', 'Não foi possível iniciar a coleta ADN. Confira a API, o estado local e a instalação do conector.');
+    }
+  }
+  const consultationFailures = await collectConsultations({
+    directory: process.env.AGENT_CONSULTATION_DIR, jobs, receipts: consultationReceipts,
+    post: snapshot => apiRequest(config, '/v1/agent/consultations', 'POST', snapshot),
+    onFailure: (scope, error) => log('error', 'Consulta não sincronizada', { scope, error })
+  });
+  return { failedPairs: inbox.failures + failedPairs.size + adnFailures + consultationFailures, quarantinedCount };
 }
 
 function usage() {

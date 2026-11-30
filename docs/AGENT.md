@@ -1,6 +1,6 @@
 # Agente Windows do TRIBUTO
 
-O agente Node.js roda no servidor 24 horas da Maximum. Ele se conecta **de saída** à API na Hostinger por HTTPS, envia heartbeat, lê os CNPJs/fontes atribuídos e transmite lotes de **metadados fiscais** preparados localmente. O transporte sozinho **não consulta portais nem executa trabalhos recebidos**. A coleta via ADN é um conector separado, com habilitação e homologação próprias; não pressupõe cobertura de todas as prefeituras. Ele não emite, manifesta ou cancela notas.
+O agente Node.js roda no servidor do escritório e abre conexões HTTPS de saída para a Central. Ele comunica sua disponibilidade, recebe os vínculos autorizados e transmite metadados fiscais preparados localmente. Com o [conector ADN configurado](ADN.md), também consulta automaticamente as NFS-e dos CNPJs habilitados, na janela de coleta de cada empresa.
 
 ## Ciclo de sincronização
 
@@ -47,3 +47,50 @@ O arquivo `.env.example` é apenas ilustrativo; o instalador guarda o token conf
 - Não apague fila nem edite checkpoints para “destravar” uma falha. Preserve os arquivos para investigação e recupere o intervalo da fonte antes de avançar.
 - O heartbeat atesta o transporte, **não** a cobertura fiscal. A ficha da empresa mostra o último checkpoint recebido; cobertura por período/município depende do conector e da fonte.
 - O MySQL guarda apenas metadados. Se precisar manter XML ou PDF para outra finalidade, providencie armazenamento e política próprios; este agente não faz backup de documento integral.
+
+## Importação automática de NF-e, NFC-e, CT-e e NFS-e de um sistema emissor ou fiscal
+
+O agente importa lotes de metadados produzidos por uma fonte que já tem acesso aos documentos da empresa. Para ativar, configure a origem para publicar em uma pasta de leitura do agente Windows. Passe o caminho absoluto ao instalador com `-FiscalInbox 'D:\Integracoes\Notas'`, ou defina `AGENT_FISCAL_INBOX` quando executar o agente diretamente. Durante uma atualização, o instalador preserva a pasta previamente configurada. Para interromper a leitura da pasta, informe `-FiscalInbox ''`.
+
+Cada arquivo é imutável e segue o nome `<CNPJ>-<FONTE>-<primeiro NSU>.json`, com fonte `NFE`, `NFCE`, `CTE` ou `NFSE`. Por exemplo, após a confirmação do NSU 100 para NF-e, o agente procura `11222333000181-NFE-101.json`. A exportação usa o contrato de lote descrito em [API.md](API.md), incluindo um `batchId` exclusivo, intervalo contínuo de NSUs, chaves e metadados. O CNPJ, a fonte e o primeiro NSU do conteúdo devem coincidir com o nome do arquivo. Cada lote aceita até 20 documentos e 1 MB. Publique o arquivo completo por renomeação dentro da mesma pasta. Os originais permanecem sob controle do exportador.
+
+A cada ciclo o agente identifica os vínculos e as janelas de coleta liberados no painel. Ele procura até quatro lotes consecutivos por CNPJ/fonte a partir do checkpoint da API. Se o próximo arquivo ainda não foi publicado, o agente aguarda o próximo ciclo. A fila durável tenta novamente quando uma confirmação falha, inclusive após reiniciar o Windows. O cursor oficial avança na transação do servidor e o cursor local acompanha após uma confirmação válida. Quando nenhum sistema alimenta a pasta, não há novas notas para importar. Para NFS-e em um CNPJ com o conector ADN configurado, prevalece o ADN.
+
+## Coleta automática de certidões e pendências
+
+O agente pode ler as exportações de um sistema autorizado e sincronizá-las com **Empresas & Clientes → Módulos → Pendências**. No cadastro do agente, marque os CNPJs e as categorias que aquele servidor pode enviar. Cada categoria exige seu próprio vínculo. Um vínculo existente de NF-e ou NFS-e atende apenas à coleta de documentos fiscais.
+
+Configure o exportador do seu sistema para atualizar, em uma pasta de leitura do serviço, um arquivo JSON UTF-8 completo por CNPJ e categoria. Informe esse caminho na instalação Windows com `-ConsultationDirectory 'D:\Integracoes\Consultas'` ou, ao executar pelo Node, na variável `AGENT_CONSULTATION_DIR`. O serviço precisa de leitura da pasta. O exportador pode escrever um arquivo temporário no mesmo diretório e renomeá-lo quando terminar. O agente não move nem altera as exportações. Para desabilitar a fonte instalada, execute o instalador com `-ConsultationDirectory ''`.
+
+| Vínculo no painel | Categoria usada no arquivo |
+| --- | --- |
+| CNDs | `cnds` |
+| Tributárias e Fiscais | `tributarias` |
+| Trabalhistas | `trabalhistas` |
+| Contábeis | `contabeis` |
+
+O arquivo segue o nome `<CNPJ com 14 dígitos>-<categoria>.json`. Exemplo de formato para `12345678000190-cnds.json`, com dados ilustrativos.
+
+```json
+{
+  "companyCnpj": "12345678000190",
+  "category": "cnds",
+  "source": "Sistema de origem da exportação",
+  "collectedAt": "2026-01-15T14:00:00.000Z",
+  "complete": true,
+  "items": [
+    {
+      "id": "registro-01",
+      "title": "Certidão municipal",
+      "statusLabel": "Em análise",
+      "issuer": "Emissor indicado na origem",
+      "due": "2026-04-15",
+      "note": "Situação retornada na consulta."
+    }
+  ]
+}
+```
+
+Use a data da consulta na fonte, em UTC, e o resultado completo mais recente da categoria. Cada registro exige identificação estável, título e situação. Emissor, validade/prazo e observação são opcionais. O limite é de 500 registros e 1 MB por arquivo. Para múltiplos emissores, o exportador deve consolidar os registros antes de publicar. Envie `items: []` apenas quando a consulta à fonte terminar e retornar zero registros. Uma interrupção do exportador preserva a última consulta identificada pela data e pela origem. Um arquivo vazio, incompleto ou não lido não comprova regularidade.
+
+O agente verifica a pasta ao sincronizar e confirma a entrega no endpoint autenticado `POST /v1/agent/consultations`. Reenvios idênticos são aceitos, e uma consulta mais antiga preserva o resultado mais recente. Uma correção da fonte deve trazer nova data de observação. Se a origem estiver indisponível, o agente registra a falha e tenta novamente. A instalação da Central, isoladamente, não dá acesso a bases governamentais. Cabe ao sistema de origem emitir a exportação por uma integração autorizada para o CNPJ e o órgão.

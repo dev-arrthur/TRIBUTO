@@ -44,6 +44,7 @@ const ALLOWED = new Map([
   ['/user-wizard.css', ['user-wizard.css', 'text/css; charset=utf-8']],
   ['/marketing-tasks.js', ['marketing-tasks.js', 'text/javascript; charset=utf-8']],
   ['/marketing-tasks-collaboration.js', ['marketing-tasks-collaboration.js', 'text/javascript; charset=utf-8']],
+  ['/marketing-tasks-agenda.js', ['marketing-tasks-agenda.js', 'text/javascript; charset=utf-8']],
   ['/marketing-tasks.css', ['marketing-tasks.css', 'text/css; charset=utf-8']],
   ['/marketing-metrics.js', ['marketing-metrics.js', 'text/javascript; charset=utf-8']],
   ['/marketing-metrics.css', ['marketing-metrics.css', 'text/css; charset=utf-8']],

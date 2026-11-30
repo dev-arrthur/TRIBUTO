@@ -5,6 +5,7 @@ import { crmSectionFromQuery, mountSectorNavigation } from './sectors.js';
 import { latestAdmissionDate, mountUserWizard, showRoleGrantOptions } from './user-wizard.js';
 import { mountSuccessOverview, mountSuccessTasks } from './customer-success.js';
 import { MARKETING_TASK_STATUSES, mountMarketingTasks } from './marketing-tasks.js';
+import { mountWorkAgenda } from './marketing-tasks-agenda.js';
 import { mountMarketingMetrics } from './marketing-metrics.js';
 import { mountMarketingCrm } from './marketing-crm.js';
 import { mountCrmPageBuilder } from './crm-page-builder.js';
@@ -14,7 +15,7 @@ import { mountClubRhMood } from './club-rh-mood.js';
 import { MAXHUB_PATH, isMaxHubPath, legacyMaxHubUrl, mountMaxHub } from './maxhub.js';
 
 import { profileTrigger, appendPersonName } from './person-name.js';
-import { companyRoute as parseCompanyRoute, clientUrl, directoryUrl, renderDirectoryNav, renderConsultations } from './company-consultations.js';
+import { companyRoute as parseCompanyRoute, clientUrl, renderCompanySidebar, renderConsultations } from './company-consultations.js';
 import { mountClientWizard, renderClientProfile } from './client-wizard.js';
 import { mountDossierAdmin } from './dossier.js';
 import { mountTechClientApp } from './tech-client.js';
@@ -338,7 +339,25 @@ async function request(path, { method = 'GET', body, signal } = {}) {
     error.code = data.error;
     throw error;
   }
+  if (!['GET', 'HEAD'].includes(method) && /^\/work-items(?:\/[^/]+)?$/.test(path)) pageAgenda?.refresh();
   return data;
+}
+let pageAgenda;
+let agendaHost;
+let agendaModule;
+
+function showPageAgenda(host, module) {
+  if (host === agendaHost && module === agendaModule) return;
+  pageAgenda?.destroy();
+  if (agendaHost) agendaHost.hidden = true;
+  agendaHost = host;
+  agendaModule = module;
+  $('conteudo').classList.toggle('has-sector-agenda', host === $('sectorWorkAgenda'));
+  pageAgenda = undefined;
+  if (host) {
+    host.hidden = false;
+    pageAgenda = mountWorkAgenda(host, { request, module });
+  }
 }
 function isAdmin() { return state.session?.user?.role === 'admin'; }
 function grantFor(module) {
@@ -416,7 +435,8 @@ function setPortalContext(view) {
   const profileSector = assignedSectors.length === 1 ? assignedSectors[0].label
     : isAdmin() ? 'Administração'
       : assignedSectors.length > 1 ? 'Multissetorial' : 'Central Maximum';
-  const label = view === 'chamados' ? 'Chamados de TI' : view === 'maxhub' ? 'MaxHub' : currentSector?.label || profileSector;
+  const companyWorkspace = view === 'companies' || view === 'client-detail' || (view === 'company-detail' && isAdmin());
+  const label = companyWorkspace ? 'Empresas & Clientes' : view === 'chamados' ? 'Chamados de TI' : view === 'maxhub' ? 'MaxHub' : currentSector?.label || profileSector;
   $('portalSector').textContent = label;
   $('portalSector').title = label;
   $('appView').dataset.view = view;
@@ -484,6 +504,7 @@ function preservePortalLink(query = new URLSearchParams(location.search)) {
 }
 
 function showAuth(setupRequired, message = '', preserveRoute = false) {
+  showPageAgenda();
   $('successWorkspace').replaceChildren();
   club.close();
   maxhub.close();
@@ -499,6 +520,9 @@ function showAuth(setupRequired, message = '', preserveRoute = false) {
   for (const id of ['fiscalCompanyQuickList', 'fiscalWorkCompany', 'fiscalCompanyFilter', 'fiscalDocumentsList', 'fiscalWorkList']) $(id).replaceChildren();
   state.selectedCompanyCnpj = null;
   state.selectedClientKey = null;
+  state.companyReturnUrl = null;
+  state.companyMenuKey = null;
+  $('companyModuleSidebar').replaceChildren();
   state.clients = null;
   activeClient = undefined;
   disposeCompanyApp();
@@ -689,6 +713,11 @@ function navigate(view, { replace = false } = {}) {
     : state.view === 'overview' ? 'Central Maximum | Maximum Contábil'
       : `${viewLabels[state.view]} | Central Maximum`;
   if (detail) {
+    if (previousView !== 'company-detail' || state.selectedCompanyCnpj !== companyRoute[1]) {
+      const source = activeClient?.fiscal === companyRoute[1] && state.clientRoute?.key ? state.clientRoute : null;
+      state.companyReturnUrl = clientUrl(source?.key || companyRoute[1], source?.step || 'modulos', source ? source.module : 'nfse');
+      state.companyMenuKey = source?.key || companyRoute[1];
+    }
     if (state.selectedCompanyCnpj !== companyRoute[1]) {
       state.nfsePage = 1;
       $('nfseMonthFilter').value = '';
@@ -705,7 +734,6 @@ function navigate(view, { replace = false } = {}) {
   if (clientRoute?.view === 'companies') {
     if (state.directoryModule !== clientRoute.module) directoryPage = 1;
     state.directoryModule = clientRoute.module;
-    $('companyDirectoryHint').textContent = renderDirectoryNav($('companiesSubnav'), state.directoryModule);
     renderCompanies();
   } else if (!clientDetail) state.directoryModule = '';
   if (!clientDetail) {
@@ -715,10 +743,6 @@ function navigate(view, { replace = false } = {}) {
   }
   const viewId = `view-${state.view}`;
   for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== viewId;
-  if (clientDetail) {
-    $('clientDirectoryBack').href = directoryUrl(state.directoryModule);
-    renderDirectoryNav($('clientSubnav'), clientRoute.module, clientRoute.key);
-  }
   const activeView = state.view === 'client-detail' || (state.view === 'company-detail' && isAdmin()) ? 'companies'
     : state.view === 'company-detail' ? 'fiscal' : state.view;
   for (const button of document.querySelectorAll('.nav-link')) {
@@ -726,6 +750,15 @@ function navigate(view, { replace = false } = {}) {
     button.classList.toggle('active', current);
     if (current) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
   }
+  const companyMenu = activeView === 'companies';
+  $('sidebar').classList.toggle('company-sidebar', companyMenu);
+  $('navigation').hidden = companyMenu;
+  $('companyModuleSidebar').hidden = !companyMenu;
+  $('openMenu').setAttribute('aria-label', companyMenu ? 'Abrir menu de Empresas e Clientes' : 'Abrir menu de setores');
+  if (companyMenu) {
+    const key = detail ? state.companyMenuKey : activeClient?.key === clientRoute.key ? clientRoute.key : null;
+    renderCompanySidebar($('companyModuleSidebar'), key, detail ? 'nfse' : clientRoute.module, clientRoute?.step);
+  } else $('companyModuleSidebar').replaceChildren();
   setPortalContext(state.view);
   const railLinks = { railHome: 'overview', railClub: 'club', railCompanies: 'companies', railMaxHub: 'maxhub', railTickets: 'chamados' };
   for (const [id, destination] of Object.entries(railLinks)) {
@@ -747,11 +780,18 @@ function navigate(view, { replace = false } = {}) {
     notifications: sector.id === 'tecnologia' && canUse('tecnologia', 'smtpManage'),
     whatsapp: canUse(sector.id, 'whatsappRead'),
     onPanelChange: panel => {
+      const showAgenda = ['overview', 'activities', 'tasks', 'obrigacoes', 'entregas'].includes(panel)
+        && canUse(sector.id, 'workItemRead') && !(sector.id === 'marketing' && panel === 'tasks');
+      showPageAgenda(showAgenda ? $('sectorWorkAgenda') : undefined, showAgenda ? sector.id : undefined);
       ({ fiscal: showFiscalPanel, marketing: showMarketingPanel, rh: showRhPanel, 'sucesso-do-cliente': showCustomerSuccessPanel,
         tecnologia: showTechnologyPanel, diretoria: value => showDossierPanel('diretoria', value) }[sector.id])?.(panel);
       if (sector.id !== 'sucesso-do-cliente') showSectorSummary(sector, panel);
     },
   } : null);
+  if (!sector) {
+    const homeAgenda = state.view === 'overview' && allModules.some(({ id }) => canUse(id, 'workItemRead'));
+    showPageAgenda(homeAgenda ? $('homeWorkAgenda') : undefined);
+  }
   if (!clientDetail || previousView !== 'client-detail') $('conteudo').focus({ preventScroll: true });
   if (previousView !== state.view && ['maxhub', 'club'].includes(state.view)) window.scrollTo({ top: 0, behavior: 'instant' });
   if (clubPage) void club.open({ isAdmin: isAdmin(), page: clubPage });
@@ -1097,7 +1137,13 @@ async function loadMarketingRecent(sequence) {
     else list.replaceChildren(node('p', 'muted', 'Não foi possível carregar as tarefas recentes.'));
   }
 }
-function openMenu() { $('sidebar').classList.add('open'); $('menuBackdrop').hidden = false; $('openMenu').setAttribute('aria-expanded', 'true'); }
+function openMenu() {
+  $('sidebar').classList.add('open');
+  $('menuBackdrop').hidden = false;
+  $('openMenu').setAttribute('aria-expanded', 'true');
+  const nav = $('companyModuleSidebar');
+  if (!nav.hidden) (nav.querySelector('[aria-current]') || nav.querySelector('a'))?.focus();
+}
 function closeMenu() { $('sidebar').classList.remove('open'); $('menuBackdrop').hidden = true; $('openMenu').setAttribute('aria-expanded', 'false'); }
 
 function renderModuleCards() {
@@ -1325,7 +1371,10 @@ function renderFiscalCompanyQuickList() {
 let activeClient;
 let clientRequest = 0;
 let disposeApplication;
+let disposeConsultation;
 function disposeCompanyApp() {
+  disposeConsultation?.();
+  disposeConsultation = undefined;
   disposeApplication?.();
   disposeApplication = undefined;
 }
@@ -1333,7 +1382,6 @@ function disposeCompanyApp() {
 function renderClientStep() {
   const { client, fiscal } = activeClient;
   const { step, module } = state.clientRoute;
-  $('clientDirectoryBack').href = directoryUrl(state.directoryModule);
   if (!$('clientLinkPanel').hidden) $('clientLinkValue').value = new URL(clientUrl(client.id, step, module), location.origin).href;
   for (const link of $('clientSteps').querySelectorAll('[data-step]')) {
     link.href = clientUrl(client.id, link.dataset.step);
@@ -1350,10 +1398,12 @@ function renderClientStep() {
     });
   } else disposeCompanyApp();
   if (step !== 'modulos') {
+    disposeConsultation?.();
+    disposeConsultation = undefined;
     $('clientConsultations').replaceChildren();
     return;
   }
-  renderConsultations($('clientConsultations'), { client, module, fiscal, request, edit: () => clientWizard.open(client) });
+  disposeConsultation = renderConsultations($('clientConsultations'), { client, module, fiscal, request });
   $('clientRecentNotes').hidden = !!module || !fiscal;
   if (!module && fiscal && canUse('fiscal', 'fiscalDocumentsRead') && !activeClient.notesStarted) {
     activeClient.notesStarted = true;
@@ -1502,6 +1552,7 @@ async function loadClientDetail(key) {
     if (serial !== clientRequest || !clientIsVisible(key)) return;
     const fiscal = fiscalCnpj(client);
     activeClient = { client, fiscal, key, members: [] };
+    renderCompanySidebar($('companyModuleSidebar'), key, state.clientRoute.module, state.clientRoute.step);
     renderClientHeading(client);
     renderClientStep();
     if (fiscal) {
@@ -2156,6 +2207,17 @@ function setupEvents() {
   $('openMenu').addEventListener('click', openMenu);
   $('closeMenu').addEventListener('click', closeMenu);
   $('menuBackdrop').addEventListener('click', closeMenu);
+  $('companyModuleSidebar').addEventListener('click', event => {
+    if (!event.target.closest('a') || !$('sidebar').classList.contains('open')) return;
+    closeMenu();
+    $('conteudo').focus({ preventScroll: true });
+  });
+  $('sidebar').addEventListener('keydown', event => {
+    if (event.key === 'Escape' && $('sidebar').classList.contains('open')) {
+      closeMenu();
+      $('openMenu').focus();
+    }
+  });
   for (const button of document.querySelectorAll('button.nav-link')) button.addEventListener('click', () => navigate(button.dataset.view));
   for (const button of document.querySelectorAll('button[data-go]')) button.addEventListener('click', () => navigate(button.dataset.go));
   function resetDirectoryPage() {
@@ -2184,7 +2246,10 @@ function setupEvents() {
   $('fiscalPortfolioPrev').addEventListener('click', () => { fiscalPortfolioPage--; renderFiscalCompanyQuickList(); });
   $('fiscalPortfolioNext').addEventListener('click', () => { fiscalPortfolioPage++; renderFiscalCompanyQuickList(); });
   $('fiscalCompanyFilter').addEventListener('change', () => void loadFiscalDocuments().catch(displayError));
-  $('backToCompanies').addEventListener('click', () => navigate(isAdmin() ? `client-${state.selectedCompanyCnpj}` : 'fiscal'));
+  $('backToCompanies').addEventListener('click', () => {
+    if (isAdmin()) location.href = state.companyReturnUrl;
+    else navigate('fiscal');
+  });
   $('nfseCompareButton').addEventListener('click', () => void loadCompanySummary(state.selectedCompanyCnpj).catch(displayError));
   for (const id of ['nfseMonthFilter', 'nfseRoleFilter', 'nfseStatusFilter']) $(id).addEventListener('change', () => {
     state.nfsePage = 1;

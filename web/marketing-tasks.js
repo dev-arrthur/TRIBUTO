@@ -1,3 +1,4 @@
+import { mountWorkAgenda } from './marketing-tasks-agenda.js';
 import { mountTaskCollaboration, taskAvatar } from './marketing-tasks-collaboration.js';
 import { appendPersonName, personOptionLabel } from './person-name.js';
 
@@ -286,6 +287,9 @@ function buildShell(root) {
       </div>
     </header>
     <div class="mt-metrics" data-mt="metrics" aria-label="Indicadores de tarefas"></div>
+    <div class="mt-work-layout">
+      <aside data-mt="agenda" aria-label="Agenda de Marketing"></aside>
+      <div class="mt-work-board">
     <div class="mt-tools">
       <div class="mt-board-heading"><h3>Quadro de tarefas</h3><span data-mt="result" aria-live="polite"></span></div>
       <div class="mt-filters">
@@ -301,6 +305,8 @@ function buildShell(root) {
     <p class="mt-feedback" data-mt="feedback" role="status" hidden></p>
     <div class="mt-board" data-mt="board" aria-label="Quadro por situação"></div>
     <div class="mt-load-more"><button type="button" class="mt-secondary" data-mt="more" hidden>Carregar mais tarefas</button><button type="button" class="mt-secondary" data-mt="retry" hidden>Tentar novamente</button></div>
+      </div>
+    </div>
     <dialog class="mt-delete-dialog" data-mt="deleteDialog" aria-labelledby="marketingDeleteTitle">
       <h3 id="marketingDeleteTitle">Excluir tarefa?</h3>
       <p data-mt="deletePrompt"></p>
@@ -405,7 +411,14 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   let page = 0, more = false, loading = false, disposed = false;
   let activeItem = null, editing = false, saving = false, checklist = [], detailsRequest = 0, openTaskId = '';
   let deleting = null;
-  let draggedId = '', moving = false;
+  let draggedId = '', moving = false, openedFromAgenda = false;
+  const agenda = mountWorkAgenda(ui.agenda, {
+    request, module: MARKETING, openItem: item => openDetails(item.id, true)
+  });
+  function taskChanged() {
+    void agenda.refresh();
+    onChange?.();
+  }
   function clearDrag() {
     draggedId = '';
     for (const el of ui.board.querySelectorAll('.mt-dragging,.mt-drop-target')) el.classList.remove('mt-dragging','mt-drop-target');
@@ -425,7 +438,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       items.set(item.id,item);
       renderBoard();
       message(ui.feedback, 'Tarefa movida para ' + STATUSES[status] + '.');
-      onChange?.();
+      taskChanged();
     } catch (error) {
       if (!disposed) {
         message(ui.error, error.message || 'Não foi possível mover a tarefa.');
@@ -472,7 +485,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       ui.deleteDialog.close();
       message(ui.feedback, 'Tarefa excluída.');
       ui.search.focus();
-      onChange?.();
+      taskChanged();
     } catch (error) {
       if (!disposed) {
         message(ui.deleteError, error.message || 'Não foi possível excluir a tarefa.');
@@ -864,14 +877,16 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   function startNew(status = 'open') {
     if (!canCreate || saving || moving || ui.dialog.open) return;
     openTaskId = '';
+    openedFromAgenda = false;
     renderForm();
     if (typeof status === 'string' && Object.hasOwn(STATUSES,status)) field('status').value = status;
     ui.dialog.showModal();
     field('title').focus();
   }
 
-  async function openDetails(id) {
+  async function openDetails(id, fromAgenda = false) {
     if (disposed || moving || !TASK_ID.test(id) || ui.dialog.open) return;
+    openedFromAgenda = fromAgenda;
     const serial = ++detailsRequest;
     openTaskId = id;
     ui.dialogTitle.textContent = 'Detalhes da tarefa';
@@ -943,7 +958,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       openTaskId = data.item.id;
       ui.dialog.close();
       message(ui.feedback, prior ? 'Tarefa atualizada.' : 'Tarefa criada.');
-      onChange?.();
+      taskChanged();
     } catch (error) {
       if (!disposed) message(ui.dialogError, error.message || 'Não foi possível salvar a tarefa.');
     } finally {
@@ -970,7 +985,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   ui.search.addEventListener('input', renderBoard);
   for (const filter of [ui.status, ui.priority, ui.assignee, ui.tag, ui.period]) filter.addEventListener('change', renderBoard);
   ui.retry.addEventListener('click', () => void load());
-  ui.refresh.addEventListener('click', () => void load());
+  ui.refresh.addEventListener('click', () => { void load(); void agenda.refresh(); });
   ui.more.addEventListener('click', () => void load(page + 1));
   ui.newTask.addEventListener('click', startNew);
   ui.back.addEventListener('click', () => moveStep(step - 1));
@@ -989,6 +1004,11 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     peopleRequest?.abort();
     peopleRequest = null;
     ui.form.reset();
+    if (openedFromAgenda && !disposed) {
+      agenda.focusTask(openTaskId);
+      openedFromAgenda = false;
+      return;
+    }
     const trigger = openTaskId && ui.board.querySelector(`[data-task-id="${openTaskId}"] .mt-card-title`);
     (trigger || (canCreate ? ui.newTask : ui.search)).focus();
   });
@@ -997,6 +1017,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   return () => {
     disposed = true;
     events.abort();
+    agenda.destroy();
     peopleRequest?.abort();
     if (ui.deleteDialog.open) ui.deleteDialog.close();
     if (ui.dialog.open) ui.dialog.close();

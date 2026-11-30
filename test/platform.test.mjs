@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { createPlatformRouter } from '../src/platform/routes.mjs';
+import { PlatformMySqlStore } from '../src/platform/mysql-store.mjs';
 import { INTERNAL_WORK_ITEM_MODULES, canPerform, canAccessWorkItemCompany, hasLoginCredentials } from '../src/platform/policy.mjs';
 import { completedTenureYears } from '../src/platform/employment.mjs';
 import { sha256 } from '../src/api/validation.mjs';
@@ -439,6 +440,61 @@ test('primeiro admin, CSRF, permissões por módulo e empresa, tarefas', async (
   assert.equal((await request(url, '/v1/platform/work-items?module=dp', member)).body.items.length, 1);
   assert.equal((await request(url, `/v1/platform/work-items/${created.body.item.id}`, { method: 'PATCH', ...member, data: { status: 'done' } })).status, 403);
   assert.ok(store.auditEntries.some(x => x.action === 'work_item.create'));
+}));
+
+test('agenda usa os setores e carteira autorizados, o mês civil e paginação própria por dia', async () => fixture(async ({ url, store }) => {
+  const admin = await setup(url);
+  const memberId = randomUUID();
+  const token = 'b'.repeat(64);
+  const member = { cookie: 'tributo_session=' + token };
+  store.users.set(memberId, { _id: memberId, active: true, role: 'member', companyCnpjs: [CNPJ_A],
+    moduleGrants: { fiscal: 'view', marketing: 'view', tecnologia: { level: 'edit', blockedActions: ['workItemRead'] } } });
+  store.sessions.set(sha256(token), { userId: memberId, expiresAt: new Date(Date.now() + 60_000) });
+  const calls = [];
+  const date = '2028-02-29';
+  const database = new PlatformMySqlStore({ execute: async (sql, params) => {
+    calls.push({ sql, params });
+    if (sql.includes('GROUP BY')) return [[{ due_at: date, n: '115' }]];
+    const offset = params.at(-1);
+    const size = Math.min(params.at(-2), Math.max(115 - offset, 0));
+    return [Array.from({ length: size }, (_, index) => ({ id: String(offset + index), module: 'marketing',
+      title: 'Prazo ' + (offset + index), due_at: date, company_cnpj: '', assignee_id: null, status: 'open', priority: null }))];
+  } });
+  store.countWorkItemDeadlines = database.countWorkItemDeadlines.bind(database);
+  store.listWorkItemDeadlines = database.listWorkItemDeadlines.bind(database);
+  const get = (query, user = member) => request(url, '/v1/platform/work-items/calendar?' + query, user);
+  assert.equal((await get('month=2028-02', {})).status, 401);
+  for (const query of ['month=2028-00', 'date=2027-02-29', 'month=2028-02&date=2028-02-01', 'module=marketing', 'date=2028-02-29&page=0']) {
+    assert.equal((await get(query)).status, 400);
+  }
+  assert.equal((await get('module=tecnologia&month=2028-02')).status, 403);
+  assert.equal((await get('month=2028-02&companyCnpj=' + CNPJ_B)).status, 403);
+  assert.equal(calls.length, 0);
+  assert.deepEqual((await get('month=2028-02')).body, { month: '2028-02', days: [{ date, count: 115 }] });
+  const monthly = calls.pop();
+  assert.deepEqual(monthly.params, ['marketing', 'fiscal', CNPJ_A, 'marketing', '2028-02-01', date]);
+  assert.match(monthly.sql, /status IN \('open', 'in_progress'\)/);
+  assert.match(monthly.sql, /OR \(module IN \(\?\) AND company_cnpj = ''\)/);
+  assert.doesNotMatch(monthly.sql, /LIMIT|JOIN/i);
+  await get('module=fiscal&companyCnpj=' + CNPJ_A + '&month=2027-02');
+  assert.deepEqual(calls.pop().params, ['fiscal', CNPJ_A, '2027-02-01', '2027-02-28']);
+  await get('module=fiscal&month=9999-12', admin);
+  const allCompanies = calls.pop();
+  assert.deepEqual(allCompanies.params, ['fiscal', '9999-12-01', '9999-12-31']);
+  assert.match(allCompanies.sql, /task.company_cnpj <> '' OR 1=0/);
+  const first = (await get('module=marketing&date=' + date)).body;
+  assert.equal(first.items.length, 50);
+  assert.equal(first.hasMore, true);
+  assert.deepEqual(first.items[0], { id: '0', module: 'marketing', title: 'Prazo 0',
+    status: 'open', priority: 'normal', dueAt: date, companyCnpj: null, assigneeId: null });
+  const last = (await get('module=marketing&date=' + date + '&page=3')).body;
+  assert.equal(last.page, 3);
+  assert.equal(last.hasMore, false);
+  assert.equal(last.items.length, 15);
+  assert.equal(last.items[0].id, '100');
+  const daily = calls.pop();
+  assert.deepEqual(daily.params, ['marketing', CNPJ_A, 'marketing', date, 51, 100]);
+  assert.match(daily.sql, /task.title, task.id\s+LIMIT \? OFFSET \?/);
 }));
 
 test('Fiscal separa obrigações e entregas antes de paginar e limita a consulta à carteira', async () => fixture(async ({ url, store }) => {

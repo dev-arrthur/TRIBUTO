@@ -101,7 +101,7 @@ const platformRouter = createPlatformRouter({ store: platformStore, chat, whatsa
   crm: createMarketingCrmRouter(marketingCrmStore), people: createPeopleRouter(peopleStore),
   maxhubCore: createMaxHubCoreRouter(maxhubCore), maxhubFeed: createMaxHubFeedRouter(maxhubFeed),
   bootstrapTokenSha256, secureCookies, clientAdmin, dossierRouter, smtpNotifications, support: createSupportRouter(supportStore) });
-const server = createApiServer({ store, agentRegistry: platformStore, platformRouter, whatsapp,
+const server = createApiServer({ store, consultationStore: clients, agentRegistry: platformStore, platformRouter, whatsapp,
   publicCrm: createPublicCrmRouter(marketingCrmStore, crmMail), clientPortal, publicDossier, bioStore:maxhubCore,
   clientSchedules: documents => clients.collectionSchedules(documents) });
 const io = chat.attach(server);
