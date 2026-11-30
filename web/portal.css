@@ -140,9 +140,6 @@
   margin: auto;
 }
 .portal-workspace { min-width: 0; }
-.portal-home-aside { display: grid; min-width: 0; gap: 18px; }
-.portal-home-aside .portal-news { margin-top: 0; }
-.portal-home-aside > #homeWorkAgenda { position: static; max-height: none; overflow: visible; }
 .has-sector-agenda > .view:not([hidden]) { min-width: 0; }
 .content-wrap:has(.has-sector-agenda) { container: sector-page / inline-size; }
 @container sector-page (min-width: 900px) {
@@ -162,10 +159,7 @@
   #sectorWorkAgenda { order: -1; position: static; width: 100%; max-height: none; overflow: visible; }
 }
 @media (min-width: 761px) {
-  .portal-home-aside { position: sticky; top: calc(var(--portal-header-size) + 12px); align-self: start; }
-  .portal-home-aside:has(#homeWorkAgenda:not([hidden])) {
-    max-height: calc(100dvh - var(--portal-header-size) - 24px); overflow-y: auto; scrollbar-width: thin;
-  }
+  .portal-news { position: sticky; top: calc(var(--portal-header-size) + 12px); }
 }
 .portal-greeting { margin-bottom: 29px; }
 .portal-greeting p { margin: 7px 0 0; color: var(--muted); }
@@ -176,7 +170,7 @@
 .portal-module-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .portal-module-heading h2 { margin: 0; font-size: 18px; }
 
-.portal-modules { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 655px; gap: clamp(12px, 1.3vw, 18px); }
+.portal-modules { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 830px; gap: clamp(12px, 1.3vw, 18px); }
 .portal-tile {
   position: relative;
   display: flex;
@@ -225,7 +219,7 @@
 .portal-summary-card .surface-header h3 { margin: 0; }
 
 .portal-news {
-  margin-top: clamp(10px, 2vw, 29px);
+  min-width: 0;
   padding: 12px;
   border: 1px solid var(--portal-edge);
   border-radius: 24px;
@@ -319,13 +313,11 @@
 
 @media (max-width: 1060px) {
   .portal-home-layout { gap: 24px; grid-template-columns: minmax(0, 1fr) minmax(235px, 275px); }
-  .portal-modules { max-width: 620px; }
 }
 @media (max-width: 940px) {
   .portal-content-layout .sidebar { inset: var(--portal-header-size) auto 0 0; }
   .portal-menu { display: grid; }
   .app-shell[data-view="overview"] .sidebar.open { display: flex; }
-  .portal-news { margin-top: 8px; }
   .portal-modules { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 680px) {

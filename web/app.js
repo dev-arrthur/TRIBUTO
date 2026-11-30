@@ -788,10 +788,7 @@ function navigate(view, { replace = false } = {}) {
       if (sector.id !== 'sucesso-do-cliente') showSectorSummary(sector, panel);
     },
   } : null);
-  if (!sector) {
-    const homeAgenda = state.view === 'overview' && allModules.some(({ id }) => canUse(id, 'workItemRead'));
-    showPageAgenda(homeAgenda ? $('homeWorkAgenda') : undefined);
-  }
+  if (!sector) showPageAgenda();
   if (!clientDetail || previousView !== 'client-detail') $('conteudo').focus({ preventScroll: true });
   if (previousView !== state.view && ['maxhub', 'club'].includes(state.view)) window.scrollTo({ top: 0, behavior: 'instant' });
   if (clubPage) void club.open({ isAdmin: isAdmin(), page: clubPage });
