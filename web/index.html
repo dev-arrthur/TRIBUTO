@@ -10,10 +10,12 @@
   <link rel="stylesheet" href="/icons.css">
   <link rel="stylesheet" href="/portal.css">
   <link rel="stylesheet" href="/chat.css">
+  <link rel="stylesheet" href="/support-tickets.css">
   <link rel="stylesheet" href="/sectors.css">
   <link rel="stylesheet" href="/sector-whatsapp.css">
   <link rel="stylesheet" href="/user-wizard.css">
   <link rel="stylesheet" href="/client-wizard.css">
+  <link rel="stylesheet" href="/company-consultations.css">
   <link rel="stylesheet" href="/dossier.css">
   <link rel="stylesheet" href="/smtp-notifications.css">
   <link rel="stylesheet" href="/marketing-tasks.css">
@@ -80,6 +82,10 @@
               <label for="confirmPassword">Confirmar senha</label>
               <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" placeholder="Repita sua senha">
             </div>
+            <div id="rememberMeRow" class="auth-remember">
+              <input id="rememberMe" name="rememberMe" type="checkbox" aria-describedby="rememberMeHint">
+              <div><label for="rememberMe">Lembrar de mim</label><small id="rememberMeHint">Manter meu acesso neste navegador por 30 dias.</small></div>
+            </div>
             <p id="authError" class="form-message" role="alert" hidden></p>
             <button id="authSubmit" class="button button-primary button-full" type="submit">Entrar <span aria-hidden="true">→</span></button>
           </form>
@@ -126,44 +132,49 @@
             <button id="logoutButton" type="button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sair da plataforma</button>
           </div>
         </details>
-        <a id="homeClub" class="portal-icon portal-home-club" href="/clube" aria-label="Clube" title="Clube Maximum" hidden><i class="bi bi-gift" aria-hidden="true"></i><span>Clube</span></a>
       </div>
     </header>
     <div class="portal-content-layout">
     <div id="sectorNavigation" class="sector-navigation" hidden>
-      <nav class="sector-rail" aria-label="Atalhos da Central">
-        <button type="button" class="sector-rail-button" data-sector-area="setor" title="Setor" aria-label="Setor" aria-controls="sectorSubnav" aria-expanded="false" hidden>
-          <i class="bi bi-grid" aria-hidden="true"></i>
+      <nav id="globalRail" class="sector-rail" aria-label="Atalhos da Central">
+        <button id="railToggle" class="sector-rail-button rail-toggle" type="button" title="Expandir navegação" aria-label="Expandir navegação" aria-controls="globalRailItems" aria-expanded="false">
+          <i class="bi bi-chevron-right" aria-hidden="true"></i><span class="rail-label">Recolher menu</span>
         </button>
-        <button type="button" class="sector-rail-button" data-sector-area="talk" title="Talk" aria-label="Talk" aria-controls="sectorTalkScreen" hidden>
-          <i class="bi bi-chat-dots" aria-hidden="true"></i><span id="sectorTalkDot" class="sector-unread" hidden aria-hidden="true"></span>
-        </button>
-        <button type="button" class="sector-rail-button" data-sector-area="whatsapp" title="WhatsApp" aria-label="WhatsApp" aria-controls="sectorWhatsAppScreen" hidden>
-          <i class="bi bi-whatsapp" aria-hidden="true"></i><span id="sectorWhatsAppDot" class="sector-unread" hidden aria-hidden="true"></span>
-        </button>
-        <div id="sectorCrmRail" class="sector-rail-crm" role="group" aria-label="Áreas do CRM" hidden></div>
-        <a id="clubRailSector" class="sector-rail-button" title="Setor" aria-label="Setor" hidden><i class="bi bi-grid" aria-hidden="true"></i></a>
-        <a id="clubRailTalk" class="sector-rail-button" title="Talk" aria-label="Talk" hidden><i class="bi bi-chat-dots" aria-hidden="true"></i><span id="clubTalkDot" class="sector-unread" hidden aria-hidden="true"></span></a>
-        <a id="clubRailWhatsApp" class="sector-rail-button" title="WhatsApp" aria-label="WhatsApp" hidden><i class="bi bi-whatsapp" aria-hidden="true"></i></a>
-        <a id="railClub" class="sector-rail-button" href="/clube" title="Clube Maximum" aria-label="Clube">
-          <i class="bi bi-gift" aria-hidden="true"></i>
-        </a>
-        <button id="clubMenuButton" class="sector-rail-button club-menu-toggle" type="button" title="Menu do Clube" aria-label="Menu do Clube" aria-controls="clubSubnav" aria-expanded="false" hidden>
-          <i class="bi bi-gift" aria-hidden="true"></i>
-        </button>
-        <a id="railCompanies" class="sector-rail-button" href="/home#companies" title="Empresas/Clientes" aria-label="Empresas/Clientes" hidden>
-          <i class="bi bi-buildings" aria-hidden="true"></i>
-        </a>
-        <div class="sector-rail-bottom">
-          <a id="railMaxHub" class="sector-rail-button" href="/maxhub" title="MaxHub" aria-label="MaxHub">
-            <i class="bi bi-people" aria-hidden="true"></i>
+        <div id="globalRailItems" class="sector-rail-items">
+          <a id="railMaxHub" class="sector-rail-button" href="/maxhub" title="MaxHUB" aria-label="MaxHUB">
+            <i class="bi bi-people" aria-hidden="true"></i><span class="rail-label">MaxHUB</span>
           </a>
-          <button id="maxHubMenuButton" class="sector-rail-button maxhub-menu-toggle" type="button" title="Menu do MaxHub" aria-label="Menu do MaxHub" aria-expanded="false" aria-controls="maxHubSubnav" hidden>
-            <i class="bi bi-people" aria-hidden="true"></i>
+          <button id="maxHubMenuButton" class="sector-rail-button maxhub-menu-toggle" type="button" title="Menu do MaxHUB" aria-label="Menu do MaxHUB" aria-current="page" aria-expanded="false" aria-controls="maxHubSubnav" hidden>
+            <i class="bi bi-people" aria-hidden="true"></i><span class="rail-label">MaxHUB</span>
           </button>
-          <a id="railHome" class="sector-rail-button" href="/home" title="Voltar ao Início" aria-label="Voltar ao Início">
-            <i class="bi bi-house-door" aria-hidden="true"></i>
+          <a id="railClub" class="sector-rail-button" href="/clube" title="Clube Maximum" aria-label="Clube Maximum">
+            <i class="bi bi-gift" aria-hidden="true"></i><span class="rail-label">Clube</span>
           </a>
+          <button id="clubMenuButton" class="sector-rail-button club-menu-toggle" type="button" title="Menu do Clube" aria-label="Menu do Clube" aria-current="page" aria-controls="clubSubnav" aria-expanded="false" hidden>
+            <i class="bi bi-gift" aria-hidden="true"></i><span class="rail-label">Clube</span>
+          </button>
+          <a id="railHome" class="sector-rail-button" href="/home" title="Home" aria-label="Home">
+            <i class="bi bi-house-door" aria-hidden="true"></i><span class="rail-label">Home</span>
+          </a>
+          <button type="button" class="sector-rail-button" data-sector-area="setor" title="Setor" aria-label="Setor" aria-controls="sectorSubnav" aria-expanded="false" hidden>
+            <i class="bi bi-grid" aria-hidden="true"></i><span class="rail-label">Setor</span>
+          </button>
+          <a id="clubRailSector" class="sector-rail-button" title="Setor" aria-label="Setor" hidden>
+            <i class="bi bi-grid" aria-hidden="true"></i><span class="rail-label">Setor</span>
+          </a>
+          <button type="button" class="sector-rail-button" data-sector-area="whatsapp" title="WhatsApp" aria-label="WhatsApp" aria-controls="sectorWhatsAppScreen" hidden>
+            <i class="bi bi-whatsapp" aria-hidden="true"></i><span class="rail-label">WhatsApp</span><span id="sectorWhatsAppDot" class="sector-unread" hidden aria-hidden="true"></span>
+          </button>
+          <a id="clubRailWhatsApp" class="sector-rail-button" title="WhatsApp" aria-label="WhatsApp" hidden>
+            <i class="bi bi-whatsapp" aria-hidden="true"></i><span class="rail-label">WhatsApp</span>
+          </a>
+          <a id="railCompanies" class="sector-rail-button" href="/home#companies" title="Empresas &amp; Clientes" aria-label="Empresas &amp; Clientes" hidden>
+            <i class="bi bi-buildings" aria-hidden="true"></i><span class="rail-label">Empresas &amp; Clientes</span>
+          </a>
+          <a id="railTickets" class="sector-rail-button" href="/chamados" title="Chamados de TI" aria-label="Chamados de TI">
+            <i class="bi bi-laptop" aria-hidden="true"></i><span class="rail-label">Chamados de TI</span>
+          </a>
+          <div id="sectorCrmRail" class="sector-rail-crm" role="group" aria-label="Áreas do CRM" hidden></div>
         </div>
       </nav>
       <nav id="sectorSubnav" class="sector-subnav" aria-labelledby="sectorSubnavTitle" hidden>
@@ -202,10 +213,7 @@
     <div class="content-wrap">
       <main id="conteudo" tabindex="-1" class="main-content">
         <div id="notice" class="notice" role="status" hidden></div>
-        <section id="sectorTalkScreen" class="sector-communication-screen" aria-labelledby="sectorTalkTitle" hidden>
-          <h1 id="sectorTalkTitle" class="sr-only">Talk</h1>
-          <div id="sectorTalkMount" class="sector-chat-mount"></div>
-        </section>
+        <section id="view-chamados" class="view" aria-label="Chamados de TI" hidden><div id="supportTicketsView"></div></section>
         <section id="sectorWhatsAppScreen" class="sector-communication-screen" aria-labelledby="sectorWhatsAppTitle" hidden>
           <h1 id="sectorWhatsAppTitle" class="sr-only">WhatsApp do setor</h1>
           <div id="sectorWhatsAppMount" class="sector-whatsapp-mount"></div>
@@ -373,16 +381,33 @@
         <section class="view" id="view-club" aria-labelledby="clubTitle" hidden><div id="clubRoot"></div></section>
         <section class="view" id="view-maxhub" aria-label="MaxHub" hidden><div id="maxHubRoot"></div></section>
 
-        <section class="view" id="view-fiscal" aria-labelledby="fiscalTitle" hidden>
-          <div class="page-heading"><div><p class="eyebrow">MÓDULO FISCAL</p><h1 id="fiscalTitle">Fiscal</h1><p>Documentos, eventos e solicitações em uma visão consultiva.</p></div><span class="status-pill status-planned">Conectores em preparação</span></div>
-          <div id="fiscalDocumentTools">
-            <div class="feature-grid three">
-              <article class="feature-card"><span class="feature-icon blue">▤</span><h3>NF-e recebidas</h3><p>Consulta por CNPJ, chave, período e situação, conforme os acessos autorizados.</p><span class="feature-tag">Integração planejada</span></article>
-              <article class="feature-card"><span class="feature-icon teal">◇</span><h3>NFS-e</h3><p>Serviços recebidos e prestados conforme a cobertura do ambiente nacional e dos municípios.</p><span class="feature-tag">Integração planejada</span></article>
-              <article class="feature-card"><span class="feature-icon amber">◷</span><h3>Cancelamentos</h3><p>Solicite ao emissor, acompanhe o prazo e confira o evento oficial da nota.</p><span class="feature-tag">Fluxo em preparação</span></article>
+        <section class="view" id="view-fiscal" aria-label="Fiscal" hidden>
+          <div id="fiscalHeading" class="page-heading" hidden><div><p class="eyebrow">FISCAL</p><h1 id="fiscalTitle">Fiscal</h1><p id="fiscalPanelDescription"></p></div></div>
+          <article id="fiscalWorkBoard" class="surface" hidden>
+            <div class="work-toolbar"><div class="work-filter"><label for="fiscalWorkCompany">Empresa</label><select id="fiscalWorkCompany"></select></div>
+              <button id="newFiscalObligation" type="button" class="button button-primary" hidden>Nova obrigação</button></div>
+            <div id="fiscalWorkList" class="list-content" aria-live="polite"></div>
+            <div id="fiscalWorkPager" class="fiscal-pager" hidden>
+              <button id="fiscalWorkPrev" type="button" class="button button-quiet">Anterior</button>
+              <span id="fiscalWorkPage" role="status"></span>
+              <button id="fiscalWorkNext" type="button" class="button button-quiet">Próxima</button>
             </div>
-            <article class="surface section-spaced"><div class="surface-header"><div><p class="eyebrow">CARTEIRA FISCAL</p><h3>NFS-e por empresa</h3></div><button id="fiscalAllCompanies" type="button" class="text-button" data-go="companies" hidden>Empresas/Clientes <span aria-hidden="true">↗</span></button></div><div class="list-toolbar"><label class="search-field"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Buscar empresa na carteira fiscal</span><input id="fiscalCompanyLookup" type="search" placeholder="Buscar por nome ou CNPJ"></label></div><div id="fiscalCompanyQuickList" class="list-content" aria-live="polite"></div></article>
-            <article class="surface section-spaced"><div class="surface-header"><div><p class="eyebrow">DOCUMENTOS</p><h3>Chaves e dados fiscais recebidos pela API</h3></div><label class="work-filter"><span class="sr-only">Filtrar empresa</span><select id="fiscalCompanyFilter" aria-label="Filtrar empresa nas notas"></select></label></div><div id="fiscalDocumentsList" class="list-content" aria-live="polite"></div></article>
+          </article>
+          <div id="fiscalPortfolio" hidden>
+            <article class="surface">
+              <div class="surface-header"><div><h2>Empresas da carteira</h2></div><button id="fiscalAllCompanies" type="button" class="text-button" data-go="companies" hidden>Empresas &amp; Clientes ↗</button></div>
+              <div class="list-toolbar"><label class="search-field"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Buscar empresa na carteira fiscal</span><input id="fiscalCompanyLookup" type="search" placeholder="Buscar por nome ou CNPJ"></label></div>
+              <div id="fiscalCompanyQuickList" class="list-content" aria-live="polite"></div>
+              <div id="fiscalPortfolioPager" class="fiscal-pager" hidden>
+                <button id="fiscalPortfolioPrev" type="button" class="button button-quiet">Anterior</button>
+                <span id="fiscalPortfolioPage" role="status"></span>
+                <button id="fiscalPortfolioNext" type="button" class="button button-quiet">Próxima</button>
+              </div>
+            </article>
+            <article id="fiscalDocumentTools" class="surface section-spaced" hidden>
+              <div class="surface-header"><div><h2>Documentos fiscais recebidos</h2></div><label class="work-filter"><span class="sr-only">Filtrar documentos por empresa</span><select id="fiscalCompanyFilter" aria-label="Filtrar documentos por empresa"></select></label></div>
+              <div id="fiscalDocumentsList" class="list-content" aria-live="polite"></div>
+            </article>
           </div>
         </section>
 
@@ -415,17 +440,24 @@
         </section>
 
         <section class="view" id="view-companies" aria-labelledby="companiesTitle" hidden>
-          <div class="page-heading"><div><h1 id="companiesTitle">Empresas &amp; Clientes</h1><p>Cadastros e acessos da carteira da Maximum.</p></div><button id="newCompanyButton" class="button button-primary" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> Adicionar Cliente</button></div>
-          <article class="surface"><div class="list-toolbar"><label class="search-field"><span aria-hidden="true">⌕</span><span class="sr-only">Buscar cliente</span><input id="companySearch" type="search" placeholder="Buscar por código, nome, CNPJ ou CPF"></label><select id="companyOrder" aria-label="Ordenar empresas"><option value="asc">A – Z</option><option value="desc">Z – A</option></select><span id="companiesCount" class="list-count">— clientes</span></div><p id="clientListError" class="form-message" role="alert" hidden></p><button id="clientListRetry" class="button button-quiet" type="button" hidden>Tentar novamente</button><h2 class="companies-label">Empresas</h2><div id="companiesList" class="list-content" aria-live="polite"><p>Carregando clientes…</p></div></article>
+          <div class="page-heading"><div><h1 id="companiesTitle">Empresas &amp; Clientes</h1><p id="companyDirectoryHint">Cadastros e acessos da carteira da Maximum.</p></div><button id="newCompanyButton" class="button button-primary" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> Adicionar Cliente</button></div>
+          <nav id="companiesSubnav" class="company-subnav" aria-label="Navegação de Empresas e Clientes"></nav>
+          <article class="surface company-directory"><div class="list-toolbar"><label class="search-field"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Buscar cliente</span><input id="companySearch" type="search" placeholder="Buscar por código, nome, CNPJ ou CPF"></label><select id="companyOrder" aria-label="Ordenar empresas"><option value="asc">A – Z</option><option value="desc">Z – A</option></select><span id="companiesCount" class="list-count">— clientes</span></div><p id="clientListError" class="form-message" role="alert" hidden></p><button id="clientListRetry" class="button button-quiet" type="button" hidden>Tentar novamente</button><h2 class="companies-label">Empresas</h2><div id="companiesList" class="list-content" aria-live="polite"><p>Carregando clientes…</p></div>
+            <nav id="companyDirectoryPager" class="company-pages" aria-label="Páginas de clientes" hidden>
+              <button id="companyPagePrev" type="button" class="button button-quiet">Anterior</button>
+              <span id="companyPageNumber" aria-live="polite"></span>
+              <button id="companyPageNext" type="button" class="button button-quiet">Próxima</button>
+            </nav>
+          </article>
         </section>
 
-        <dialog class="view client-admin" id="view-client-detail" aria-labelledby="clientDetailTitle" hidden>
-          <a class="text-button client-back" href="/home#companies">← Voltar a Empresas e clientes</a>
+        <section class="view client-admin" id="view-client-detail" aria-labelledby="clientDetailTitle" hidden>
+          <nav id="clientSubnav" class="company-subnav" aria-label="Navegação de Empresas e Clientes"></nav>
+          <a id="clientDirectoryBack" class="text-button client-back" href="/home#companies">← Voltar a Empresas &amp; Clientes</a>
           <div class="page-heading client-heading">
             <div><h1 id="clientDetailTitle">Ficha do cliente</h1><p id="clientDetailCnpj" hidden></p></div>
             <div id="clientDetailActions" class="client-actions" hidden>
               <button class="button button-quiet" id="clientLinkButton" type="button" aria-expanded="false" aria-controls="clientLinkPanel"><i class="bi bi-link-45deg" aria-hidden="true"></i> Gerar link</button>
-              <button class="button button-quiet" id="clientPortalAccessButton" type="button"><i class="bi bi-key" aria-hidden="true"></i> Acesso do cliente</button>
               <button class="button button-primary" id="clientEditButton" type="button">Editar cadastro</button>
             </div>
           </div>
@@ -437,12 +469,18 @@
               <p>Abre a ficha para administradores autenticados na Central.</p>
               <div class="field client-link-field"><label for="clientLinkValue">Link do cadastro</label><div><input id="clientLinkValue" type="url" readonly><button class="button button-quiet" id="clientCopyLink" type="button">Copiar link</button></div></div>
             </section>
+            <nav id="clientSteps" class="company-steps" aria-label="Etapas da ficha administrativa">
+              <a data-step="dados"><i class="bi bi-person-badge" aria-hidden="true"></i>Dados Cliente</a>
+              <a data-step="modulos"><i class="bi bi-grid" aria-hidden="true"></i>Módulos</a>
+              <a data-step="aplicativo"><i class="bi bi-phone" aria-hidden="true"></i>Aplicativo</a>
+            </nav>
+            <div id="clientDataStep" class="company-step-body">
             <section class="surface client-record" aria-labelledby="clientRecordHeading">
               <div class="surface-header"><h2 id="clientRecordHeading">Dados do cliente</h2><span id="clientDetailStatus" class="status-pill"></span></div>
               <dl class="client-record-data"><div><dt id="clientRecordDocumentLabel">CNPJ</dt><dd id="clientRecordCnpj"></dd></div><div><dt>Cadastrado em</dt><dd id="clientRecordSince"></dd></div></dl>
               <div class="client-record-actions"><a class="text-button" id="clientFiscalLink" href="/setor/fiscal">Consultar NFS-e ↗</a></div>
             </section>
-            <section class="surface" id="clientRecentNotes" aria-live="polite" hidden></section><div id="clientProfile"></div>
+            <div id="clientProfile"></div>
             <section id="clientStaffPortfolio" class="surface client-access" aria-labelledby="clientAccessHeading">
               <div class="surface-header"><div><h2 id="clientAccessHeading">Acessos à empresa</h2><p>Vincule membros à carteira da empresa. Cada pessoa usa as permissões dos seus módulos.</p></div><span id="clientAccessCount" class="list-count"></span></div>
               <div class="list-toolbar"><label class="search-field"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Buscar pessoas</span><input id="clientAccessSearch" type="search" placeholder="Buscar por nome ou e-mail" autocomplete="off"></label></div>
@@ -450,8 +488,14 @@
               <p id="clientAccessEmpty" class="client-access-empty" hidden></p>
               <p id="clientAccessFeedback" class="sr-only" role="status"></p>
             </section>
+            </div>
+            <div id="clientModulesStep" class="company-step-body" hidden>
+              <div id="clientConsultations" class="company-consultations"></div>
+              <section class="surface" id="clientRecentNotes" aria-live="polite" hidden></section>
+            </div>
+            <div id="clientApplicationStep" class="company-step-body" hidden></div>
           </div>
-        </dialog>
+        </section>
 
         <section class="view" id="view-company-detail" aria-labelledby="companyDetailTitle" hidden>
           <div class="company-back"><button id="backToCompanies" type="button" class="text-button">← Voltar às empresas</button></div>
@@ -579,7 +623,7 @@
       <p class="dialog-description">Crie o token do servidor Windows. Ele aparecerá uma vez após salvar.</p>
       <div class="field"><label for="agentName">Identificação</label><input id="agentName" name="name" required maxlength="100" placeholder="Servidor fiscal Maximum"></div>
       <fieldset class="access-fieldset"><legend>Empresas deste servidor</legend><button id="selectAllAgentCompanies" type="button" class="text-button">Selecionar todas</button><div id="agentCompanyOptions" class="checkbox-grid"></div></fieldset>
-      <fieldset class="access-fieldset"><legend>Fontes</legend><div class="checkbox-grid"><label><input type="checkbox" name="agentSource" value="NFE" checked> NF-e</label><label><input type="checkbox" name="agentSource" value="NFSE"> NFS-e</label><label><input type="checkbox" name="agentSource" value="NFCE"> NFC-e</label></div></fieldset>
+      <fieldset class="access-fieldset"><legend>Fontes</legend><div class="checkbox-grid"><label><input type="checkbox" name="agentSource" value="NFE" checked> NF-e</label><label><input type="checkbox" name="agentSource" value="NFSE"> NFS-e</label><label><input type="checkbox" name="agentSource" value="NFCE"> NFC-e</label><label><input type="checkbox" name="agentSource" value="CTE"> CT-e</label></div></fieldset>
       <p id="agentPairCount" class="small-muted">Selecione empresas e fontes para criar os vínculos.</p>
       <div class="field"><label for="agentStartNsu">Último NSU já tratado</label><input id="agentStartNsu" name="startNsu" inputmode="numeric" pattern="[0-9]+" value="0" required><small>Use 0 para começar na primeira posição disponível. A consulta fiscal real depende do conector.</small></div>
       <p id="agentError" class="form-message" role="alert" hidden></p>

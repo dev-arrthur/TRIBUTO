@@ -1,4 +1,5 @@
 import { handleTechClientApp, requireClientAppManager } from './tech-admin.mjs';
+import { handleClientFollowups } from './followups.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { prepareClientActivation } from './access-store.mjs';
@@ -29,6 +30,7 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
       requireAdmin(user);
       const { method } = req;
       try {
+        if (route.includes('/pendencias/')) return await handleClientFollowups(context, clients);
         if (route === '/clients/groups') {
           if (method === 'GET') return send(res, 200, { groups: await clients.listGroups() });
           if (method === 'POST') {

@@ -102,11 +102,11 @@ class MemoryPlatformStore {
   async createAgent(agent) { this.agents.set(agent._id, agent); }
   async revokeAgent(id) { const value = this.agents.get(id); if (value) value.active = false; return value; }
   async findAgentByTokenHash(hash) { return [...this.agents.values()].find(x => x.tokenSha256 === hash && x.active); }
-  async listWorkItems({ modules, companyCnpjs, module, companyCnpj, limit = 500, offset = 0 }) {
+  async listWorkItems({ modules, companyCnpjs, module, companyCnpj, statuses, limit = 500, offset = 0 }) {
     return [...this.items.values()].filter(item =>
       (module ? item.module === module : modules.includes(item.module)) &&
       (companyCnpjs === null || companyCnpjs.includes(item.companyCnpj) || INTERNAL_WORK_ITEM_MODULES.includes(item.module) && item.companyCnpj === null) &&
-      (!companyCnpj || item.companyCnpj === companyCnpj))
+      (!companyCnpj || item.companyCnpj === companyCnpj) && (!statuses || statuses.includes(item.status)))
       .sort((left, right) => new Date(right.updatedAt) - new Date(left.updatedAt) || right._id.localeCompare(left._id))
       .slice(offset, offset + limit);
   }
@@ -176,7 +176,8 @@ async function fixture(run) {
 async function request(url, path, { method = 'GET', data, cookie, csrf } = {}) {
   const response = await fetch(`${url}${path}`, { method, headers: { ...(data ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}), ...(csrf ? { 'x-csrf-token': csrf } : {}) }, body: data ? JSON.stringify(data) : undefined });
   const contentType = response.headers.get('content-type') || '';
-  return { status: response.status, body: contentType.includes('application/json') ? await response.json() : await response.text(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
+  const setCookie = response.headers.get('set-cookie');
+  return { status: response.status, body: contentType.includes('application/json') ? await response.json() : await response.text(), cookie: setCookie?.split(';')[0], setCookie };
 }
 
 async function setup(url) {
@@ -378,6 +379,27 @@ test('senha inicial de dez caracteres autentica o primeiro administrador', async
   assert.equal((await request(url, '/v1/platform/dashboard', { cookie: login.cookie })).status, 200);
 }));
 
+test('lembrar de mim controla a duração no navegador e no servidor e sair revoga a sessão', async () => fixture(async ({ store, url }) => {
+  const admin = await setup(url);
+  const credentials = { email: admin.user.email, password: 'senha-longa-aleatoria-123' };
+  const login = (options = {}) => request(url, '/v1/platform/login', { method: 'POST', data: { ...credentials, ...options } });
+  for (const [options, hours] of [[{}, 12], [{ rememberMe: false }, 12], [{ rememberMe: true }, 720]]) {
+    const result = await login(options);
+    assert.equal(result.status, 200);
+    assert.match(result.setCookie, /HttpOnly/);
+    assert.match(result.setCookie, /SameSite=Strict/);
+    if (options.rememberMe) assert.match(result.setCookie, /Max-Age=2592000(?:;|$)/);
+    else assert.doesNotMatch(result.setCookie, /Max-Age|Expires/i);
+    const session = store.sessions.get(sha256(result.cookie.split('=')[1]));
+    assert.equal(session.expiresAt - session.createdAt, hours * 60 * 60_000);
+    assert.equal((await request(url, '/v1/platform/session', result)).body.user.id, admin.user.id);
+    const logout = await request(url, '/v1/platform/logout', { cookie: result.cookie, csrf: result.body.csrfToken, method: 'POST', data: {} });
+    assert.match(logout.setCookie, /Max-Age=0(?:;|$)/);
+    assert.equal((await request(url, '/v1/platform/session', result)).body.user, null);
+  }
+  assert.equal((await login({ rememberMe: 'false' })).status, 400);
+}));
+
 test('primeiro admin, CSRF, permissões por módulo e empresa, tarefas', async () => fixture(async ({ store, url }) => {
   const initial = await request(url, '/v1/platform/session');
   assert.equal(initial.body.setupRequired, true);
@@ -406,6 +428,43 @@ test('primeiro admin, CSRF, permissões por módulo e empresa, tarefas', async (
   assert.equal((await request(url, '/v1/platform/work-items?module=dp', member)).body.items.length, 1);
   assert.equal((await request(url, `/v1/platform/work-items/${created.body.item.id}`, { method: 'PATCH', ...member, data: { status: 'done' } })).status, 403);
   assert.ok(store.auditEntries.some(x => x.action === 'work_item.create'));
+}));
+
+test('Fiscal separa obrigações e entregas antes de paginar e limita a consulta à carteira', async () => fixture(async ({ url, store }) => {
+  const path = '/v1/platform';
+  const admin = await setup(url);
+  for (const [cnpj, name] of [[CNPJ_A, 'Empresa A'], [CNPJ_B, 'Empresa B']]) {
+    await request(url, path + '/companies', { ...admin, method: 'POST', data: { cnpj, name } });
+  }
+  const email = 'fiscal@example.test';
+  const password = 'senha-fiscal-de-teste';
+  await request(url, path + '/users', { ...admin, method: 'POST', data: {
+    name: 'Equipe Fiscal', email, password, companyCnpjs: [CNPJ_A], moduleGrants: { fiscal: 'edit' },
+  } });
+  const login = await request(url, path + '/login', { method: 'POST', data: { email, password } });
+  const member = { cookie: login.cookie, csrf: login.body.csrfToken };
+  const list = (kind, page = 1, extra = '') => request(url, path + '/work-items?module=fiscal&lista=' + kind + '&page=' + page + extra, member);
+  for (let i = 0; i < 52; i++) {
+    const id = randomUUID();
+    const companyCnpj = i === 0 ? CNPJ_B : CNPJ_A;
+    store.items.set(id, { _id: id, module: 'fiscal', companyCnpj, title: 'Obrigação ' + i, status: 'open',
+      createdAt: new Date(), updatedAt: new Date() });
+  }
+  const first = await list('obrigacoes');
+  assert.equal(first.status, 200);
+  assert.equal(first.body.items.length, 50);
+  assert.equal(first.body.hasMore, true);
+  assert.ok(first.body.items.every(item => item.companyCnpj === CNPJ_A));
+  assert.equal((await list('obrigacoes', 2)).body.items.length, 1);
+  const itemPath = path + '/work-items/' + first.body.items[0].id;
+  assert.equal((await request(url, itemPath, { ...member, method: 'PATCH', data: { status: 'done' } })).status, 200);
+  const delivered = await list('entregas');
+  assert.deepEqual(delivered.body.items.map(item => item.id), [first.body.items[0].id]);
+  assert.equal((await list('obrigacoes')).body.hasMore, false);
+  assert.equal((await request(url, itemPath, { ...member, method: 'PATCH', data: { status: 'open' } })).status, 200);
+  assert.deepEqual((await list('entregas')).body.items, []);
+  assert.equal((await list('entregas', 1, '&companyCnpj=' + CNPJ_B)).status, 403);
+  assert.equal((await list('invalida')).status, 400);
 }));
 
 test('Tecnologia aceita demandas internas e aplica bloqueios por ação', async () => fixture(async ({ url }) => {

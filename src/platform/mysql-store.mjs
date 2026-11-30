@@ -431,7 +431,7 @@ export class PlatformMySqlStore {
     });
   }
 
-  async listWorkItems({ modules, companyCnpjs, module, companyCnpj, limit = 500, offset = 0 }) {
+  async listWorkItems({ modules, companyCnpjs, module, companyCnpj, statuses, limit = 500, offset = 0 }) {
     const params = [];
     const clauses = [module ? 'module = ?' : scope('module', modules, params)];
     if (module) params.push(module);
@@ -439,6 +439,7 @@ export class PlatformMySqlStore {
       clauses.push('company_cnpj = ?'); params.push(companyCnpj);
       if (companyCnpjs !== null && !companyCnpjs.includes(companyCnpj)) return [];
     } else clauses.push(workItemCompanyScope(companyCnpjs, modules, params));
+    if (statuses) clauses.push(scope('task.status', statuses, params));
     return (await this.rows(`${WORK_ITEM_SELECT} WHERE ${clauses.join(' AND ')} ORDER BY updated_at DESC, task.id DESC LIMIT ? OFFSET ?`, [...params, limit, offset])).map(workItem);
   }
   async getWorkItem(id) { return workItem(await this.one(`${WORK_ITEM_SELECT} WHERE task.id = ?`, [id])); }

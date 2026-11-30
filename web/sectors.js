@@ -1,11 +1,10 @@
-import { setChatSurface } from './chat.js';
 import { getSectorWhatsAppUnread, mountSectorWhatsApp } from './sector-whatsapp.js';
 import { setWhatsAppNotification } from './portal.js';
 
 const get = (id) => document.getElementById(id);
-const areas = ['setor', 'talk', 'whatsapp'];
-const titles = { setor: 'Setor', talk: 'Talk', whatsapp: 'WhatsApp' };
-const icons = { 'app-cliente':'person-badge', overview: 'grid', activities: 'list-task', tasks: 'list-task', metrics: 'graph-up', crm: 'envelope', humor: 'graph-up', fiscal: 'receipt', users: 'people', agents: 'broadcast', dossier: 'folder2-open', notifications: 'envelope' };
+const areas = ['setor', 'whatsapp'];
+const titles = { setor: 'Setor', whatsapp: 'WhatsApp' };
+const icons = { 'app-cliente':'person-badge', overview: 'grid', obrigacoes: 'list-task', entregas: 'check2', carteira: 'briefcase', activities: 'list-task', tasks: 'list-task', metrics: 'graph-up', crm: 'envelope', humor: 'graph-up', fiscal: 'receipt', users: 'people', agents: 'broadcast', dossier: 'folder2-open', notifications: 'envelope' };
 const crmSections = [
   { key: 'subscribers', slug: 'contatos', label: 'Contatos', icon: 'people' },
   { key: 'campaigns', slug: 'campanhas', label: 'Campanhas', icon: 'envelope' },
@@ -26,11 +25,17 @@ function crmSlug(section, campaignView) {
 }
 
 function activityPanel(sector) {
+  if (sector.id === 'fiscal') return 'obrigacoes';
   return ['marketing', 'sucesso-do-cliente'].includes(sector.id) ? 'tasks' : 'activities';
 }
 
 function sectionOptions(sector) {
   const options = [{ id: 'overview', label: 'Visão geral' }];
+  if (sector.id === 'fiscal') {
+    if (sector.activities) options.push({ id: 'obrigacoes', label: 'Obrigações' }, { id: 'entregas', label: 'Entregas' });
+    options.push({ id: 'carteira', label: 'Minha Carteira' });
+    return options;
+  }
   if (sector.id === 'tecnologia' && sector.clientApp) options.push({id:'app-cliente', label:'APP Cliente', divider:true});
   if (sector.activities) options.push({ id: activityPanel(sector), label: activityPanel(sector) === 'tasks' ? 'Tarefas' : 'Atividades' });
   if (sector.id === 'marketing') {
@@ -38,7 +43,6 @@ function sectionOptions(sector) {
     if (sector.crm) options.push({ id: 'crm', label: 'CRM' });
   }
   if (sector.clubMood) options.push({ id: 'humor', label: 'Humor e presença' });
-  if (sector.fiscalDocuments) options.push({ id: 'fiscal', label: 'Documentos fiscais' });
   if (sector.dossier) options.push({ id: 'dossier', label: 'Dossiês' });
   if (sector.notifications) options.push({ id: 'notifications', label: 'Notificações e envios' });
   if (sector.admin && sector.id === 'tecnologia') {
@@ -64,8 +68,6 @@ export function mountSectorNavigation() {
   const nav = get('sectorNavigation');
   const subnav = get('sectorSubnav');
   const crmRail = get('sectorCrmRail');
-  const talk = get('sectorTalkScreen');
-  const talkMount = get('sectorTalkMount');
   const whatsapp = get('sectorWhatsAppScreen');
   const whatsappMount = get('sectorWhatsAppMount');
   const narrowViewport = matchMedia('(max-width: 700px)');
@@ -78,6 +80,37 @@ export function mountSectorNavigation() {
   let stopWhatsApp;
   let badgeTimer;
   let badgeRequest;
+
+  const rail = get('globalRail');
+  const railToggle = get('railToggle');
+  const railPreference = 'maximum:rail-expanded';
+  function savedRailWidth() {
+    try { return localStorage.getItem(railPreference) === 'true'; }
+    catch { return false; }
+  }
+  function setRailExpanded(value) {
+    nav.toggleAttribute('data-rail-expanded', value);
+    railToggle.setAttribute('aria-expanded', String(value));
+    railToggle.title = value ? 'Recolher navegação' : 'Expandir navegação';
+    railToggle.setAttribute('aria-label', railToggle.title);
+  }
+  setRailExpanded(!narrowViewport.matches && savedRailWidth());
+  railToggle.addEventListener('click', () => {
+    const value = !nav.hasAttribute('data-rail-expanded');
+    setRailExpanded(value);
+    if (!narrowViewport.matches) {
+      try { localStorage.setItem(railPreference, String(value)); } catch { /* Preference lasts for this page. */ }
+    }
+  });
+  document.addEventListener('click', event => {
+    if (narrowViewport.matches && !railToggle.contains(event.target)) setRailExpanded(false);
+  });
+  rail.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && nav.hasAttribute('data-rail-expanded')) {
+      railToggle.click();
+      railToggle.focus();
+    }
+  });
 
   function setWhatsAppUnread(count) {
     notification(buttons.whatsapp, get('sectorWhatsAppDot'), 'WhatsApp', count);
@@ -119,6 +152,10 @@ export function mountSectorNavigation() {
       if (compact) {
         control.title = label;
         control.setAttribute('aria-label', label);
+        const caption = document.createElement('span');
+        caption.className = 'rail-label';
+        caption.textContent = label;
+        control.append(caption);
       } else control.append(document.createTextNode(label));
       control.addEventListener('click', () => selectCrmSection(key, { fromSubnav: !compact, retainFocus: compact }));
       group.append(control);
@@ -192,13 +229,11 @@ export function mountSectorNavigation() {
     activeArea = area;
     app.dataset.sectorArea = area;
     context.content.hidden = area !== 'setor';
-    talk.hidden = area !== 'talk';
     whatsapp.hidden = area !== 'whatsapp';
     subnav.hidden = area !== 'setor' || !expanded;
     crmRail.hidden = area !== 'setor' || selectedPanel !== 'crm' || !subnav.hidden;
     for (const key of areas) buttons[key].setAttribute('aria-pressed', String(key === area));
     buttons.setor.setAttribute('aria-expanded', String(!subnav.hidden));
-    setChatSurface({ mount: talkMount, show: area === 'talk' });
     document.title = area === 'setor' ? `${context.label} | Central Maximum` : `${titles[area]} · ${context.label} | Central Maximum`;
     context.onPanelChange?.(area === 'setor' ? selectedPanel : null);
     if (!changed) return;
@@ -226,7 +261,8 @@ export function mountSectorNavigation() {
   function syncLocation() {
     if (!context) return;
     const query = new URLSearchParams(location.search);
-    const requested = query.get('painel');
+    const rawPanel = query.get('painel');
+    const requested = context.id === 'fiscal' && rawPanel === 'fiscal' ? 'carteira' : rawPanel;
     const candidate = requested === 'activities' || (!requested && query.has('atividade')) ? activityPanel(context) : requested || 'overview';
     const priorPanel = selectedPanel;
     selectedPanel = sectionOptions(context).some(({ id, href }) => id === candidate && !href) ? candidate : 'overview';
@@ -252,7 +288,7 @@ export function mountSectorNavigation() {
     context = activeArea = selectedPanel = undefined;
     expanded = false;
     setWhatsAppUnread(0);
-    nav.hidden = talk.hidden = whatsapp.hidden = subnav.hidden = crmRail.hidden = true;
+    nav.hidden = whatsapp.hidden = subnav.hidden = crmRail.hidden = true;
     for (const button of Object.values(buttons)) {
       button.hidden = true;
       button.setAttribute('aria-pressed', 'false');
@@ -263,23 +299,22 @@ export function mountSectorNavigation() {
     delete app.dataset.sectorPanel;
   }
 
-  function activate(sector, { home = false } = {}) {
+  function activate(sector) {
     if (!sector) {
       leave();
       nav.hidden = false;
-      const surface = home ? {} : { mount: talkMount, show: false };
-      setChatSurface(surface);
-      return surface;
+      return;
     }
-    if (context?.id !== sector.id) leave();
+    if (context?.id !== sector.id) {
+      leave();
+      expanded = sector.id === 'fiscal' && !narrowViewport.matches;
+    }
     context = sector;
     nav.hidden = false;
     buttons.setor.hidden = false;
-    buttons.talk.hidden = !sector.talk;
     buttons.whatsapp.hidden = !sector.whatsapp;
     app.dataset.sectorActive = 'true';
     syncLocation();
-    return { mount: talkMount, show: activeArea === 'talk' };
   }
 
   for (const area of areas) buttons[area].addEventListener('click', () => open(area));
@@ -290,13 +325,11 @@ export function mountSectorNavigation() {
     buttons.setor.focus();
   });
   narrowViewport.addEventListener('change', ({ matches }) => {
+    setRailExpanded(!matches && savedRailWidth());
     if (activeArea !== 'setor' || !['crm', 'humor', 'dossier', 'notifications'].includes(selectedPanel)) return;
     expanded = !matches;
     showArea(activeArea);
   });
   window.addEventListener('popstate', syncLocation);
-  return {
-    activate, leave, open, selectPanel, selectCrmSection,
-    setTalkUnread(count) { notification(buttons.talk, get('sectorTalkDot'), 'Talk', count); },
-  };
+  return { activate, leave, open, selectPanel, selectCrmSection };
 }
