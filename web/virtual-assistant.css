@@ -1,0 +1,42 @@
+.va-launcher {
+  position: fixed; z-index: 30; inset-inline-end: var(--portal-fab-right);
+  bottom: calc(var(--portal-fab-bottom) + var(--portal-fab-step));
+  display: grid; place-items: center; width: var(--portal-fab-size); height: var(--portal-fab-size);
+  padding: 0; background: var(--portal-surface, white); border: 1px solid var(--portal-edge, #dcccd0);
+  border-radius: 50%; color: var(--blue, #86283c); box-shadow: 0 5px 16px rgb(60 24 32 / .17); cursor: pointer;
+}
+.va-launcher:hover, .va-launcher[aria-expanded=true] { background: var(--portal-hover); border-color: currentColor; }
+.va-star { position: relative; font: 700 26px/1 system-ui,sans-serif; }
+.va-star::after { content: '✦'; position: absolute; top: -2px; right: -5px; font-size: 10px; }
+.va-panel {
+  position: fixed; inset: auto var(--portal-fab-right) calc(var(--portal-fab-bottom) + var(--portal-fab-step) * 2) auto;
+  box-sizing: border-box; margin: 0; padding: 0; width: min(370px, calc(100vw - 24px));
+  max-height: min(510px, calc(100dvh - var(--portal-fab-bottom) - var(--portal-fab-step) * 2 - 12px));
+  border: 1px solid var(--portal-edge, #e7dadc); border-radius: 17px; color: var(--ink, #332629);
+  background: var(--portal-surface, white); box-shadow: 0 16px 48px rgb(49 19 29 / .2);
+}
+.va-panel:popover-open { display: flex; flex-direction: column; }
+.va-panel button, .va-panel input { font: inherit; color: inherit; }
+.va-header, .va-form { display: flex; align-items: center; gap: 8px; padding: 12px 16px; }
+.va-header { justify-content: space-between; border-bottom: 1px solid var(--portal-edge); }
+.va-header h2 { margin: 0; font-size: 17px; }
+.va-header p, .va-intro { margin: 2px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.va-panel :is(.va-close, .va-form button) { display: grid; place-items: center; width: 38px; height: 38px; flex-shrink: 0; border: 0; border-radius: 9px; background: var(--portal-hover); color: var(--blue); cursor: pointer; }
+.va-panel .va-close { font-size: 22px; }
+.va-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 15px 16px; scrollbar-width: thin; }
+.va-topics { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0 0; }
+.va-topics button { min-height: 34px; padding: 5px 9px; border: 1px solid var(--portal-edge); border-radius: 10px; background: var(--portal-floor); cursor: pointer; font-size: 12px; }
+.va-topics button:hover { border-color: var(--blue); }
+.va-turn { display: grid; gap: 6px; margin-top: 14px; font-size: 13px; }
+.va-question, .va-answer { padding: 8px 11px; border-radius: 11px; max-width: 93%; line-height: 1.5; overflow-wrap: anywhere; }
+.va-question { justify-self: end; margin: 0; background: var(--portal-hover); }
+.va-answer { justify-self: start; background: var(--portal-floor); }
+.va-answer p { margin: 0; }
+.va-answer .va-link { display: inline-block; font-size: 12px; font-weight: 600; margin-top: 5px; padding: 0; color: var(--blue); text-decoration: underline; border: 0; background: transparent; cursor: pointer; }
+.va-form { border-top: 1px solid var(--portal-edge); }
+.va-form input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--portal-edge); border-radius: 9px; background: var(--portal-floor); font-size: 13px; }
+.va-form button:disabled { opacity: .5; cursor: default; }
+.va-panel :focus-visible, .va-launcher:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+@media (max-height: 520px) {
+  .va-panel { bottom: 8px; inset-inline-end: calc(var(--portal-fab-right) + var(--portal-fab-step)); max-width: calc(100vw - var(--portal-fab-step) - 28px); max-height: calc(100dvh - 16px); }
+}

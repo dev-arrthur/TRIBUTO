@@ -1,4 +1,5 @@
 import { handleTechClientApp, requireClientAppManager } from './tech-admin.mjs';
+import { assignmentOptions, directoryPermissions, listDirectory, requireDirectoryPermission, responsibleSelection, saveAssignments } from './directory-admin.mjs';
 import { handleClientConsultations } from './followups.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
@@ -6,6 +7,8 @@ import { prepareClientActivation } from './access-store.mjs';
 import { clientFields, companyGroupNames } from './profile-fields.mjs';
 
 const CLIENT = /^\/clients\/(\d{11}|[a-z\d]{12}\d{2}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i;
+
+const directoryAction = /^\/clients\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(deactivate|responsibles)$/i;
 
 export function createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore }) {
   async function withCertificate(client) {
@@ -30,6 +33,24 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
       requireAdmin(user);
       const { method } = req;
       try {
+        const action = directoryAction.exec(route);
+        if (action) {
+          const [, id, name] = action;
+          if (name === 'deactivate' && method === 'POST') {
+            requireDirectoryPermission(user, 'deactivate');
+            const client = await clients.deactivate(id, user._id, disableAccess);
+            return send(res, 200, { client });
+          }
+          if (name === 'responsibles' && ['GET', 'PUT'].includes(method)) {
+            requireDirectoryPermission(user, 'assign');
+            const client = await clients.get(id);
+            if (!client) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
+            const result = method === 'GET' ? await assignmentOptions(clients, client)
+              : await saveAssignments(clients, client, responsibleSelection(await readBody(req)), user._id);
+            return send(res, 200, result);
+          }
+          throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Método não permitido.');
+        }
         if (route.includes('/pendencias/') || route.includes('/consultas/')) return await handleClientConsultations(context, clients, certificates);
         if (route === '/clients/groups') {
           if (method === 'GET') return send(res, 200, { groups: await clients.listGroups() });
@@ -46,7 +67,7 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
           return send(res, 200, { certificate });
         }
         if (route === '/clients') {
-          if (method === 'GET') return send(res, 200, { clients: await clients.list() });
+          if (method === 'GET') return send(res, 200, { clients: await listDirectory(clients), permissions: directoryPermissions(user) });
           if (method === 'POST') {
             const input = await readBody(req, 900_000);
             const fields = clientFields(input);
@@ -76,6 +97,8 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
           if (!current) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
           if (method === 'GET') return send(res, 200, { client: await withCertificate(current) });
           const input = await readBody(req, 900_000);
+          requireDirectoryPermission(user, 'edit');
+          if (input.active === false) requireDirectoryPermission(user, 'deactivate');
           const fields = clientFields(input, { partial: true });
           const certificate = await certificates.prepare(input.certificate, current.id);
           const updated = await clients.update(current.id, fields, user._id, {

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/icons.css">
   <link rel="stylesheet" href="/portal.css">
   <link rel="stylesheet" href="/chat.css">
+  <link rel="stylesheet" href="/virtual-assistant.css">
   <link rel="stylesheet" href="/support-tickets.css">
   <link rel="stylesheet" href="/sectors.css">
   <link rel="stylesheet" href="/sector-whatsapp.css">
@@ -446,13 +447,29 @@
 
         <section class="view" id="view-companies" aria-labelledby="companiesTitle" hidden>
           <div class="page-heading"><div><h1 id="companiesTitle">Empresas &amp; Clientes</h1><p>Cadastros e acessos da carteira da Maximum.</p></div><button id="newCompanyButton" class="button button-primary" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> Adicionar Cliente</button></div>
-          <article class="surface company-directory"><div class="list-toolbar"><label class="search-field"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Buscar cliente</span><input id="companySearch" type="search" placeholder="Buscar por código, nome, CNPJ ou CPF"></label><select id="companyOrder" aria-label="Ordenar empresas"><option value="asc">A – Z</option><option value="desc">Z – A</option></select><span id="companiesCount" class="list-count">— clientes</span></div><p id="clientListError" class="form-message" role="alert" hidden></p><button id="clientListRetry" class="button button-quiet" type="button" hidden>Tentar novamente</button><h2 class="companies-label">Empresas</h2><div id="companiesList" class="list-content" aria-live="polite"><p>Carregando clientes…</p></div>
+          <article class="surface company-directory" aria-labelledby="companiesTitle">
+            <div class="list-toolbar"><label class="search-field"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Buscar cliente</span><input id="companySearch" type="search" placeholder="Buscar por código, nome ou documento"></label><select id="companyOrder" aria-label="Ordenar empresas"><option value="asc">A – Z</option><option value="desc">Z – A</option></select><span id="companiesCount" class="list-count">— clientes</span></div>
+            <p id="clientListError" class="form-message" role="alert" hidden></p><button id="clientListRetry" class="button button-quiet" type="button" hidden>Tentar novamente</button>
+            <div class="directory-head" aria-hidden="true"><span>Empresa ou cliente</span><span>Responsáveis</span><span>Situação e ações</span></div>
+            <div id="companiesList" class="list-content" aria-live="polite"><p>Carregando clientes…</p></div>
             <nav id="companyDirectoryPager" class="company-pages" aria-label="Páginas de clientes" hidden>
               <button id="companyPagePrev" type="button" class="button button-quiet">Anterior</button>
               <span id="companyPageNumber" aria-live="polite"></span>
               <button id="companyPageNext" type="button" class="button button-quiet">Próxima</button>
             </nav>
           </article>
+          <dialog id="companyPeopleDialog" class="form-dialog directory-dialog" aria-labelledby="companyPeopleTitle" aria-describedby="companyPeopleClient">
+            <header class="dialog-header"><div><h2 id="companyPeopleTitle">Responsáveis</h2><p id="companyPeopleClient"></p></div><button class="directory-icon" id="companyPeopleClose" type="button" aria-label="Fechar responsáveis"><i class="bi bi-x-lg" aria-hidden="true"></i></button></header>
+            <label class="search-field" id="companyPeopleFilter" hidden><i class="bi bi-search" aria-hidden="true"></i><input type="search" id="companyPeopleSearch" aria-label="Buscar pessoas" placeholder="Buscar por nome ou setor"></label>
+            <ul id="companyPeopleList" class="directory-people-list" aria-label="Pessoas"></ul>
+            <p id="companyPeopleStatus" role="status" hidden></p>
+            <p id="companyPeopleError" class="form-message" role="alert" hidden></p>
+            <div class="dialog-actions"><button id="companyPeopleManage" class="button button-quiet" type="button">Gerenciar responsáveis</button><button id="companyPeopleCancel" class="button button-quiet" type="button" hidden>Cancelar</button><button id="companyPeopleSave" class="button button-primary" type="button" hidden>Salvar responsáveis</button></div>
+          </dialog>
+          <dialog id="companyDeactivateDialog" class="form-dialog directory-dialog" aria-labelledby="companyDeactivateTitle" aria-describedby="companyDeactivateMessage">
+            <h2 id="companyDeactivateTitle">Desativar cadastro?</h2><p id="companyDeactivateMessage"></p><p id="companyDeactivateError" class="form-message" role="alert" hidden></p>
+            <div class="dialog-actions"><button id="companyDeactivateCancel" class="button button-quiet" type="button" autofocus>Cancelar</button><button id="companyDeactivateConfirm" class="button button-primary" type="button">Desativar cadastro</button></div>
+          </dialog>
         </section>
 
         <section class="view client-admin" id="view-client-detail" aria-labelledby="clientDetailTitle" hidden>

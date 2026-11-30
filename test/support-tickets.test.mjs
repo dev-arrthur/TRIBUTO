@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createSupportRouter } from '../src/support/routes.mjs';
 import { SupportTicketStore } from '../src/support/mysql-store.mjs';
+import { ticketAttachment, ticketPriority, ticketDueAt } from '../src/support/ticket-fields.mjs';
 
 const staff = { _id: 'staff', name: 'Colaborador', role: 'member', active: true, moduleGrants: {} };
 const analyst = { ...staff, _id: 'analyst', name: 'Tecnologia', moduleGrants: { tecnologia: 'edit' } };
@@ -28,7 +29,7 @@ test('qualquer colaborador pode abrir chamado, mas a fila geral e a mudança de 
   await assert.rejects(visit(router, staff, '?scope=team'), { status: 403 });
   const creation = await visit(router, staff, '', 'POST', { title: ' Impressora ', description: 'Atolamento', requestId, requesterId: analyst._id });
   assert.equal(creation.id, 23);
-  assert.deepEqual(calls.pop(), { ticket: { title: 'Impressora', description: 'Atolamento', priority: 'normal', requestId }, actor: staff });
+  assert.deepEqual(calls.pop(), { ticket: { title: 'Impressora', description: 'Atolamento', priority: 'medium', attachment: null, requestId }, actor: staff });
   const queue = await visit(router, viewer);
   assert.equal(queue.scope, 'team');
   assert.equal(queue.access.manage, false);
@@ -47,7 +48,8 @@ test('qualquer colaborador pode abrir chamado, mas a fila geral e a mudança de 
 
 test('histórico restringe consulta e gravação por titular, impede sobrescrever atendimento concorrente e aceita repetição idempotente', async () => {
   const stamp = '2026-11-30 12:15:22.000';
-  const ticket = { id: 23, requesterId: staff._id, version: 1, status: 'open', createdAt: stamp, updatedAt: stamp };
+  const ticket = { id: 23, requesterId: staff._id, creationRequestId: randomUUID(), hasAvatar: 1,
+    version: 1, priority: 'normal', status: 'open', createdAt: stamp, updatedAt: stamp };
   const events = [];
   const writes = [];
   const connection = { async execute(sql, values) {
@@ -57,6 +59,7 @@ test('histórico restringe consulta e gravação por titular, impede sobrescreve
       return [[...(!sql.includes('AND requester_id=?') || values[1] === staff._id ? [ticket] : [])]];
     }
     if (sql.startsWith('SELECT note, status')) return [events.filter(event => event.requestId === values[2] && event.actorId === values[1])];
+    if (sql.startsWith('SELECT file_name AS name')) return [[]];
     if (sql.startsWith('SELECT actor_name')) return [events];
     if (sql.startsWith('INSERT INTO platform_support_events')) {
       events.push({ actorId: values[1], actorName: values[2], requestId: values[3], note: values[4], status: values[5], createdAt: stamp });
@@ -73,6 +76,7 @@ test('histórico restringe consulta e gravação por titular, impede sobrescreve
   assert.equal((await visit(router, viewer, '/23')).ticket.id, 23);
   const note = { note: 'Falha de impressão', version: 1, requestId };
   await assert.rejects(visit(router, viewer, '/23/events', 'POST', note), { status: 404 });
+  await assert.rejects(visit(router, staff, '/23/events', 'POST', { ...note, requestId: ticket.creationRequestId }), { status: 409 });
   await visit(router, staff, '/23/events', 'POST', note);
   const change = { status: 'done', note: 'Solução aplicada', version: 1, requestId: randomUUID() };
   await assert.rejects(visit(router, analyst, '/23/events', 'POST', change), { status: 409 });
@@ -85,4 +89,44 @@ test('histórico restringe consulta e gravação por titular, impede sobrescreve
   assert.deepEqual(detail.ticket.history.map(item => item.note), ['Falha de impressão', 'Solução aplicada']);
   assert.equal(detail.ticket.status, 'done');
   assert.equal(detail.ticket.updatedAt, '2026-11-30T12:15:22.000Z');
+  assert.equal(detail.ticket.priority, 'medium');
+  assert.equal(detail.ticket.dueAt, '2026-12-10');
+  assert.equal(detail.ticket.requesterAvatarUrl, '/v1/platform/maxhub/avatar/' + staff._id);
+});
+
+test('prazo parte da data civil em São Paulo, inclusive em viradas de mês e ano', () => {
+  const evening = new Date('2025-01-01T02:59:59Z');
+  const expected = { low: '2025-01-15', medium: '2025-01-10', high: '2025-01-07', urgent: '2025-01-03', normal: '2025-01-10' };
+  for (const [priority, dueAt] of Object.entries(expected)) assert.equal(ticketDueAt(evening, ticketPriority(priority)), dueAt);
+  assert.equal(ticketDueAt(new Date('2025-01-01T03:00:00Z'), 'urgent'), '2025-01-04');
+  assert.throws(() => ticketPriority('invalid'), { status: 400 });
+});
+
+test('valida arquivo de chamado por conteúdo e nome e limita a 2 MiB', () => {
+  const valid = { name: 'Descrição á.txt', base64: Buffer.from('Dados da impressora').toString('base64') };
+  assert.equal(ticketAttachment(valid).mimeType, 'text/plain');
+  assert.equal(ticketAttachment(null), null);
+  assert.throws(() => ticketAttachment({ ...valid, name: '../documento.txt' }), { status: 400 });
+  assert.throws(() => ticketAttachment({ ...valid, name: 'arquivo.png' }), { status: 400 });
+  assert.throws(() => ticketAttachment({ ...valid, mimeType: 'image/png' }), { status: 400 });
+  assert.throws(() => ticketAttachment({ ...valid, base64: '====' }), { status: 400 });
+  assert.throws(() => ticketAttachment({ ...valid, base64: Buffer.alloc(2 * 1024 * 1024 + 1, 65).toString('base64') }), { status: 413 });
+});
+
+test('edição e exclusão exigem TI com permissão real, versão e confirmação para exclusão', async () => {
+  const calls = [];
+  const router = createSupportRouter({ changeTicket: async (...args) => calls.push(args) });
+  const change = { title: ' Assunto atualizado ', priority: 'low', version: 3, requestId };
+  for (const actor of [staff, viewer, { ...analyst, moduleGrants: { tecnologia: { level:'manage', blockedActions:['workItemRead'] } } }]) {
+    await assert.rejects(visit(router, actor, '/7', 'PATCH', change), { status: 403 });
+    await assert.rejects(visit(router, actor, '/7', 'DELETE', { ...change, confirmed:true }), { status: 403 });
+  }
+  for (const input of [{...change, dueAt:'2050-01-01'}, {...change, version:0}, {status:'done',requestId,version:1}]) {
+    await assert.rejects(visit(router, analyst, '/7', 'PATCH', input), { status: 400 });
+  }
+  await assert.rejects(visit(router, analyst, '/7', 'DELETE', change), { status: 400 });
+  await visit(router, analyst, '/7', 'PATCH', change);
+  assert.deepEqual(calls.pop().slice(0,2), [7,{changes:{title:'Assunto atualizado',priority:'low'},kind:'edit',version:3,requestId}]);
+  assert.equal((await visit(router, analyst, '/7', 'DELETE', {...change,confirmed:true})).deleted, true);
+  assert.equal(calls.pop()[1].kind, 'delete');
 });

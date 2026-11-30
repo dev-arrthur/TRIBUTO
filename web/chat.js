@@ -1,3 +1,4 @@
+import { mountVirtualAssistant } from './virtual-assistant.js';
 import { profileTrigger, appendPersonName } from './person-name.js';
 
 const API = '/v1/platform/chat';
@@ -87,6 +88,7 @@ function remember(state, open = state.dialog.open) {
 }
 
 function open(state, roomId) {
+  state.assistant?.close();
   if (!state.dialog.open) state.dialog.showModal();
   state.launcher.setAttribute('aria-expanded', 'true');
   if (roomId && roomId !== state.room?.id) {
@@ -251,6 +253,7 @@ async function refreshSummary(state) {
   renderRoomList(state);
   showPendingRoom(state);
   updateSend(state);
+  return summary;
 }
 
 function requestSummary(state) {
@@ -1107,6 +1110,7 @@ export function initChat(session, { notify } = {}) {
     collapsedGroups: new Set(), searchCollapsed: new Set()
   };
   currentChat = state;
+  state.assistant = mountVirtualAssistant(state.launcher, session, { openTalk: () => open(state) });
   bindChat(state);
   if (typeof window.io === 'function') connectSocket(state);
   else {
@@ -1128,6 +1132,19 @@ export function openChat(roomId) {
   if (currentChat) open(currentChat, roomId);
 }
 
+export async function openDirectChat(userId, beforeOpen) {
+  const state = currentChat;
+  if (!state || !userId || userId === state.session.user.id) return false;
+  const summary = await refreshSummary(state);
+  const room = findRoom(state, 'direct:' + userId);
+  if (state !== currentChat || !summary || !room || room.readOnly || !summary.people.some(person => person.id === userId)) return false;
+  if (beforeOpen?.() === false) return false;
+  open(state, room.id);
+  state.dialog.dataset.mobileView = 'conversation';
+  state.refs.title.focus();
+  return true;
+}
+
 export function destroyChat() {
   const state = currentChat;
   if (!state) return;
@@ -1137,6 +1154,7 @@ export function destroyChat() {
   clearTimeout(state.lookupTimer);
   clearTimeout(state.summaryTimer);
   remember(state, false);
+  state.assistant.destroy();
   state.dialog.remove();
   state.launcher.remove();
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError, sha256 } from '../api/validation.mjs';
+import { responsibilitySchema } from './directory-admin.mjs';
 import { clientFields } from './profile-fields.mjs';
 
 const clientSchema = 'CREATE TABLE IF NOT EXISTS platform_client_profiles (' +
@@ -75,6 +76,7 @@ export class ClientMySqlStore {
 
   async initialize() {
     await this.pool.query(clientSchema);
+    await this.pool.query(responsibilitySchema);
     await this.pool.query(`CREATE TABLE IF NOT EXISTS platform_client_collected_consultations (
       company_cnpj CHAR(14) NOT NULL, category VARCHAR(24) NOT NULL,
       provider_name VARCHAR(160) NOT NULL, observed_at DATETIME(3) NOT NULL, received_at DATETIME(3) NOT NULL,
@@ -319,12 +321,27 @@ export class ClientMySqlStore {
     });
   }
 
+  async deactivate(id, actorId, revokeAccess) {
+    return this.platformStore.transaction(async connection => {
+      const current = await this.find(connection, id, true, true);
+      if (!current) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
+      if (current.active) {
+        // Legacy PJ records need no completed profile or newly generated profile fields.
+        if (current.cnpj) await connection.execute('UPDATE platform_companies SET active=0 WHERE id=?', [id]);
+        await connection.execute('UPDATE platform_client_profiles SET active=0, updated_at=UTC_TIMESTAMP(3) WHERE id=? OR fiscal_cnpj=?', [id, current.cnpj]);
+        await revokeAccess(connection, current.id, actorId);
+        await this.platformStore.insertAudit(connection, 'client.deactivate', actorId, current.id);
+      }
+      return { id: current.id, active: false };
+    });
+  }
+
   async collectionSchedules(documents) {
     const cnpjs = [...new Set(documents.filter(value => typeof value === 'string' && numericCnpj.test(value)))];
     if (!cnpjs.length) return new Map();
     const [rows] = await this.pool.execute(
-      'SELECT company.cnpj, company.active, profile.detail_json FROM platform_client_profiles profile ' +
-      'INNER JOIN platform_companies company ON company.cnpj = profile.fiscal_cnpj WHERE company.cnpj IN (' + cnpjs.map(() => '?').join(', ') + ')', cnpjs,
+      'SELECT company.cnpj, company.active, profile.detail_json FROM platform_companies company ' +
+      'LEFT JOIN platform_client_profiles profile ON company.cnpj = profile.fiscal_cnpj WHERE (profile.id IS NOT NULL OR company.active=0) AND company.cnpj IN (' + cnpjs.map(() => '?').join(', ') + ')', cnpjs,
     );
     return new Map(rows.map(row => {
       const details = detailsOf(row);

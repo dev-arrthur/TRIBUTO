@@ -17,6 +17,7 @@ import { MAXHUB_PATH, isMaxHubPath, legacyMaxHubUrl, mountMaxHub } from './maxhu
 import { profileTrigger, appendPersonName } from './person-name.js';
 import { companyRoute as parseCompanyRoute, clientUrl, renderCompanySidebar, renderConsultations } from './company-consultations.js';
 import { mountClientWizard, renderClientProfile } from './client-wizard.js';
+import { mountCompanyDirectory } from './company-directory.js';
 import { mountDossierAdmin } from './dossier.js';
 import { mountTechClientApp } from './tech-client.js';
 import { mountSmtpNotifications } from './smtp-notifications.js';
@@ -524,6 +525,8 @@ function showAuth(setupRequired, message = '', preserveRoute = false) {
   state.companyMenuKey = null;
   $('companyModuleSidebar').replaceChildren();
   state.clients = null;
+  state.clientDirectoryPermissions = {};
+  companyDirectory.close();
   activeClient = undefined;
   disposeCompanyApp();
   directoryPage = 1;
@@ -708,6 +711,7 @@ function navigate(view, { replace = false } = {}) {
     return false;
   }
   state.view = detail ? 'company-detail' : clientRoute?.view || route;
+  if (previousView === 'companies' && state.view !== 'companies') companyDirectory.close();
   const clubPage = state.view === 'club' ? clubPageFromPath(location.pathname) : undefined;
   document.title = clubPage ? clubTitles[clubPage]
     : state.view === 'overview' ? 'Central Maximum | Maximum Contábil'
@@ -1282,6 +1286,7 @@ async function loadClients() {
     const data = await request('/clients');
     if (current !== state.session || serial !== clientListRequest) return;
     state.clients = data.clients;
+    state.clientDirectoryPermissions = data.permissions || {};
     formError('clientListError', '');
     renderCompanies();
   } catch (error) {
@@ -1316,20 +1321,8 @@ function renderCompanies() {
     base.length ? 'Tente outra busca.' : 'Adicione o primeiro cliente à carteira.', '▥');
   const offset = (directoryPage - 1) * directoryPageSize;
   for (const client of clients.slice(offset, offset + directoryPageSize)) {
-    const row = node('div', 'list-row');
-    const main = node('div', 'list-row-main');
-    const info = node('div');
-    info.append(node('strong', '', client.name), node('small', '', `${clientDocumentKind(client)} ${clientDocumentLabel(client.document)}`));
-    main.append(node('span', 'company-code', client.code || 'Sem código'), info);
-    const actions = node('div', 'company-row-actions');
-    const status = client.active === false ? ['status-warning', 'Inativo'] : ['status-ok', 'Ativo'];
-    if (client.state) info.append(node('small', 'company-state', client.state));
-    const open = node('a', 'button button-quiet company-open', state.directoryModule ? 'Consultar' : 'Abrir ficha');
-    open.href = state.directoryModule ? clientUrl(client.id, 'modulos', state.directoryModule) : clientUrl(client.id);
-    open.setAttribute('aria-label', open.textContent + ' · ' + client.name);
-    actions.append(node('span', `status-pill ${status[0]}`, status[1]), open);
-    row.append(main, actions);
-    target.append(row);
+    const href = state.directoryModule ? clientUrl(client.id, 'modulos', state.directoryModule) : clientUrl(client.id);
+    target.append(companyDirectory.row(client, clientDocumentKind(client) + ' ' + clientDocumentLabel(client.document), href));
   }
 }
 function renderFiscalCompanyQuickList() {
@@ -2317,6 +2310,23 @@ const clientWizard = mountClientWizard({
     notice(mode === 'edit' ? 'Cadastro atualizado.' : 'Cliente cadastrado.');
     if (activeClient?.client.id === client.id) void loadClientDetail(activeClient.key);
     void Promise.all([loadClients(), loadCompanies(), loadDashboard()]).catch(displayError);
+  },
+});
+const companyDirectory = mountCompanyDirectory({
+  request, session: () => state.session, currentView: () => state.view,
+  permissions: () => state.clientDirectoryPermissions || {},
+  normalize: normalizedClientSearch, sectorLabel: sector => allModules.find(module => module.id === sector)?.label || sector || '',
+  edit: client => clientWizard.open(client), onError: displayError,
+  update(id, changes) {
+    const record = state.clients?.find(client => client.id === id);
+    if (!record) return;
+    clientListRequest++;
+    Object.assign(record, changes);
+    renderCompanies();
+    if (changes.active === false) {
+      notice('Cadastro desativado.');
+      void Promise.all([loadCompanies(), loadDashboard()]).catch(displayError);
+    }
   },
 });
 setupEvents();

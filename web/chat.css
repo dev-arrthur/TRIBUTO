@@ -1,12 +1,18 @@
+:root {
+  --portal-fab-right: max(1.5rem, env(safe-area-inset-right));
+  --portal-fab-bottom: max(1.45rem, env(safe-area-inset-bottom));
+  --portal-fab-size: 3.5rem;
+  --portal-fab-step: calc(var(--portal-fab-size) + .5rem);
+}
 .chat-launcher {
   position: fixed;
-  right: max(1.5rem, env(safe-area-inset-right));
-  bottom: max(1.45rem, env(safe-area-inset-bottom));
+  right: var(--portal-fab-right);
+  bottom: var(--portal-fab-bottom);
   z-index: 30;
   display: grid;
   place-items: center;
-  width: 3.5rem;
-  height: 3.5rem;
+  width: var(--portal-fab-size);
+  height: var(--portal-fab-size);
   border: 1px solid #b75b66;
   border-radius: 50%;
   background: #861b29;
@@ -210,7 +216,7 @@
   .chat-thread-header { padding: 8px 13px; }
   .chat-messages { padding: 14px 12px; }
   .chat-message-action { min-height: 32px; padding-inline: 8px; }
-  .chat-launcher { width: 3.1rem; height: 3.1rem; right: max(.9rem, env(safe-area-inset-right)); bottom: max(.9rem, env(safe-area-inset-bottom)); }
+  :root { --portal-fab-size: 3.1rem; --portal-fab-right: max(.9rem, env(safe-area-inset-right)); --portal-fab-bottom: max(.9rem, env(safe-area-inset-bottom)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
