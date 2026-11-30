@@ -114,3 +114,96 @@
 @media (pointer: coarse) {
   .directory-icon, .directory-members-trigger { min-width: 44px; min-height: 44px; }
 }
+
+.app-shell[data-view="client-fiscal"] .main-content { width: 100%; max-width: 1640px; padding-inline: clamp(12px, 2vw, 36px); }
+#view-client-fiscal, .fiscal-company-workspace, .fiscal-company-body { width: 100%; min-width: 0; }
+.fiscal-company-workspace {
+  --fiscal-green: #087254; --fiscal-amber: #825005; --fiscal-red: #a52739;
+  display: grid; align-content: start; gap: 20px; padding-bottom: 36px;
+}
+[data-theme="dark"] .fiscal-company-workspace { --fiscal-green: #88e2b7; --fiscal-amber: #ffd095; --fiscal-red: #ffadb6; }
+.fiscal-company-header, .fiscal-company-card > header, .fiscal-company-dialog > header {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px;
+}
+.fiscal-company-header > div:first-child { flex: 1 1 300px; min-width: 0; }
+.fiscal-company-header .eyebrow { color: var(--blue); }
+.fiscal-company-header h1 { margin: 4px 0; color: var(--ink); font-size: clamp(24px, 2.4vw, 35px); line-height: 1.14; overflow-wrap: anywhere; }
+.fiscal-company-header p, .fiscal-company-card p, .fiscal-company-dialog p { margin: 0; color: var(--ink-soft); font-size: 13px; line-height: 1.55; }
+.fiscal-company-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.fiscal-company-workspace .text-button { text-decoration: none; }
+.fiscal-company-tabs { display: flex; border-bottom: 1px solid var(--portal-edge); gap: clamp(3px, 1vw, 20px); }
+.fiscal-company-tabs a { display: flex; align-items: center; justify-content: center; padding: 10px clamp(5px, 1vw, 18px); margin-bottom: -1px; border-bottom: 3px solid transparent; text-decoration: none; color: var(--ink-soft); font-size: 13px; text-align: center; font-weight: 600; }
+.fiscal-company-tabs a:is(:hover, [aria-current]) { border-color: var(--blue); color: var(--blue); }
+.fiscal-company-body { display: grid; align-content: start; gap: 16px; }
+.fiscal-company-card { padding: clamp(15px, 1.8vw, 25px); border-color: var(--portal-edge); background: var(--portal-surface); min-width: 0; }
+.fiscal-company-card h2, .fiscal-company-dialog h2 { margin: 0; color: var(--ink); font-size: 18px; }
+.fiscal-company-card > header { margin-bottom: 15px; }
+.fiscal-company-card > header p { margin-top: 3px; }
+.fiscal-company-facts, .fiscal-company-models, .fiscal-company-pair, .fiscal-company-details { display: grid; gap: 12px; }
+.fiscal-company-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fiscal-company-fact, .fiscal-company-model { display: grid; align-content: start; gap: 7px; border-radius: 9px; padding: clamp(11px, 1.4vw, 18px); }
+.fiscal-company-fact { color: var(--ink); background: var(--portal-floor); }
+.fiscal-company-fact span, .fiscal-company-model span { font-weight: 600; font-size: 13px; color: var(--ink-soft); }
+.fiscal-company-fact strong, .fiscal-company-model strong { font-size: clamp(20px, 1.6vw, 27px); line-height: 1.22; }
+.fiscal-company-fact small, .fiscal-company-model small, .fiscal-company-line small, .fiscal-company-issue small, .fiscal-company-details dt, .fiscal-company-table small { color: var(--ink-soft); font-size: 12px; line-height: 1.45; }
+.fiscal-company-fact[data-state="regular"] strong { color: var(--fiscal-green); }
+.fiscal-company-fact[data-state="pending"] strong { color: var(--fiscal-amber); }
+.fiscal-company-fact[data-state="overdue"] strong { color: var(--fiscal-red); }
+.fiscal-company-models { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fiscal-company-model { transition: background .15s; border: 1px solid var(--portal-edge); color: var(--ink); text-decoration: none; }
+.fiscal-company-model:hover { background: var(--portal-hover); }
+.fiscal-company-pair { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+.fiscal-company-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-block: 12px; border-top: 1px solid var(--portal-edge); }
+.fiscal-company-line strong, .fiscal-company-line small, .fiscal-company-table :is(strong,small) { display: block; }
+.fiscal-company-line strong, .fiscal-company-issue strong { color: var(--ink); font-size: 13px; }
+.fiscal-company-line > span { color: var(--ink-soft); font-size: 12px; text-align: end; }
+.fiscal-company-filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin: 14px 0; }
+.fiscal-company-filters label { flex: 1 1 145px; min-width: 0; display: grid; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+.fiscal-company-filters label:has(input[type="search"]) { flex: 2 1 230px; }
+.fiscal-company-filters :is(input,select) { min-width: 0; width: 100%; height: 40px; border: 1px solid var(--portal-edge); border-radius: 7px; padding-inline: 9px; background: var(--portal-surface); color: var(--ink); font: inherit; font-weight: 400; }
+.fiscal-company-filters > .fiscal-company-actions { min-height: 40px; }
+.fiscal-company-results { min-width: 0; display: grid; gap: 11px; margin-block: 16px; }
+.fiscal-company-body .fiscal-company-feedback { padding: 12px 14px; border-left: 2px solid var(--portal-edge); background: var(--portal-floor); color: var(--ink-soft); }
+.fiscal-company-feedback[role="alert"] { color: var(--fiscal-red); }
+.fiscal-company-table-wrap { max-width: 100%; overflow-x: auto; }
+.fiscal-company-table { width: 100%; border-collapse: collapse; }
+.fiscal-company-table th, .fiscal-company-table td { padding: 9px 10px; border-bottom: 1px solid var(--portal-edge); text-align: start; font-size: 13px; color: var(--ink); }
+.fiscal-company-table th { color: var(--ink-soft); background: var(--portal-floor); font-size: 12px; }
+.fiscal-company-table :is(th,td):nth-child(n+4) { text-align: end; }
+.fiscal-company-status { display: inline-block; padding: 3px 9px; border-radius: 20px; font-weight: 600; font-size: 12px; background: var(--portal-floor); color: var(--ink-soft); }
+.fiscal-company-status:is([data-state="active"], [data-state="regular"]) { color: var(--fiscal-green); background: color-mix(in srgb, var(--fiscal-green) 11%, var(--portal-surface)); }
+.fiscal-company-status:is([data-state="overdue"], [data-state="cancelled"]) { color: var(--fiscal-red); background: color-mix(in srgb, var(--fiscal-red) 11%, var(--portal-surface)); }
+.fiscal-company-status:is([data-state="pending"], [data-state="substituted"]) { color: var(--fiscal-amber); background: color-mix(in srgb, var(--fiscal-amber) 11%, var(--portal-surface)); }
+.fiscal-company-regularity, .fiscal-company-issue > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.fiscal-company-regularity { font-size: 12px; color: var(--ink-soft); }
+.fiscal-company-issue { border-top: 1px solid var(--portal-edge); padding-block: 10px; display: grid; gap: 5px; overflow-wrap: anywhere; }
+.fiscal-company-details { grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); margin: 0; }
+.fiscal-company-details > div { padding: 9px 0; border-top: 1px solid var(--portal-edge); }
+.fiscal-company-details dd { margin: 4px 0 0; color: var(--ink); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.fiscal-company-instructions { padding-inline-start: 23px; display: grid; gap: 12px; }
+.fiscal-company-instructions li::marker { color: var(--blue); font-weight: 600; }
+.fiscal-company-instructions strong { color: var(--ink); font-size: 14px; }
+.fiscal-company-instructions p { margin-top: 3px; }
+.fiscal-company-dialog { width: min(640px, calc(100% - 24px)); max-height: 88dvh; overflow: auto; }
+.fiscal-company-dialog > header { margin: 0 0 16px; }
+.fiscal-company-key { border-radius: 8px; margin-top: 14px; padding: 12px 14px; background: var(--portal-floor); }
+.fiscal-company-key h3 { margin: 0 0 4px; font-size: 14px; }
+.fiscal-company-key > p { user-select: all; overflow-wrap: anywhere; }
+.fiscal-company-key .fiscal-company-actions { margin-block: 8px; }
+.fiscal-company-key .fiscal-company-feedback:empty { display: none; }
+@media (max-width: 760px) {
+  .fiscal-company-tabs { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0; }
+  .fiscal-company-tabs a { min-height: 42px; }
+  .fiscal-company-facts, .fiscal-company-pair { grid-template-columns: 1fr; }
+  .fiscal-company-models { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fiscal-company-filters label { flex-basis: 42%; }
+  .fiscal-company-filters label:has(input[type="search"]) { flex-basis: 100%; }
+  .fiscal-company-table { min-width: 465px; }
+}
+@media (min-width: 761px) and (max-width: 1120px) {
+  .fiscal-company-facts { gap: 6px; }
+  .fiscal-company-models { gap: 7px; }
+  .fiscal-company-pair { grid-template-columns: 1fr; }
+}
+.fiscal-company-period { margin: 0 0 14px; }
+.fiscal-company-period label { flex: 0 1 174px; }

@@ -2,7 +2,8 @@ const groups = {
   Fiscal: { nfe: 'NF-e', nfce: 'NFC-e', cte: 'CT-e', nfse: 'NFS-e' },
   Pendências: { cnds: 'CNDs', tributarias: 'Tributárias e Fiscais', trabalhistas: 'Trabalhistas', contabeis: 'Contábeis', certificados: 'Certificados Digitais' },
 };
-const labels = { ...groups.Fiscal, ...groups.Pendências };
+const labels = { fiscal: 'Fiscal', ...groups.Fiscal, ...groups.Pendências };
+const fiscalTabs = ['resumo', 'documentos', 'pendencias', 'acesso', ...Object.keys(groups.Fiscal)];
 const statuses = { open: 'Em aberto', in_progress: 'Em andamento', done: 'Concluída' };
 const documentStatus = { active: 'Ativo', cancelled: 'Cancelado', substituted: 'Substituído', unknown: 'Não informada' };
 const date = value => value ? value.slice(0, 10).split('-').reverse().join('/') : '';
@@ -10,8 +11,23 @@ const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL
 const clientId = /^(?:[a-z\d]{11,14}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i;
 
 export function companyRoute(view) {
-  const [base, step = '', module = '', ...extra] = view.split('/');
-  if (extra.length) return null;
+  const [path, query = '', ...additional] = view.split('?');
+  if (additional.length) return null;
+  const [base, step = '', module = '', ...extra] = path.split('/');
+  if (base.startsWith('client-') && clientId.test(base.slice(7)) && step === 'modulos' && module === 'fiscal' && extra.length <= 1) {
+    const tab = extra[0] || 'resumo';
+    if (fiscalTabs.includes(tab)) {
+      const route = { view: 'client-fiscal', key: base.slice(7), step, module, tab };
+      if (!query) return route;
+      const filter = new URLSearchParams(query);
+      const from = filter.get('from'), to = filter.get('to');
+      if (!(tab === 'documentos' || Object.hasOwn(groups.Fiscal, tab)) || filter.size !== 2 ||
+        ![from, to].every(value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value || '')) || from > to) return null;
+      return { ...route, period: { from, to } };
+    }
+    return null;
+  }
+  if (extra.length || query) return null;
   if (base === 'companies' && (!step || Object.hasOwn(labels, step)) && !module) {
     return { view: 'companies', module: step };
   }
@@ -74,6 +90,17 @@ export function renderCompanySidebar(nav, key, selected = '', step = '') {
   title.prepend(menuIcon('grid'));
   modules.append(title);
   for (const [group, entries] of Object.entries(groups)) {
+    if (group === 'Fiscal') {
+      const fiscal = link('Fiscal', clientUrl(key, 'modulos', 'fiscal'), selected === 'fiscal');
+      fiscal.prepend(menuIcon('receipt'));
+      modules.append(fiscal);
+      if (selected === 'fiscal' || Object.hasOwn(entries, selected)) {
+        const shortcuts = el('div', null, 'company-sidebar-group');
+        for (const [id, label] of Object.entries(entries)) shortcuts.append(link(label, clientUrl(key, 'modulos', 'fiscal/' + id), id === selected));
+        modules.append(shortcuts);
+      }
+      continue;
+    }
     const section = el('details', null, 'company-sidebar-group');
     section.open = Object.hasOwn(entries, selected) || (step === 'modulos' && !selected && group === 'Fiscal');
     section.append(el('summary', group));
@@ -97,7 +124,9 @@ export function renderConsultations(root, { client, module, fiscal, request }) {
   panel.append(el('h2', labels[module] || 'Consultas da empresa'));
   root.replaceChildren(panel);
   if (!module) {
-    panel.append(status('Selecione uma consulta em Fiscal ou Pendências no menu lateral.'));
+    const entry = link('Abrir módulo Fiscal', clientUrl(client.id, 'modulos', 'fiscal'));
+    entry.className = 'button button-primary';
+    panel.append(status('Acompanhe os documentos e a situação fiscal desta empresa.'), entry);
     const choose = action('Escolher consulta', () => document.getElementById('openMenu').click(), 'button button-quiet company-mobile-choose');
     panel.append(choose);
     return;

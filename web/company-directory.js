@@ -45,9 +45,9 @@ function feedback(id, text = '') {
 
 export function mountCompanyDirectory({ request, session, permissions, currentView, sectorLabel, normalize, edit, update, onError }) {
   const peopleDialog = byId('companyPeopleDialog');
-  const deactivateDialog = byId('companyDeactivateDialog');
+  const statusDialog = byId('companyDeactivateDialog');
   let panel = null;
-  let deactivation = null;
+  let statusChange = null;
 
   function refreshFocus(clientId, action) {
     if (currentView() !== 'companies' || document.querySelector('dialog[open]')) return;
@@ -208,44 +208,51 @@ export function mountCompanyDirectory({ request, session, permissions, currentVi
     byId('companyPeopleClient').textContent = '';
   });
 
-  function confirmDeactivation(client) {
-    if (!permissions().deactivate || !client.active) return;
-    deactivation = { client, saving: false };
+  function confirmStatusChange(client, action) {
+    if (!permissions()[action]) return;
+    const reactivating = action === 'reactivate';
+    const label = reactivating ? 'Reativar cadastro' : 'Desativar cadastro';
+    statusChange = { client, action, focusAction: action, saving: false };
+    byId('companyDeactivateTitle').textContent = label + '?';
+    byId('companyDeactivateConfirm').textContent = label;
     feedback('companyDeactivateError');
-    byId('companyDeactivateMessage').textContent = 'O cadastro de ' + client.name + ' ficará inativo e o acesso ao aplicativo do cliente será encerrado. O histórico será preservado.';
+    byId('companyDeactivateMessage').textContent = reactivating
+      ? 'O cadastro de ' + client.name + ' voltará a ficar ativo. Para liberar o acesso ao portal do cliente, use Tecnologia → APP Cliente.'
+      : 'O cadastro de ' + client.name + ' ficará inativo e o acesso ao aplicativo do cliente será encerrado. O histórico será preservado.';
     byId('companyDeactivateCancel').disabled = byId('companyDeactivateConfirm').disabled = false;
-    deactivateDialog.showModal();
+    statusDialog.showModal();
     byId('companyDeactivateCancel').focus();
   }
 
   byId('companyDeactivateConfirm').addEventListener('click', async () => {
-    const context = deactivation;
-    if (!context || context.saving || !permissions().deactivate) return;
+    const context = statusChange;
+    if (!context || context.saving || !permissions()[context.action]) return;
     context.saving = true;
     byId('companyDeactivateCancel').disabled = byId('companyDeactivateConfirm').disabled = true;
     feedback('companyDeactivateError');
     try {
-      await request('/clients/' + encodeURIComponent(context.client.id) + '/deactivate', { method: 'POST', body: {} });
-      if (deactivation !== context) return;
-      update(context.client.id, { active: false });
-      deactivateDialog.close();
+      const { client } = await request('/clients/' + encodeURIComponent(context.client.id) + '/' + context.action, { method: 'POST', body: {} });
+      if (statusChange !== context) return;
+      context.focusAction = client.active ? 'deactivate' : 'reactivate';
+      update(client.id, { active: client.active });
+      statusDialog.close();
     } catch (error) {
-      if (deactivation !== context) return;
+      if (statusChange !== context) return;
       if (error.status === 401) onError(error);
       else feedback('companyDeactivateError', error.message);
     } finally {
-      if (context === deactivation) {
+      if (context === statusChange) {
         context.saving = false;
         byId('companyDeactivateCancel').disabled = byId('companyDeactivateConfirm').disabled = false;
       }
     }
   });
-  byId('companyDeactivateCancel').addEventListener('click', () => deactivateDialog.close());
-  deactivateDialog.addEventListener('cancel', event => { if (deactivation?.saving) event.preventDefault(); });
-  deactivateDialog.addEventListener('close', () => {
-    if (deactivateDialog.open) return;
-    if (deactivation) refreshFocus(deactivation.client.id, 'deactivate');
-    deactivation = null;
+  byId('companyDeactivateCancel').addEventListener('click', () => statusDialog.close());
+  statusDialog.addEventListener('cancel', event => { if (statusChange?.saving) event.preventDefault(); });
+  statusDialog.addEventListener('close', () => {
+    if (statusDialog.open) return;
+    if (statusChange) refreshFocus(statusChange.client.id, statusChange.focusAction);
+    statusChange = null;
     byId('companyDeactivateMessage').textContent = '';
   });
 
@@ -296,11 +303,12 @@ export function mountCompanyDirectory({ request, session, permissions, currentVi
       modify.addEventListener('click', () => void editClient(client, modify));
       actions.append(modify);
     }
-    if (permissions().deactivate) {
-      const block = iconAction('button', 'deactivate', active ? 'Desativar cadastro de ' + client.name : 'Cadastro inativo de ' + client.name, 'ban');
-      block.disabled = !active;
-      block.addEventListener('click', () => confirmDeactivation(client));
-      actions.append(block);
+    const action = active ? 'deactivate' : 'reactivate';
+    if (permissions()[action]) {
+      const button = iconAction('button', action, (active ? 'Desativar cadastro de ' : 'Reativar cadastro de ') + client.name, active ? 'ban' : 'arrow-clockwise');
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.addEventListener('click', () => confirmStatusChange(client, action));
+      actions.append(button);
     }
     entry.append(info, people, actions);
     return entry;
@@ -310,9 +318,9 @@ export function mountCompanyDirectory({ request, session, permissions, currentVi
     row,
     close() {
       panel = null;
-      deactivation = null;
+      statusChange = null;
       peopleDialog.close();
-      deactivateDialog.close();
+      statusDialog.close();
     },
   };
 }

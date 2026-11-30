@@ -1,13 +1,13 @@
 const TOPICS = [
   {
     id: 'documents', label: 'Documentos da empresa', matches: /document|nota|nf.?e|nfc|ct.?e|cnd|certid|pend[eê]ncia|certificado/i,
-    answer: 'Em Empresas & Clientes, abra a ficha da empresa. Em Módulos, escolha Fiscal para consultar notas ou Pendências para consultar certidões e outras situações.',
+    answer: 'Em Empresas & Clientes, abra a ficha e escolha Módulos → Fiscal. Em Documentos fiscais, pesquise a nota por número ou chave. Em Pendências, confira os apontamentos e a data da coleta.',
     link: 'Abrir Empresas & Clientes', href: '/home#companies'
   },
   {
-    id: 'portfolio', label: 'Documentos fiscais', matches: /document|nota|nf.?e|carteira|cnpj|empresa|fisc/i,
-    answer: 'Em Fiscal, abra Minha Carteira e selecione a empresa para consultar os documentos fiscais disponíveis.',
-    link: 'Abrir Minha Carteira', href: '/setor/fiscal?painel=carteira'
+    id: 'portfolio', label: 'Painel Tributário', matches: /document|nota|nf.?e|carteira|cnpj|empresa|fisc|tribut|regular|atras/i,
+    answer: 'No Painel Tributário, escolha uma situação para filtrar sua carteira. Abra a empresa para consultar os documentos, as pendências e as fontes disponíveis. “Sem informação” indica que faltam dados para classificar a empresa.',
+    link: 'Abrir Painel Tributário', href: '/setor/fiscal'
   },
   {
     id: 'companies', label: 'Responsáveis pela empresa', matches: /respons[aá]ve|t[eé]cnic|empresa|client|cnpj|cpf/i,
@@ -35,7 +35,7 @@ function topicsFor(session) {
   const admin = session.user.role === 'admin';
   const allowed = new Set(['tickets', 'talk']);
   if (admin) { allowed.add('documents'); allowed.add('companies'); }
-  else if (session.capabilities?.fiscal?.fiscalDocumentsRead) allowed.add('portfolio');
+  if (admin || session.capabilities?.fiscal?.fiscalDocumentsRead) allowed.add('portfolio');
   if (session.capabilities?.marketing?.workItemRead) allowed.add('tasks');
   return TOPICS.filter(topic => allowed.has(topic.id));
 }

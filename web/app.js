@@ -1,4 +1,5 @@
 import { destroyChat, initChat, openChat } from './chat.js';
+import { mountFiscalDashboard } from './fiscal-dashboard.js';
 import { mountSupportTickets } from './support-tickets.js';
 import { mountPortal, setChatNotification } from './portal.js';
 import { crmSectionFromQuery, mountSectorNavigation } from './sectors.js';
@@ -16,6 +17,7 @@ import { MAXHUB_PATH, isMaxHubPath, legacyMaxHubUrl, mountMaxHub } from './maxhu
 
 import { profileTrigger, appendPersonName } from './person-name.js';
 import { companyRoute as parseCompanyRoute, clientUrl, renderCompanySidebar, renderConsultations } from './company-consultations.js';
+import { mountCompanyFiscal } from './company-fiscal.js';
 import { mountClientWizard, renderClientProfile } from './client-wizard.js';
 import { mountCompanyDirectory } from './company-directory.js';
 import { mountDossierAdmin } from './dossier.js';
@@ -52,7 +54,7 @@ const dossierWorkspaces = {
 };
 const viewLabels = {
   overview: 'Início', ...Object.fromEntries(allModules.map(({ id, label }) => [id, label])),
-  companies: 'Empresas/Clientes', 'company-detail': 'Ficha fiscal da empresa', 'client-detail': 'Cadastro do cliente',
+  companies: 'Empresas/Clientes', 'company-detail': 'Ficha fiscal da empresa', 'client-detail': 'Cadastro do cliente', 'client-fiscal': 'Fiscal da empresa',
   users: 'Equipe e acessos', agents: 'Agentes de coleta',
   maxhub: 'MaxHub', chamados: 'Chamados de TI',
 };
@@ -183,12 +185,8 @@ function showSectorSummary(sector, panel) {
   const id = sector.id;
   const allowed = action => canUse(id, action);
   const addShortcut = (label, action) => shortcuts.append(summaryButton(label + ' ↗', action, 'so-shortcut'));
-  const taskPanel = id === 'fiscal' ? 'obrigacoes' : id === 'marketing' ? 'tasks' : 'activities';
-  if (allowed('workItemRead')) addShortcut(id === 'fiscal' ? 'Obrigações' : id === 'marketing' ? 'Tarefas' : 'Atividades', () => sectorNavigation.selectPanel(taskPanel));
-  if (id === 'fiscal') {
-    if (allowed('workItemRead')) addShortcut('Entregas', () => sectorNavigation.selectPanel('entregas'));
-    addShortcut('Minha Carteira', () => sectorNavigation.selectPanel('carteira'));
-  }
+  const taskPanel = id === 'marketing' ? 'tasks' : 'activities';
+  if (allowed('workItemRead')) addShortcut(id === 'marketing' ? 'Tarefas' : 'Atividades', () => sectorNavigation.selectPanel(taskPanel));
   if (allowed('sectorTalkRead')) addShortcut('Talk', () => openChat());
   if (allowed('whatsappRead')) addShortcut('WhatsApp', () => sectorNavigation.open('whatsapp'));
   const jobs = [];
@@ -248,15 +246,6 @@ function showSectorSummary(sector, panel) {
     addShortcut('Dossiês', () => sectorNavigation.selectPanel('dossier'));
     job('Dossiês', request('/dossiers?sector=' + encodeURIComponent(id) + '&page=1&limit=20'), data => {
       cards.append(summaryCard('Dossiês ativos', Number.isFinite(data.total) ? data.total : (data.items || []).length, Number.isFinite(data.total) ? 'Carteira autorizada' : 'Registros da primeira página'));
-    });
-  }
-  if (id === 'fiscal' && allowed('fiscalDocumentsRead')) {
-    job('Documentos fiscais', request('/fiscal/documents?page=1&limit=50'), data => {
-      const documents = data.documents || [];
-      const groups = new Map();
-      for (const doc of documents) groups.set(doc.source || 'Outros', (groups.get(doc.source || 'Outros') || 0) + 1);
-      cards.append(summaryCard('Documentos recentes', documents.length, 'Até 50 registros recebidos pela API'));
-      if (groups.size) charts.append(summaryChart('Documentos por fonte', [...groups].map(([label, value]) => [label, value, 'primary']), 'Amostra dos 50 registros mais recentes'));
     });
   }
   if (id === 'tecnologia' && allowed('clientAppManage')) {
@@ -436,7 +425,7 @@ function setPortalContext(view) {
   const profileSector = assignedSectors.length === 1 ? assignedSectors[0].label
     : isAdmin() ? 'Administração'
       : assignedSectors.length > 1 ? 'Multissetorial' : 'Central Maximum';
-  const companyWorkspace = view === 'companies' || view === 'client-detail' || (view === 'company-detail' && isAdmin());
+  const companyWorkspace = view === 'client-fiscal' || view === 'companies' || view === 'client-detail' || (view === 'company-detail' && isAdmin());
   const label = companyWorkspace ? 'Empresas & Clientes' : view === 'chamados' ? 'Chamados de TI' : view === 'maxhub' ? 'MaxHub' : currentSector?.label || profileSector;
   $('portalSector').textContent = label;
   $('portalSector').title = label;
@@ -529,6 +518,7 @@ function showAuth(setupRequired, message = '', preserveRoute = false) {
   companyDirectory.close();
   activeClient = undefined;
   disposeCompanyApp();
+  closeFiscalWorkspace();
   directoryPage = 1;
   $('clientConsultations').replaceChildren();
   $('clientRecentNotes').replaceChildren();
@@ -698,7 +688,9 @@ function navigate(view, { replace = false } = {}) {
   const previousView = state.view;
   $('successWorkspace').querySelector('dialog[open]')?.close();
   const companyRoute = /^company-(\d{14})$/.exec(view);
-  const clientRoute = isAdmin() ? parseCompanyRoute(view) : null;
+  const parsed = parseCompanyRoute(view);
+  const fiscalWorkspace = parsed?.view === 'client-fiscal' && (isAdmin() || canUse('fiscal', 'fiscalDocumentsRead'));
+  const clientRoute = isAdmin() || fiscalWorkspace ? parsed : null;
   const detail = !!companyRoute && canUse('fiscal', 'fiscalDocumentsRead');
   const clientDetail = clientRoute?.view === 'client-detail';
   const valid = detail || clientRoute || view === 'overview' || view === 'club' || view === 'maxhub' || view === 'chamados'
@@ -711,6 +703,7 @@ function navigate(view, { replace = false } = {}) {
     return false;
   }
   state.view = detail ? 'company-detail' : clientRoute?.view || route;
+  if (previousView === 'client-fiscal') closeFiscalWorkspace();
   if (previousView === 'companies' && state.view !== 'companies') companyDirectory.close();
   const clubPage = state.view === 'club' ? clubPageFromPath(location.pathname) : undefined;
   document.title = clubPage ? clubTitles[clubPage]
@@ -747,7 +740,8 @@ function navigate(view, { replace = false } = {}) {
   }
   const viewId = `view-${state.view}`;
   for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== viewId;
-  const activeView = state.view === 'client-detail' || (state.view === 'company-detail' && isAdmin()) ? 'companies'
+  const activeView = state.view === 'client-fiscal' ? (isAdmin() ? 'companies' : 'fiscal')
+    : state.view === 'client-detail' || (state.view === 'company-detail' && isAdmin()) ? 'companies'
     : state.view === 'company-detail' ? 'fiscal' : state.view;
   for (const button of document.querySelectorAll('.nav-link')) {
     const current = button.dataset.view === activeView;
@@ -760,8 +754,8 @@ function navigate(view, { replace = false } = {}) {
   $('companyModuleSidebar').hidden = !companyMenu;
   $('openMenu').setAttribute('aria-label', companyMenu ? 'Abrir menu de Empresas e Clientes' : 'Abrir menu de setores');
   if (companyMenu) {
-    const key = detail ? state.companyMenuKey : activeClient?.key === clientRoute.key ? clientRoute.key : null;
-    renderCompanySidebar($('companyModuleSidebar'), key, detail ? 'nfse' : clientRoute.module, clientRoute?.step);
+    const key = detail ? state.companyMenuKey : fiscalWorkspace || activeClient?.key === clientRoute.key ? clientRoute.key : null;
+    renderCompanySidebar($('companyModuleSidebar'), key, detail ? 'nfse' : fiscalWorkspace && ['nfe','nfce','cte','nfse'].includes(clientRoute.tab) ? clientRoute.tab : clientRoute.module, clientRoute?.step);
   } else $('companyModuleSidebar').replaceChildren();
   setPortalContext(state.view);
   const railLinks = { railHome: 'overview', railClub: 'club', railCompanies: 'companies', railMaxHub: 'maxhub', railTickets: 'chamados' };
@@ -789,7 +783,7 @@ function navigate(view, { replace = false } = {}) {
       showPageAgenda(showAgenda ? $('sectorWorkAgenda') : undefined, showAgenda ? sector.id : undefined);
       ({ fiscal: showFiscalPanel, marketing: showMarketingPanel, rh: showRhPanel, 'sucesso-do-cliente': showCustomerSuccessPanel,
         tecnologia: showTechnologyPanel, diretoria: value => showDossierPanel('diretoria', value) }[sector.id])?.(panel);
-      if (sector.id !== 'sucesso-do-cliente') showSectorSummary(sector, panel);
+      if (sector.id !== 'sucesso-do-cliente' && sector.id !== 'fiscal') showSectorSummary(sector, panel);
     },
   } : null);
   if (!sector) showPageAgenda();
@@ -807,6 +801,16 @@ function navigate(view, { replace = false } = {}) {
   if (clientDetail) {
     if (activeClient?.key === clientRoute.key) renderClientStep();
     else void loadClientDetail(clientRoute.key).catch(displayError);
+  }
+  if (fiscalWorkspace) {
+    const key = clientRoute.key;
+    disposeFiscalWorkspace = mountCompanyFiscal($('view-client-fiscal'), {
+      key, tab: clientRoute.tab, period: clientRoute.period, request,
+      tabUrl: tab => clientUrl(key, 'modulos', tab === 'resumo' ? 'fiscal' : 'fiscal/' + tab),
+      changeUrl: isAdmin() ? '/home#companies/fiscal' : '/setor/fiscal?painel=carteira',
+      profileUrl: isAdmin() ? clientUrl(key) : null,
+      onSessionExpired: displayError,
+    });
   }
   if (state.view === 'company-detail') void loadCompanyDetail().catch(displayError);
   if (!['fiscal', 'marketing', 'sucesso-do-cliente'].includes(state.view) && canUse(state.view, 'workItemRead')) void loadWorkItems(state.view).catch(displayError);
@@ -853,6 +857,7 @@ function showDossierPanel(module, panel) {
   }
 }
 
+let closeFiscalDashboard;
 let fiscalPanel;
 let fiscalWorkPage = 1;
 let fiscalPortfolioPage = 1;
@@ -865,6 +870,21 @@ const fiscalPanels = {
 function showFiscalPanel(panel) {
   if (panel !== fiscalPanel) fiscalWorkPage = 1;
   fiscalPanel = panel;
+  const dashboard = $('fiscalDashboard');
+  dashboard.hidden = panel !== 'overview';
+  if (!dashboard.hidden) {
+    document.title = 'Painel Tributário · Fiscal | Central Maximum';
+    closeFiscalDashboard ??= mountFiscalDashboard(dashboard, {
+      request, clientDocumentLabel, clientUrl,
+      canRead: canUse('fiscal', 'fiscalDocumentsRead'),
+      canReadWork: canUse('fiscal', 'workItemRead'),
+      goTo: area => sectorNavigation.selectPanel(area),
+      onUnauthorized: displayError,
+    });
+  } else if (closeFiscalDashboard) {
+    closeFiscalDashboard();
+    closeFiscalDashboard = undefined;
+  }
   const work = panel === 'obrigacoes' || panel === 'entregas';
   $('fiscalWorkBoard').hidden = !work;
   $('newFiscalObligation').hidden = panel !== 'obrigacoes' || !canUse('fiscal', 'workItemCreate');
@@ -1347,8 +1367,8 @@ function renderFiscalCompanyQuickList() {
     main.append(node('span', 'row-avatar teal', initials(company.name)), info);
     row.append(main);
     if (canUse('fiscal', 'fiscalDocumentsRead')) {
-      const link = node('a', 'text-button', 'Ver NFS-e ↗');
-      link.href = viewUrl(`company-${company.cnpj}`);
+      const link = node('a', 'text-button', 'Abrir Fiscal ↗');
+      link.href = clientUrl(company.cnpj, 'modulos', 'fiscal');
       row.append(link);
     }
     target.append(row);
@@ -1362,6 +1382,11 @@ let activeClient;
 let clientRequest = 0;
 let disposeApplication;
 let disposeConsultation;
+let disposeFiscalWorkspace;
+function closeFiscalWorkspace() {
+  disposeFiscalWorkspace?.();
+  disposeFiscalWorkspace = undefined;
+}
 function disposeCompanyApp() {
   disposeConsultation?.();
   disposeConsultation = undefined;
@@ -1419,9 +1444,9 @@ function renderClientHeading(client) {
   $('clientRecordSince').textContent = client.createdAt ? dateLabel(client.createdAt) : 'Não informada';
   $('clientDetailStatus').className = `status-pill ${client.active === false ? 'status-warning' : 'status-ok'}`;
   $('clientDetailStatus').textContent = client.active === false ? 'Inativo' : 'Ativo';
-  $('clientFiscalLink').hidden = !fiscal;
+  $('clientFiscalLink').hidden = false;
   $('clientStaffPortfolio').hidden = !fiscal;
-  $('clientFiscalLink').href = fiscal ? viewUrl(`company-${fiscal}`) : '/setor/fiscal';
+  $('clientFiscalLink').href = clientUrl(client.id, 'modulos', 'fiscal');
   renderClientProfile($('clientProfile'), client);
 }
 
@@ -2071,12 +2096,16 @@ async function loadCompanySummary(companyCnpj) {
   }
   table.append(head, body); scroll.append(table); target.append(scroll);
 }
-function nfseRoleLabel(role) { return ['issued', 'provider'].includes(role) ? 'Prestada' : ['received', 'recipient'].includes(role) ? 'Tomada' : 'NFS-e'; }
+function nfseRoleLabel(role) {
+  const labels = { issued: 'Prestada', provider: 'Prestada', received: 'Tomada', recipient: 'Tomada', intermediary: 'Intermediada' };
+  return labels[role] || 'NFS-e';
+}
 function nfseStatusLabel(status) {
   const value = String(status || '').toLowerCase();
   if (['cancelled', 'canceled', 'cancelada'].includes(value)) return 'Cancelada';
   if (['active', 'authorized', 'valid', 'normal', 'autorizada'].includes(value)) return 'Válida';
-  return status || 'Situação indisponível';
+  if (value === 'substituted') return 'Substituída';
+  return status && value !== 'unknown' ? status : 'Situação indisponível';
 }
 function openNfseDetails(doc) {
   const fields = $('nfseDetailFields');
@@ -2086,6 +2115,7 @@ function openNfseDetails(doc) {
     ['Chave', doc.documentKey || doc.accessKey], ['Número', doc.number],
     ['Emissão', doc.issuedAt ? dateLabel(doc.issuedAt) : null], ['Competência', doc.competence ? monthLabel(doc.competence) : null],
     ['Prestador', doc.providerCnpj ? cnpjLabel(doc.providerCnpj) : null], ['Tomador', doc.recipientCnpj ? cnpjLabel(doc.recipientCnpj) : null],
+    ['Intermediário', doc.intermediaryCnpj ? cnpjLabel(doc.intermediaryCnpj) : null],
     ['Valor', moneyLabel(doc.amountCents)], ['Código do município', doc.municipalityCode], ['NSU', doc.nsu],
   ];
   for (const [label, value] of rows) {
@@ -2170,10 +2200,9 @@ async function loadFiscalDocuments() {
     main.append(node('span', 'row-avatar', '▤'), info);
     const side = node('div', 'row-aside');
     side.append(node('small', '', doc.receivedAt ? dateLabel(doc.receivedAt) : 'Data indisponível'));
-    if (doc.source === 'NFSE' && canUse('fiscal', 'fiscalDocumentsRead')) {
-      const open = node('button', 'text-button', 'Abrir empresa ↗');
-      open.type = 'button';
-      open.addEventListener('click', () => navigate(`company-${doc.companyCnpj}`));
+    if (doc.companyCnpj && canUse('fiscal', 'fiscalDocumentsRead')) {
+      const open = node('a', 'text-button', 'Abrir Fiscal ↗');
+      open.href = clientUrl(doc.companyCnpj, 'modulos', 'fiscal');
       side.append(open);
     }
     row.append(main, side);
@@ -2323,8 +2352,8 @@ const companyDirectory = mountCompanyDirectory({
     clientListRequest++;
     Object.assign(record, changes);
     renderCompanies();
-    if (changes.active === false) {
-      notice('Cadastro desativado.');
+    if (typeof changes.active === 'boolean') {
+      notice(changes.active ? 'Cadastro reativado.' : 'Cadastro desativado.');
       void Promise.all([loadCompanies(), loadDashboard()]).catch(displayError);
     }
   },

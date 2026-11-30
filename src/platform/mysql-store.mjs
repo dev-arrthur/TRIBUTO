@@ -653,7 +653,7 @@ export class PlatformMySqlStore {
       nsu: String(row.last_nsu), documentKey: row.document_key,
       sha256: row.metadata_sha256, receivedAt: sqlDate(row.received_at), updatedAt: sqlDate(row.updated_at),
       issuedAt: sqlDate(row.issued_at), competence: row.competence, number: row.number,
-      providerCnpj: row.provider_cnpj, recipientCnpj: row.recipient_cnpj,
+      providerCnpj: row.provider_cnpj, recipientCnpj: row.recipient_cnpj, intermediaryCnpj: row.intermediary_cnpj ?? null,
       amountCents: sqlMoney(row.amount_cents),
       status: row.status || 'unknown', municipalityCode: row.municipality_code,
       eventType: row.event_type };
@@ -671,7 +671,8 @@ export class PlatformMySqlStore {
       params.push(month);
     }
     if (role) {
-      predicates.push(`${role === 'issued' ? 'provider_cnpj' : 'recipient_cnpj'} = ?`);
+      const column = { issued: 'provider_cnpj', received: 'recipient_cnpj', intermediary: 'intermediary_cnpj' }[role];
+      predicates.push(`${column} = ?`);
       params.push(cnpj);
     }
     if (status) { predicates.push('COALESCE(status, \'unknown\') = ?'); params.push(status); }
@@ -679,7 +680,7 @@ export class PlatformMySqlStore {
       ORDER BY issued_at DESC, updated_at DESC, id DESC LIMIT ? OFFSET ?`,
     [...params, limit + 1, (page - 1) * limit]);
     return { documents: rows.slice(0, limit).map((row) => ({ ...this.mapFiscalDocument(row),
-      role: role || (row.provider_cnpj === cnpj ? 'issued' : row.recipient_cnpj === cnpj ? 'received' : 'unknown')
+      role: role || (row.provider_cnpj === cnpj ? 'issued' : row.recipient_cnpj === cnpj ? 'received' : row.intermediary_cnpj === cnpj ? 'intermediary' : 'unknown')
     })), hasMore: rows.length > limit, page };
   }
 

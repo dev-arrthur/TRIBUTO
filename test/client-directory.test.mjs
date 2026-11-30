@@ -37,7 +37,7 @@ test('carteira é só elegibilidade; responsáveis explícitos servem para PF ou
   const path = '/clients/' + pf.id + '/responsibles';
   const before = await call(router, '/clients');
   assert.ok(before.data.clients.every(c => !c.responsibles.length));
-  assert.deepEqual(before.data.permissions, { edit: true, assign: true, deactivate: true });
+  assert.deepEqual(before.data.permissions, { edit: true, assign: true, deactivate: true, reactivate: true });
   const options = (await call(router, path)).data;
   assert.deepEqual(options.portfolioIds, []);
   assert.deepEqual((await call(router, '/clients/' + pj.id + '/responsibles')).data.portfolioIds, [member._id]);
@@ -52,21 +52,21 @@ test('carteira é só elegibilidade; responsáveis explícitos servem para PF ou
   await assert.rejects(call(router, path, 'PUT', { userIds: [randomUUID()] }), { status: 400 });
   await assert.rejects(call(router, path, 'PUT', { userIds: [], revision: options.revision }), { status: 409 });
   await assert.rejects(call(router, path, 'PUT', { userIds: [member._id, member._id] }), { status: 400 });
-  for (const [route, method] of [[path, 'GET'], [path, 'PUT'], ['/clients', 'GET'], ['/clients/' + pj.id, 'PATCH'], ['/clients/' + pj.id + '/deactivate', 'POST']]) {
+  for (const [route, method] of [[path, 'GET'], [path, 'PUT'], ['/clients', 'GET'], ['/clients/' + pj.id, 'PATCH'], ['/clients/' + pj.id + '/deactivate', 'POST'], ['/clients/' + pj.id + '/reactivate', 'POST']]) {
     await assert.rejects(call(router, route, method, {}, member), { status: 403 });
   }
   await call(router, path, 'PUT', { userIds: [], revision: saved.revision });
   assert.deepEqual((await call(router, path)).data.assignedIds, []);
 });
 
-test('bloqueio administrativo preserva cadastro incompleto, revoga o APP e é idempotente', async () => {
+test('desativar e reativar preservam cadastro incompleto e não reabilitam credenciais revogadas', async () => {
   for (const initial of [pj, pf]) {
     const client = { ...initial };
     const sqlWrites = [], actions = [];
     const connection = { execute: async (sql, params) => { sqlWrites.push([sql, params]); } };
     const clients = new ClientMySqlStore({ transaction: work => work(connection),
       insertAudit: async (conn, action, actor, id) => {
-        assert.equal(conn, connection); actions.push({ action, actor, id }); client.active = false;
+        assert.equal(conn, connection); actions.push({ action, actor, id }); client.active = action === 'client.reactivate';
       } });
     clients.find = async (conn, id, byId, lock) => {
       assert.equal(conn, connection); assert.ok(byId && lock);
@@ -85,5 +85,16 @@ test('bloqueio administrativo preserva cadastro incompleto, revoga o APP e é id
     await call(router, url, 'POST');
     assert.equal(actions.length, 2);
     await assert.rejects(call(router, '/clients/' + randomUUID() + '/deactivate', 'POST'), { status: 404 });
+    const reactivate = '/clients/' + client.id + '/reactivate';
+    const initialWrites = sqlWrites.length;
+    assert.deepEqual((await call(router, reactivate, 'POST')).data.client, { id: client.id, active: true });
+    await call(router, reactivate, 'POST');
+    assert.deepEqual(actions.map(a => a.action), ['revoked', 'client.deactivate', 'client.reactivate']);
+    const updates = sqlWrites.slice(initialWrites);
+    assert.equal(updates.length, initialWrites);
+    assert.ok(updates.every(([sql, values]) => /^UPDATE platform_(companies|client_profiles) SET active=\?/.test(sql) && values[0] === 1 && values[1] === client.id));
+    await assert.rejects(call(router, '/clients/' + randomUUID() + '/reactivate', 'POST'), { status: 404 });
+    await assert.rejects(call(router, reactivate, 'GET'), { status: 405 });
+    await assert.rejects(call(router, reactivate, 'POST', {}, { ...admin, active: false }), { status: 403 });
   }
 });

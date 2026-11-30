@@ -51,6 +51,28 @@ function unpackXml(encoded) {
   return xml;
 }
 
+// The registered event wraps the original request. A request on its own does
+// not prove that the tax authority registered a cancellation.
+function registeredEvent(parsed, documentKey, nsu) {
+  const info = parsed.evento?.infEvento;
+  const request = info?.pedRegEvento?.infPedReg;
+  ensure(request?.chNFSe === documentKey, 'Evento registrado não referencia a chave informada');
+  const tags = Object.keys(request).filter(name => /^e\d{6}$/.test(name));
+  ensure(tags.length === 1 && !Array.isArray(request[tags[0]]), 'Tipo de evento ADN ambíguo');
+  const code = tags[0].slice(1);
+  const sequence = text(info.nSeqEvento);
+  ensure(sequence && /^\d{1,3}$/.test(sequence) && Number(sequence) > 0
+    && info['@_Id'] === 'EVT' + documentKey + code + sequence.padStart(3, '0'),
+  'Identificador de evento não confere com a NFS-e, tipo ou sequência');
+  let eventType;
+  if (['101101', '105104', '305101'].includes(code)) eventType = 'cancelled';
+  else if (code === '105102') eventType = 'substituted';
+  else if (['101103', '105105', '202201', '203202', '204203', '205204', '202205',
+    '203206', '204207', '205208', '305102', '305103'].includes(code)) eventType = 'other';
+  else throw new AdnFormatError('Tipo de DF-e sem mapeamento para este evento; NSU preservado');
+  return { nsu, documentKey, eventType, status: eventType === 'other' ? 'unknown' : eventType };
+}
+
 /**
  * Parse only the standard national NFS-e layout. If a source changes its
  * envelope or XML, stop at that NSU and investigate instead of skipping it.
@@ -61,7 +83,7 @@ export function metadataFromAdnItem(item, companyCnpj) {
   const nsu = text(item.NSU);
   ensure(NSU.test(nsu || '') && nsu !== '0', 'NSU do documento inválido');
   const type = text(item.TipoDocumento);
-  if (type !== 'NFSE') throw new AdnFormatError(`Tipo de DF-e ainda não mapeado: ${type || 'desconhecido'}. NSU preservado.`);
+  if (type !== 'NFSE' && type !== 'EVENTO') throw new AdnFormatError('Tipo de DF-e ainda não mapeado; NSU preservado');
   const documentKey = text(item.ChaveAcesso);
   ensure(ACCESS_KEY.test(documentKey || ''), 'Chave nacional da NFS-e inválida');
   const xml = unpackXml(item.ArquivoXml);
@@ -70,6 +92,7 @@ export function metadataFromAdnItem(item, companyCnpj) {
     parseTagValue: false, parseAttributeValue: false, processEntities: false,
     numberParseOptions: { leadingZeros: false },
   }).parse(xml);
+  if (type === 'EVENTO') return registeredEvent(parsed, documentKey, nsu);
   const info = parsed?.NFSe?.infNFSe;
   ensure(info && typeof info === 'object', 'infNFSe não encontrado no XML');
   const id = text(info['@_Id']);
@@ -77,32 +100,44 @@ export function metadataFromAdnItem(item, companyCnpj) {
   const dps = info.DPS?.infDPS;
   const number = text(info.nNFSe);
   ensure(number && /^\d{1,20}$/.test(number), 'Número da NFS-e inválido');
-  const rawIssuedAt = dps?.dhEmi ?? info.dhProc;
+  const rawIssuedAt = info.dhProc ?? dps?.dhEmi;
   const issuedAt = date(rawIssuedAt);
   const rawCompetence = text(dps?.dCompet);
-  const competence = rawCompetence && /^\d{4}-\d{2}(?:-\d{2})?$/.test(rawCompetence) ? rawCompetence.slice(0, 7) : String(rawIssuedAt).slice(0, 7);
-  const providerCnpj = onlyDigits(info.emit?.CNPJ ?? info.emit?.CPF ?? dps?.prest?.CNPJ ?? dps?.prest?.CPF, [11, 14]);
-  const recipientCnpj = onlyDigits(dps?.toma?.CNPJ ?? dps?.toma?.CPF, [11, 14]);
-  ensure(providerCnpj && (providerCnpj === companyCnpj || recipientCnpj === companyCnpj), 'NFS-e não referencia o CNPJ consultado');
+  const competence = rawCompetence && /^\d{4}-\d{2}(?:-\d{2})?$/.test(rawCompetence) ? rawCompetence.slice(0, 7) : String(dps?.dhEmi ?? rawIssuedAt).slice(0, 7);
+  const identifier = party => onlyDigits(party?.CNPJ ?? party?.CPF, [11, 14]);
+  const issuer = identifier(info.emit);
+  const issuerRole = dps?.tpEmit ?? '1';
+  const providerCnpj = identifier(dps?.prest) ?? (issuerRole === '1' ? issuer : null);
+  const recipientCnpj = identifier(dps?.toma) ?? (issuerRole === '2' ? issuer : null);
+  const intermediaryCnpj = identifier(dps?.interm) ?? (issuerRole === '3' ? issuer : null);
+  ensure([providerCnpj, recipientCnpj, intermediaryCnpj].includes(companyCnpj), 'NFS-e não referencia o CNPJ consultado');
   const amountCents = cents(info.valores?.vLiq);
   const municipalityCode = onlyDigits(info.cLocEmi ?? dps?.cLocEmi, [7]);
-  // Status is active at issuance; subsequent EVENTO items need separate
-  // reconciliation and are never silently accepted as active invoices.
   return {
     nsu, documentKey, number, issuedAt, competence, providerCnpj, recipientCnpj,
+    ...(intermediaryCnpj ? { intermediaryCnpj } : {}),
     amountCents, status: 'active', municipalityCode, eventType: 'issued',
   };
 }
 
 function errorCodes(body) {
   const list = body?.Erros;
-  return Array.isArray(list) ? list.map((entry) => text(entry?.Codigo)).filter(Boolean) : [];
+  if (list == null) return [];
+  ensure(Array.isArray(list), 'Lista de erros do ADN inválida');
+  return list.map(entry => {
+    const code = text(entry?.Codigo);
+    ensure(code && /^E\d{3,5}$/.test(code), 'Código de erro do ADN desconhecido');
+    return code;
+  });
 }
 
 export function interpretAdnResponse(statusCode, body, companyCnpj) {
   ensure(body && typeof body === 'object' && !Array.isArray(body), 'Resposta JSON do ADN desconhecida');
   const errors = errorCodes(body);
-  if (statusCode === 404 && errors.length > 0 && errors.every((code) => ['E2220', 'E2230'].includes(code))) return { kind: 'no_document' };
+  const noDocuments = text(body.StatusProcessamento)?.replace(/_/g, '').toLowerCase() === 'nenhumdocumentolocalizado';
+  const empty = !body.DFe && (!Object.hasOwn(body, 'LoteDFe') || body.LoteDFe === null || (Array.isArray(body.LoteDFe) && !body.LoteDFe.length));
+  if (empty && [200, 404].includes(statusCode) && (errors.length > 0 || noDocuments)
+    && errors.every(code => ['E2220', 'E2230'].includes(code))) return { kind: 'no_document' };
   if (statusCode !== 200 || errors.length) {
     const code = errors[0] ?? `HTTP_${statusCode}`;
     throw new AdnFormatError(`ADN não confirmou a consulta (${code}); NSU preservado`);
@@ -112,7 +147,7 @@ export function interpretAdnResponse(statusCode, body, companyCnpj) {
   ensure(items && items.length > 0 && items.length <= 50, 'Documento ausente ou formato de resposta desconhecido');
   const documents = items.map((item) => metadataFromAdnItem(item, companyCnpj));
   for (let i = 1; i < documents.length; i++) ensure(BigInt(documents[i].nsu) === BigInt(documents[i - 1].nsu) + 1n, 'Lote ADN com intervalo de NSU não contínuo; NSU preservado');
-  return { kind: 'documents', authorization: body.TipoConsulta, documents };
+  return { kind: 'documents', companyCnpj, authorization: body.TipoConsulta, documents };
 }
 
 /** Build a stable, retryable transport batch without forwarding the XML. */
@@ -125,7 +160,13 @@ export function batchFromAdn(companyCnpj, expectedNsu, result) {
   for (let i = 0; i < result.documents.length; i++) {
     const doc = result.documents[i];
     ensure(BigInt(doc.nsu) === BigInt(firstNsu) + BigInt(i), 'Resposta ADN contém lacuna; cursor preservado');
-    ensure(doc.providerCnpj === companyCnpj || doc.recipientCnpj === companyCnpj, 'Documento fora do CNPJ consultado');
+    // Event XML identifies the note and its author, who may be a municipality
+    // or proxy. Scope comes from the authenticated distribution for this CNPJ.
+    if (doc.eventType === 'issued') {
+      ensure([doc.providerCnpj, doc.recipientCnpj, doc.intermediaryCnpj].includes(companyCnpj), 'Documento fora do CNPJ consultado');
+    } else {
+      ensure(result.companyCnpj === companyCnpj, 'Evento fora do CNPJ consultado');
+    }
   }
   return {
     batchId: `adn-${companyCnpj}-${firstNsu}-${lastNsu}`, companyCnpj,
@@ -134,17 +175,32 @@ export function batchFromAdn(companyCnpj, expectedNsu, result) {
   };
 }
 
-/** One read-only request over mutual TLS, with fixed official hosts. */
-export async function queryAdnDfe({ environment = 'restricted', pfxPath, passphrase, companyCnpj, nsu }) {
+/** Read the next distribution page, with an exact-NSU fallback for oversized pages. */
+export async function queryAdnDfe({ environment = 'restricted', pfxPath, passphrase, companyCnpj, nsu }, request = https.request) {
   ensure(Object.hasOwn(ORIGINS, environment), 'Ambiente ADN não permitido');
   ensure(CNPJ.test(companyCnpj || '') && NSU.test(nsu || '') && typeof pfxPath === 'string' && pfxPath.length > 0, 'Parâmetros de consulta inválidos');
   ensure(typeof passphrase === 'string' && passphrase.length > 0, 'Senha do A1 ausente');
-  const stat = await readFile(pfxPath);
-  ensure(stat.length > 0 && stat.length <= 256_000, 'A1 inválido ou excessivamente grande');
-  const url = new URL(`/contribuintes/DFe/${nsu}?cnpjConsulta=${companyCnpj}`, ORIGINS[environment]);
+  const pfx = await readFile(pfxPath);
+  ensure(pfx.length > 0 && pfx.length <= 256_000, 'A1 inválido ou excessivamente grande');
+  const params = { origin: ORIGINS[environment], request, companyCnpj, pfx, passphrase };
+  try { return await readAdnPage(params, nsu, true); }
+  catch (error) {
+    if (error.code !== 'ADN_LARGE_PAGE') throw error;
+    const next = String(BigInt(nsu) + 1n);
+    ensure(NSU.test(next), 'Limite da sequência ADN alcançado');
+    const result = await readAdnPage(params, next, false);
+    if (result.kind === 'documents') {
+      ensure(result.documents.length === 1 && result.documents[0].nsu === next, 'ADN não devolveu o NSU individual solicitado');
+    }
+    return result;
+  }
+}
+
+function readAdnPage({ origin, request: send, companyCnpj, pfx, passphrase }, nsu, batch) {
+  const url = new URL(`/contribuintes/DFe/${nsu}?cnpjConsulta=${companyCnpj}&lote=${batch}`, origin);
   return new Promise((resolve, reject) => {
-    const request = https.request(url, {
-      agent: false, signal: AbortSignal.timeout(TIMEOUT_MS), method: 'GET', pfx: stat, passphrase, minVersion: 'TLSv1.2', rejectUnauthorized: true,
+    const request = send(url, {
+      agent: false, signal: AbortSignal.timeout(TIMEOUT_MS), method: 'GET', pfx, passphrase, minVersion: 'TLSv1.2', rejectUnauthorized: true,
       timeout: TIMEOUT_MS, headers: { Accept: 'application/json', 'Accept-Encoding': 'identity' },
     }, (response) => {
       if (response.statusCode >= 300 && response.statusCode < 400) {
@@ -165,8 +221,11 @@ export async function queryAdnDfe({ environment = 'restricted', pfxPath, passphr
       const chunks = []; let size = 0;
       response.on('data', (chunk) => {
         size += chunk.length;
-        if (size > MAX_RESPONSE_BYTES) response.destroy(new AdnFormatError('Resposta ADN acima do limite'));
-        else chunks.push(chunk);
+        if (size > MAX_RESPONSE_BYTES) {
+          const error = new AdnFormatError('Resposta ADN acima do limite');
+          if (batch && response.statusCode === 200) error.code = 'ADN_LARGE_PAGE';
+          response.destroy(error);
+        } else chunks.push(chunk);
       });
       response.on('error', reject);
       response.on('end', () => {

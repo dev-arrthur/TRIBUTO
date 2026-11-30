@@ -39,6 +39,7 @@ export function validateBatch(body) {
   const documents = body.documents.map((entry, index) => {
     required(entry, entry && typeof entry === 'object' && !Array.isArray(entry), `documents[${index}]`);
     const allowed = new Set(['nsu', 'documentKey', 'number', 'issuedAt', 'competence', 'providerCnpj', 'recipientCnpj', 'amountCents', 'status', 'municipalityCode', 'eventType']);
+    if (source === 'NFSE') allowed.add('intermediaryCnpj');
     required(entry, Object.keys(entry).every(key => allowed.has(key)), `documents[${index}] (somente metadados; XML não é aceito)`);
     const nsu = required(entry.nsu, NSU.test(entry.nsu) && BigInt(entry.nsu) >= BigInt(firstNsu) && BigInt(entry.nsu) <= BigInt(lastNsu), `documents[${index}].nsu`);
     const documentKey = required(entry.documentKey, typeof entry.documentKey === 'string' && (source === 'NFSE' ? /^\d{50}$/ : /^\d{44}$/).test(entry.documentKey), `documents[${index}].documentKey`);
@@ -60,11 +61,13 @@ export function validateBatch(body) {
     const party = (value, name) => required(value, value === null || (typeof value === 'string' && /^(\d{11}|\d{14})$/.test(value)), `documents[${index}].${name}`);
     const providerCnpj = party(entry.providerCnpj, 'providerCnpj');
     const recipientCnpj = party(entry.recipientCnpj, 'recipientCnpj');
-    required(entry, providerCnpj === companyCnpj || recipientCnpj === companyCnpj, `documents[${index}] (empresa fora da nota)`);
+    const intermediaryCnpj = party(entry.intermediaryCnpj ?? null, 'intermediaryCnpj');
+    required(entry, [providerCnpj, recipientCnpj, intermediaryCnpj].includes(companyCnpj), `documents[${index}] (empresa fora da nota)`);
     const amountCents = required(entry.amountCents, Number.isSafeInteger(entry.amountCents) && entry.amountCents >= 0, `documents[${index}].amountCents`);
     const status = required(entry.status, STATUSES.has(entry.status), `documents[${index}].status`);
     const municipalityCode = required(entry.municipalityCode, entry.municipalityCode === null || (typeof entry.municipalityCode === 'string' && /^\d{7}$/.test(entry.municipalityCode)), `documents[${index}].municipalityCode`);
-    const normalized = { nsu, documentKey, number, issuedAt, competence, providerCnpj, recipientCnpj, amountCents, status, municipalityCode, eventType };
+    const normalized = { nsu, documentKey, number, issuedAt, competence, providerCnpj, recipientCnpj, amountCents, status, municipalityCode, eventType,
+      ...(intermediaryCnpj ? { intermediaryCnpj } : {}) };
     return { ...normalized, metadataSha256: sha256(JSON.stringify(normalized)) };
   });
   const nsus = new Set(documents.map(item => item.nsu));

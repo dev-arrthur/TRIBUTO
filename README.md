@@ -8,11 +8,13 @@ Painel consultivo em **Hostinger Web Apps (Node.js)**, API e agente para o servi
 | --- | --- | --- |
 | Acesso | Primeiro administrador, login, sessões, troca de senha, permissões por módulo e empresa, trilha de auditoria. | Processo de convites/recuperação, se desejado. |
 | Empresas e clientes | Cadastro PJ/PF em seis etapas, contatos, inscrições, cofre A1, módulos, janelas fiscais e ativação individual em `/cliente`. | Importação da carteira e implementação dos módulos do Portal do Cliente. |
-| Fiscal | API de metadados com checkpoint e histórico de eventos; listagem de NFS-e por empresa; resumo mensal de prestadas/tomadas, valores e cancelamentos; sinal de cobertura. | Homologar conector de coleta autorizado, conciliação com fonte independente, fluxos de solicitação de cancelamento e análise IBS/CBS. |
+| Fiscal | Painel Tributário da carteira, documentos por estabelecimento, situação das coletas, histórico de eventos e pendências recebidas. | Homologar o acesso ao ADN no servidor Windows e definir a origem das CNDs e pendências da Maximum. |
 | DP, Contábil, Societário, Financeiro e Gestão | Espaços, atividades e permissões separados. | Fluxos específicos de cada departamento. |
 | Agente | Importação automática de exportações por CNPJ, coleta de NFS-e pelo ADN com A1 local, fila de reenvio e confirmação dos lotes. | Configurar as fontes autorizadas e validar a operação com os CNPJs do escritório. |
 
-Na ficha de cada empresa, os módulos Fiscal e Pendências mostram os dados recebidos e a data da última coleta. O agente Windows pode importar exportações de notas, CNDs e pendências de um sistema autorizado. Para NFS-e nacional, também pode consultar o ADN com o A1 local. A ativação depende da configuração e da homologação das fontes do escritório. [Configuração das exportações](docs/AGENT.md) · [Configuração do ADN](docs/ADN.md)
+Em **Empresas & Clientes → ficha da empresa → Módulos → Fiscal**, a equipe consulta notas e pendências do estabelecimento. O **Painel Tributário** no setor Fiscal organiza a carteira conforme as evidências recebidas. A quantidade de notas de uma empresa não determina sua regularidade.
+
+Para NFS-e nacional, o agente Windows consulta o ADN com certificado A1 local. O agente também pode ler exportações autorizadas de NF-e, NFC-e, CT-e e pendências. A Central armazena os metadados desses documentos. A consulta pública oficial permite conferir uma NFS-e pela chave de acesso. [Configuração das exportações](docs/AGENT.md) · [Configuração do ADN](docs/ADN.md) · [Consulta Pública da NFS-e](https://www.nfse.gov.br/consultapublica)
 
 ## Arquitetura
 

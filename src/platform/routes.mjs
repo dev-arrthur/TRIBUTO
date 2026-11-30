@@ -304,7 +304,7 @@ async function validateTaskAssignee(store, assigneeId, module, companyCnpj) {
   }
 }
 
-export function createPlatformRouter({ store, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, clientAdmin, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
+export function createPlatformRouter({ store, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, clientAdmin, fiscalReader, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
   function loginKey(req, address) { return sha256(`${req.socket.remoteAddress || 'unknown'}:${address}`); }
   async function startSession(res, user, rememberMe = false) {
     const token = newSecret();
@@ -368,6 +368,9 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       }
       if (smtpNotifications && (route === '/notifications/smtp' || route === '/notifications/smtp/verify')) {
         return await smtpNotifications.handleHttp({ req, res, route, user, send, readBody: body, logger });
+      }
+      if (fiscalReader && (route === '/fiscal/portfolio' || route.startsWith('/fiscal/companies/'))) {
+        return await fiscalReader({ req, res, route, user, send });
       }
       if (clientAdmin && (route === '/clients' || route.startsWith('/clients/'))) {
         return await clientAdmin.handleHttp({ req, res, route, user, send, readBody: body, requireAdmin, logger });
@@ -440,7 +443,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         const requestedMonth = month(query.get('month'), 'month');
         const role = query.get('role');
         const status = query.get('status');
-        check(role === null || ['issued', 'received'].includes(role), 'role');
+        check(role === null || ['issued', 'received', 'intermediary'].includes(role), 'role');
         check(status === null || ['active', 'cancelled', 'substituted', 'unknown'].includes(status), 'status');
         const page = pageNumber(query, 'page', 1, 1000);
         const limit = pageNumber(query, 'limit', 50, 100);

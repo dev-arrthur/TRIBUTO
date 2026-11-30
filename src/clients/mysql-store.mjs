@@ -321,18 +321,18 @@ export class ClientMySqlStore {
     });
   }
 
-  async deactivate(id, actorId, revokeAccess) {
+  async setActive(id, active, actorId, revokeAccess) {
     return this.platformStore.transaction(async connection => {
       const current = await this.find(connection, id, true, true);
       if (!current) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
-      if (current.active) {
+      if (current.active !== active) {
         // Legacy PJ records need no completed profile or newly generated profile fields.
-        if (current.cnpj) await connection.execute('UPDATE platform_companies SET active=0 WHERE id=?', [id]);
-        await connection.execute('UPDATE platform_client_profiles SET active=0, updated_at=UTC_TIMESTAMP(3) WHERE id=? OR fiscal_cnpj=?', [id, current.cnpj]);
-        await revokeAccess(connection, current.id, actorId);
-        await this.platformStore.insertAudit(connection, 'client.deactivate', actorId, current.id);
+        if (current.cnpj) await connection.execute('UPDATE platform_companies SET active=? WHERE id=?', [Number(active), id]);
+        await connection.execute('UPDATE platform_client_profiles SET active=?, updated_at=UTC_TIMESTAMP(3) WHERE id=? OR fiscal_cnpj=?', [Number(active), id, current.cnpj]);
+        if (!active) await revokeAccess(connection, current.id, actorId);
+        await this.platformStore.insertAudit(connection, active ? 'client.reactivate' : 'client.deactivate', actorId, current.id);
       }
-      return { id: current.id, active: false };
+      return { id: current.id, active };
     });
   }
 

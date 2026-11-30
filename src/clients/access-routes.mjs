@@ -98,7 +98,7 @@ function portalIdentity(client) {
 
 function portalDocumentView(document, cnpj) {
   const { number, issuedAt, competence, status, amountCents } = document;
-  const direction = document.providerCnpj === cnpj ? 'issued' : document.recipientCnpj === cnpj ? 'received' : null;
+  const direction = document.providerCnpj === cnpj ? 'issued' : document.recipientCnpj === cnpj ? 'received' : document.intermediaryCnpj === cnpj ? 'intermediary' : null;
   return { number, issuedAt, competence, status, amountCents, direction };
 }
 

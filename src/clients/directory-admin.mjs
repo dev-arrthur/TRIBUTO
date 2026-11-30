@@ -15,7 +15,7 @@ const activePeople = 'u.active=1';
 
 export function directoryPermissions(user) {
   const admin = user?.role === 'admin' && user.active !== false;
-  return { edit: admin, deactivate: admin, assign: admin };
+  return { edit: admin, deactivate: admin, reactivate: admin, assign: admin };
 }
 
 export function requireDirectoryPermission(user, permission) {

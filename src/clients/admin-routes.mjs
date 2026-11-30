@@ -8,7 +8,7 @@ import { clientFields, companyGroupNames } from './profile-fields.mjs';
 
 const CLIENT = /^\/clients\/(\d{11}|[a-z\d]{12}\d{2}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i;
 
-const directoryAction = /^\/clients\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(deactivate|responsibles)$/i;
+const directoryAction = /^\/clients\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(deactivate|reactivate|responsibles)$/i;
 
 export function createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore }) {
   async function withCertificate(client) {
@@ -36,9 +36,9 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
         const action = directoryAction.exec(route);
         if (action) {
           const [, id, name] = action;
-          if (name === 'deactivate' && method === 'POST') {
-            requireDirectoryPermission(user, 'deactivate');
-            const client = await clients.deactivate(id, user._id, disableAccess);
+          if ((name === 'deactivate' || name === 'reactivate') && method === 'POST') {
+            requireDirectoryPermission(user, name);
+            const client = await clients.setActive(id, name === 'reactivate', user._id, disableAccess);
             return send(res, 200, { client });
           }
           if (name === 'responsibles' && ['GET', 'PUT'].includes(method)) {
@@ -99,6 +99,7 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
           const input = await readBody(req, 900_000);
           requireDirectoryPermission(user, 'edit');
           if (input.active === false) requireDirectoryPermission(user, 'deactivate');
+          if (input.active === true && !current.active) requireDirectoryPermission(user, 'reactivate');
           const fields = clientFields(input, { partial: true });
           const certificate = await certificates.prepare(input.certificate, current.id);
           const updated = await clients.update(current.id, fields, user._id, {

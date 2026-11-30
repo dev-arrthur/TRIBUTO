@@ -5,13 +5,13 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import { collectFiscalExports } from './fiscal-inbox.mjs';
-import { collectAdnJobs, readAdnConfiguration } from './adn-runner.mjs';
+import { checkAdnAccess, collectAdnJobs, readAdnConfiguration } from './adn-runner.mjs';
 import { collectConsultations } from './consultation-inbox.mjs';
 import path from 'node:path';
 import { validateBatch as validateMetadataBatch } from '../api/validation.mjs';
 
 const consultationReceipts = new Map();
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const MAX_BATCH_FILE_BYTES = 1_000_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const DEFAULT_POLL_MS = 60_000;
@@ -291,12 +291,16 @@ async function oneCycle(config, agentId) {
 }
 
 function usage() {
-  process.stdout.write('Uso: node src/agent/agent.mjs [--once | --enqueue caminho-do-lote.json | --help]\n');
+  process.stdout.write('Uso: node src/agent/agent.mjs [--once | --test-adn CNPJ | --enqueue caminho-do-lote.json | --help]\n');
 }
 
 async function main() {
   const args = process.argv.slice(2);
   if (args.length === 1 && args[0] === '--help') return usage();
+  if (args.length === 2 && args[0] === '--test-adn') {
+    process.stdout.write(await checkAdnAccess(args[1]) + '\n');
+    return;
+  }
   await prepareState();
   if (args.length === 2 && args[0] === '--enqueue') return enqueue(args[1]);
   if (args.length > 1 || (args.length === 1 && args[0] !== '--once')) {

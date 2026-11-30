@@ -18,7 +18,9 @@ export function metadata(doc) {
     amountCents: issued && doc.amountCents != null ? String(doc.amountCents) : null,
     status: doc.status ?? null,
     municipalityCode: issued ? doc.municipalityCode ?? null : null,
-    eventType: doc.eventType ?? null
+    eventType: doc.eventType ?? null,
+    // Keep the digest of existing receipts identical during outbox replays.
+    ...(issued && doc.intermediaryCnpj ? { intermediaryCnpj: doc.intermediaryCnpj } : {})
   };
 }
 
@@ -63,6 +65,11 @@ export class MySqlStore {
       const store = new MySqlStore(pool);
       await pool.query('SELECT 1');
       for (const statement of TRANSPORT_SCHEMA) await pool.query(statement);
+      const [columns] = await pool.query("SHOW COLUMNS FROM documents WHERE Field = 'intermediary_cnpj'");
+      if (!columns.length) {
+        try { await pool.query('ALTER TABLE documents ADD COLUMN intermediary_cnpj VARCHAR(14) CHARACTER SET ascii COLLATE ascii_bin NULL'); }
+        catch (error) { if (error.code !== 'ER_DUP_FIELDNAME') throw error; }
+      }
       return store;
     } catch (error) {
       await pool.end();
@@ -126,9 +133,9 @@ export class MySqlStore {
         const issuedAt = doc.issuedAt ? new Date(doc.issuedAt) : null;
         await connection.execute(`INSERT INTO documents
           (id, company_cnpj, source, document_key, first_nsu, last_nsu, number,
-           issued_at, competence, provider_cnpj, recipient_cnpj, amount_cents, status,
+           issued_at, competence, provider_cnpj, recipient_cnpj, intermediary_cnpj, amount_cents, status,
            municipality_code, event_type, metadata_sha256, received_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON DUPLICATE KEY UPDATE
             last_nsu = VALUES(last_nsu),
             number = COALESCE(VALUES(number), number),
@@ -136,6 +143,7 @@ export class MySqlStore {
             competence = COALESCE(VALUES(competence), competence),
             provider_cnpj = COALESCE(VALUES(provider_cnpj), provider_cnpj),
             recipient_cnpj = COALESCE(VALUES(recipient_cnpj), recipient_cnpj),
+            intermediary_cnpj = COALESCE(VALUES(intermediary_cnpj), intermediary_cnpj),
             amount_cents = COALESCE(VALUES(amount_cents), amount_cents),
             status = CASE
               WHEN VALUES(status) IS NULL OR VALUES(status) = 'unknown' THEN COALESCE(status, VALUES(status))
@@ -148,7 +156,7 @@ export class MySqlStore {
               THEN VALUES(metadata_sha256) ELSE metadata_sha256 END,
             updated_at = VALUES(updated_at)`,
         [documentId, batch.companyCnpj, batch.source, doc.documentKey, doc.nsu, doc.nsu,
-          doc.number, issuedAt, doc.competence, doc.providerCnpj, doc.recipientCnpj, doc.amountCents,
+          doc.number, issuedAt, doc.competence, doc.providerCnpj, doc.recipientCnpj, doc.intermediaryCnpj ?? null, doc.amountCents,
           doc.status, doc.municipalityCode, doc.eventType, hash, receivedAt, receivedAt]);
         await connection.execute(`INSERT INTO document_events
           (id, document_id, company_cnpj, source, nsu, number, issued_at, competence,

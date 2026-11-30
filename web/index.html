@@ -388,6 +388,7 @@
         <section class="view" id="view-maxhub" aria-label="MaxHub" hidden><div id="maxHubRoot"></div></section>
 
         <section class="view" id="view-fiscal" aria-label="Fiscal" hidden>
+          <section id="fiscalDashboard" class="fiscal-dashboard" aria-labelledby="fiscalDashboardTitle" hidden></section>
           <div id="fiscalHeading" class="page-heading" hidden><div><p class="eyebrow">FISCAL</p><h1 id="fiscalTitle">Fiscal</h1><p id="fiscalPanelDescription"></p></div></div>
           <article id="fiscalWorkBoard" class="surface" hidden>
             <div class="work-toolbar"><div class="work-filter"><label for="fiscalWorkCompany">Empresa</label><select id="fiscalWorkCompany"></select></div>
@@ -498,7 +499,7 @@
             <section class="surface client-record" aria-labelledby="clientRecordHeading">
               <div class="surface-header"><h2 id="clientRecordHeading">Dados do cliente</h2><span id="clientDetailStatus" class="status-pill"></span></div>
               <dl class="client-record-data"><div><dt id="clientRecordDocumentLabel">CNPJ</dt><dd id="clientRecordCnpj"></dd></div><div><dt>Cadastrado em</dt><dd id="clientRecordSince"></dd></div></dl>
-              <div class="client-record-actions"><a class="text-button" id="clientFiscalLink" href="/setor/fiscal">Consultar NFS-e ↗</a></div>
+              <div class="client-record-actions"><a class="text-button" id="clientFiscalLink" href="/setor/fiscal">Abrir módulo Fiscal ↗</a></div>
             </section>
             <div id="clientProfile"></div>
             <section id="clientStaffPortfolio" class="surface client-access" aria-labelledby="clientAccessHeading">
@@ -517,6 +518,8 @@
           </div>
         </section>
 
+        <section class="view" id="view-client-fiscal" aria-label="Fiscal da empresa" hidden></section>
+
         <section class="view" id="view-company-detail" aria-labelledby="companyDetailTitle" hidden>
           <div class="company-back"><button id="backToCompanies" type="button" class="text-button">← Voltar às empresas</button></div>
           <div class="page-heading company-heading"><div><p class="eyebrow">FICHA DA EMPRESA · FISCAL</p><h1 id="companyDetailTitle">Empresa</h1><p id="companyDetailCnpj">—</p></div><span class="status-pill status-neutral">NFS-e por CNPJ</span></div>
@@ -527,7 +530,7 @@
             <article class="stat-card"><span class="stat-caption">CANCELADAS NO PERÍODO</span><strong id="nfseCancelledCount">—</strong><span>Conforme os registros recebidos</span></article>
           </div>
           <article class="surface company-section"><div class="surface-header"><div><p class="eyebrow">COMPARAR COMPETÊNCIAS</p><h3>Serviços prestados e tomados</h3></div><div class="company-period"><label>De <input id="nfseSummaryFrom" type="month" aria-label="Competência inicial"></label><label>Até <input id="nfseSummaryTo" type="month" aria-label="Competência final"></label><button id="nfseCompareButton" type="button" class="button button-quiet">Comparar</button></div></div><div id="nfseComparison" class="company-comparison" aria-live="polite"></div><p class="company-disclaimer">Valores consideram apenas notas válidas; as contagens incluem também canceladas. Prestadas e tomadas são visões diferentes, e a diferença entre elas não representa imposto devido. Uma competência sem registros pode indicar falta de cobertura da fonte.</p></article>
-          <article class="surface company-section"><div class="surface-header"><div><p class="eyebrow">NOTAS DE SERVIÇO</p><h3>Chaves e dados da empresa</h3></div><span id="nfseCount" class="list-count">— notas</span></div><div class="nfse-filter-row"><label>Competência <input id="nfseMonthFilter" type="month" aria-label="Filtrar competência das NFS-e"></label><label>Papel <select id="nfseRoleFilter" aria-label="Filtrar papel nas NFS-e"><option value="">Prestadas e tomadas</option><option value="issued">Prestadas</option><option value="received">Tomadas</option></select></label><label>Situação <select id="nfseStatusFilter" aria-label="Filtrar situação das NFS-e"><option value="">Todas</option><option value="active">Válidas</option><option value="cancelled">Canceladas</option></select></label><button id="nfseClearFilters" type="button" class="text-button">Limpar filtros</button></div><div id="nfseCompanyList" class="list-content" aria-live="polite"></div><div id="nfsePagination" class="nfse-pagination" hidden><button id="nfsePreviousPage" type="button" class="button button-quiet">Anterior</button><span id="nfsePageLabel">Página 1</span><button id="nfseNextPage" type="button" class="button button-quiet">Próxima</button></div></article>
+          <article class="surface company-section"><div class="surface-header"><div><p class="eyebrow">NOTAS DE SERVIÇO</p><h3>Chaves e dados da empresa</h3></div><span id="nfseCount" class="list-count">— notas</span></div><div class="nfse-filter-row"><label>Competência <input id="nfseMonthFilter" type="month" aria-label="Filtrar competência das NFS-e"></label><label>Papel <select id="nfseRoleFilter" aria-label="Filtrar papel nas NFS-e"><option value="">Todos os papéis</option><option value="issued">Prestadas</option><option value="received">Tomadas</option><option value="intermediary">Intermediadas</option></select></label><label>Situação <select id="nfseStatusFilter" aria-label="Filtrar situação das NFS-e"><option value="">Todas</option><option value="active">Válidas</option><option value="cancelled">Canceladas</option><option value="substituted">Substituídas</option><option value="unknown">Sem informação</option></select></label><button id="nfseClearFilters" type="button" class="text-button">Limpar filtros</button></div><div id="nfseCompanyList" class="list-content" aria-live="polite"></div><div id="nfsePagination" class="nfse-pagination" hidden><button id="nfsePreviousPage" type="button" class="button button-quiet">Anterior</button><span id="nfsePageLabel">Página 1</span><button id="nfseNextPage" type="button" class="button button-quiet">Próxima</button></div></article>
         </section>
 
         <section class="view" id="view-users" aria-labelledby="usersTitle" hidden>

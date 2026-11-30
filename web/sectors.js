@@ -30,7 +30,7 @@ function activityPanel(sector) {
 }
 
 function sectionOptions(sector) {
-  const options = [{ id: 'overview', label: 'Visão geral' }];
+  const options = [{ id: 'overview', label: sector.id === 'fiscal' ? 'Painel Tributário' : 'Visão geral' }];
   if (sector.id === 'fiscal') {
     if (sector.activities) options.push({ id: 'obrigacoes', label: 'Obrigações' }, { id: 'entregas', label: 'Entregas' });
     options.push({ id: 'carteira', label: 'Minha Carteira' });
@@ -315,7 +315,7 @@ export function mountSectorNavigation() {
     if (context?.id !== sector.id) {
       leave();
       const panel = new URLSearchParams(location.search);
-      expanded = !narrowViewport.matches || (!panel.has('painel') && !panel.has('atividade'));
+      expanded = !narrowViewport.matches || (sector.id !== 'fiscal' && !panel.has('painel') && !panel.has('atividade'));
     }
     context = sector;
     nav.hidden = false;

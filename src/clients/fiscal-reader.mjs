@@ -1,0 +1,205 @@
+import { ApiError } from '../api/validation.mjs';
+import { canAccessCompany, canPerform } from '../platform/policy.mjs';
+import { taxCategories, taxRegularity } from './fiscal-regularity.mjs';
+
+const sources = ['NFE', 'NFCE', 'CTE', 'NFSE'];
+const statuses = ['regular', 'pending', 'overdue', 'unknown'];
+const roles = { issued: 'provider_cnpj', received: 'recipient_cnpj', intermediary: 'intermediary_cnpj' };
+const companyPath = /^\/fiscal\/companies\/(\d{14}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/(summary|issues|documents)(?:\/(NFE|NFCE|CTE|NFSE)\/(\d{44}|\d{50})\/events)?$/;
+const jsonValue = (value, empty) => typeof value === 'string' ? JSON.parse(value) : value ?? empty;
+const asIso = value => value instanceof Date ? value.toISOString() : new Date(value.replace(' ', 'T') + 'Z').toISOString();
+
+function fail(status, code, message) { throw new ApiError(status, code, message); }
+
+function readFilters(req, section) {
+  const query = new URL(req.url, 'http://localhost').searchParams;
+  const keys = {
+    portfolio: ['q', 'status', 'page', 'limit'], events: ['page', 'limit'], summary: ['from', 'to'],
+    documents: ['q', 'from', 'to', 'source', 'status', 'role', 'page', 'limit'], issues: ['category', 'page', 'limit'],
+  }[section];
+  function invalid() { fail(400, 'INVALID_FISCAL_FILTER', 'Revise os filtros da consulta fiscal.'); }
+  if ([...query.keys()].some(key => !keys.includes(key) || query.getAll(key).length !== 1)) invalid();
+  const filters = Object.fromEntries(query);
+  const options = { status: section === 'portfolio' ? statuses : ['active', 'cancelled', 'substituted', 'unknown'],
+    source: sources, role: Object.keys(roles), category: taxCategories };
+  for (const key of Object.keys(options)) {
+    if (filters[key] && !options[key].includes(filters[key])) invalid();
+  }
+  for (const key of ['from', 'to']) if (filters[key] && !/^\d{4}-(0[1-9]|1[0-2])$/.test(filters[key])) invalid();
+  if (filters.from && filters.to && filters.from > filters.to) invalid();
+  filters.q = (filters.q || '').trim();
+  if (filters.q.length > 160) invalid();
+  for (const [key, fallback, max] of [['page', 1, 1000000], ['limit', 25, 100]]) {
+    const raw = filters[key] ?? String(fallback);
+    if (!/^[1-9]\d*$/.test(raw) || Number(raw) > max) invalid();
+    filters[key] = Number(raw);
+  }
+  return filters;
+}
+
+function pageData(rows, { page, limit }, key) {
+  const offset = (page - 1) * limit;
+  return { [key]: rows.slice(offset, offset + limit), total: rows.length, hasMore: offset + limit < rows.length, page };
+}
+
+function searchKey(text) {
+  return String(text ?? '').toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+async function portfolio(store, allowed, filters, now) {
+  const totals = Object.fromEntries(statuses.map(status => [status, 0]));
+  if (allowed && !allowed.length) return { ...pageData([], filters, 'companies'), totals };
+  const scope = allowed ? ' AND c.cnpj IN (' + allowed.map(() => '?').join(',') + ')' : '';
+  // Fetch only the labels and deadlines needed for classification; a source's full export can
+  // also include lengthy notes that the portfolio must not load or disclose.
+  const [rows, standalone] = await Promise.all([
+    store.rows(`SELECT c.id,c.name,c.cnpj,s.category,s.observed_at,
+      JSON_EXTRACT(s.items_json,'$[*].statusLabel') AS labels, JSON_EXTRACT(s.items_json,'$[*].due') AS dues,
+      CASE WHEN JSON_LENGTH(s.items_json)<>COALESCE(JSON_LENGTH(JSON_EXTRACT(s.items_json,'$[*].due')),0)
+        OR JSON_LENGTH(s.items_json)<>COALESCE(JSON_LENGTH(JSON_EXTRACT(s.items_json,'$[*].statusLabel')),0)
+        THEN s.items_json END AS unaligned_items
+      FROM platform_companies c LEFT JOIN platform_client_collected_consultations s
+      ON s.company_cnpj=c.cnpj AND s.category IN ('cnds','tributarias') WHERE c.active=1${scope}`, allowed ?? []),
+    allowed === null ? store.rows(`SELECT id,document_number AS cnpj,COALESCE(legal_name,trade_name,nickname) AS name
+      FROM platform_client_profiles WHERE active=1 AND client_type='pj' AND fiscal_cnpj IS NULL`) : [],
+  ]);
+  const groups = new Map();
+  for (const row of [...rows, ...standalone]) {
+    if (!groups.has(row.cnpj)) groups.set(row.cnpj, { id: row.id, name: row.name, cnpj: row.cnpj, document: row.cnpj, snapshots: new Map() });
+    if (!row.category) continue;
+    const labels = jsonValue(row.labels, []), dues = jsonValue(row.dues, []);
+    groups.get(row.cnpj).snapshots.set(row.category, {
+      collectedAt: asIso(row.observed_at), items: row.unaligned_items ? jsonValue(row.unaligned_items, [])
+        : labels.map((statusLabel, i) => ({ statusLabel, due: dues[i] ?? null })),
+    });
+  }
+  const companies = [];
+  const query = searchKey(filters.q), cnpjQuery = filters.q.replace(/[./\s-]/g, '');
+  for (const { snapshots, ...company } of groups.values()) {
+    const result = taxRegularity(snapshots, now);
+    totals[result.status]++;
+    if (filters.status && filters.status !== result.status) continue;
+    if (query && !searchKey(company.name).includes(query) && !(cnpjQuery && company.cnpj.includes(cnpjQuery.toUpperCase()))) continue;
+    companies.push({ ...company, ...result });
+  }
+  companies.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.id.localeCompare(b.id));
+  return { ...pageData(companies, filters, 'companies'), totals };
+}
+
+async function readSnapshots(store, cnpj) {
+  const result = new Map();
+  if (!cnpj) return result;
+  const rows = await store.rows(`SELECT category,observed_at,provider_name,items_json FROM platform_client_collected_consultations
+    WHERE company_cnpj=? AND category IN ('cnds','tributarias')`, [cnpj]);
+  for (const row of rows) result.set(row.category, {
+    category: row.category, collectedAt: asIso(row.observed_at), source: row.provider_name, items: jsonValue(row.items_json, []),
+  });
+  return result;
+}
+
+function dateScope(filters, params) {
+  const parts = [];
+  if (filters.from) { parts.push('competence >= ?'); params.push(filters.from); }
+  if (filters.to) { parts.push('competence <= ?'); params.push(filters.to); }
+  return parts;
+}
+
+async function documentMetrics(store, cnpj, filters) {
+  const params = [cnpj];
+  const where = ['company_cnpj=?', 'issued_at IS NOT NULL', ...dateScope(filters, params)].join(' AND ');
+  const [counts, checkpoints] = cnpj ? await Promise.all([
+    store.rows(`SELECT source,COUNT(*) AS n,SUM(CASE WHEN status='active' THEN amount_cents ELSE 0 END) AS amount,
+      SUM(CASE WHEN status='cancelled' THEN 1 ELSE 0 END) AS cancelled FROM documents WHERE ${where} GROUP BY source`, params),
+    store.rows('SELECT source,last_nsu,updated_at FROM checkpoints WHERE company_cnpj=?', [cnpj]),
+  ]) : [[], []];
+  return sources.map(source => {
+    const row = counts.find(item => item.source === source);
+    const checkpoint = checkpoints.find(item => item.source === source);
+    return { source, count: row || checkpoint ? Number(row?.n ?? 0) : null,
+      amountCents: row || checkpoint ? String(row?.amount ?? 0) : null,
+      cancelledCount: row || checkpoint ? Number(row?.cancelled ?? 0) : null,
+      lastSeenAt: checkpoint ? asIso(checkpoint.updated_at) : null, lastNsu: checkpoint ? String(checkpoint.last_nsu) : null };
+  });
+}
+
+async function readDocuments(store, cnpj, filters) {
+  if (!cnpj) return pageData([], filters, 'documents');
+  const params = [cnpj];
+  const parts = ['company_cnpj=?', ...dateScope(filters, params)];
+  if (filters.source) { parts.push('source=?'); params.push(filters.source); }
+  if (filters.role) { parts.push(roles[filters.role] + '=?'); params.push(cnpj); }
+  if (filters.status) { parts.push("COALESCE(status,'unknown')=?"); params.push(filters.status); }
+  if (filters.q) {
+    const key = filters.q.replace(/[\s./-]/g, '') || filters.q;
+    parts.push('(LOCATE(?,number)>0 OR LOCATE(?,document_key)>0 OR LOCATE(?,provider_cnpj)>0 OR LOCATE(?,recipient_cnpj)>0 OR LOCATE(?,intermediary_cnpj)>0)');
+    params.push(filters.q, key, key, key, key);
+  }
+  const where = ' FROM documents WHERE ' + parts.join(' AND ');
+  const offset = (filters.page - 1) * filters.limit;
+  const [total, rows] = await Promise.all([
+    store.count('SELECT COUNT(*) AS n' + where, params), store.rows('SELECT *' + where +
+      ' ORDER BY COALESCE(issued_at,updated_at) DESC,id DESC LIMIT ? OFFSET ?', [...params, filters.limit, offset]),
+  ]);
+  const documents = rows.map(row => ({ ...store.mapFiscalDocument(row), eventOnly: !row.issued_at,
+    role: filters.role || Object.keys(roles).find(role => row[roles[role]] === cnpj) || 'unknown' }));
+  return { documents, total, hasMore: offset + rows.length < total, page: filters.page };
+}
+
+async function readEvents(store, cnpj, source, documentKey, { page, limit }) {
+  const document = cnpj && await store.one('SELECT id FROM documents WHERE company_cnpj=? AND source=? AND document_key=?', [cnpj, source, documentKey]);
+  if (!document) fail(404, 'NOT_FOUND', 'Documento não encontrado.');
+  const where = ' FROM document_events WHERE company_cnpj=? AND source=? AND document_id=?';
+  const params = [cnpj, source, document.id];
+  const offset = (page - 1) * limit;
+  const [total, rows] = await Promise.all([
+    store.count('SELECT COUNT(*) AS n' + where, params),
+    store.rows('SELECT nsu,event_type,status,received_at,issued_at' + where + ' ORDER BY nsu DESC LIMIT ? OFFSET ?', [...params, limit, offset]),
+  ]);
+  const events = rows.map(row => ({ nsu: String(row.nsu), eventType: row.event_type, status: row.status,
+    receivedAt: asIso(row.received_at), issuedAt: row.issued_at ? asIso(row.issued_at) : null }));
+  return { events, total, page, hasMore: offset + rows.length < total };
+}
+
+export function createFiscalReader({ clients, certificates, store, clock = () => new Date() }) {
+  return async ({ req, res, route, user, send }) => {
+    if (!canPerform(user, 'fiscal', 'fiscalDocumentsRead')) fail(403, 'FORBIDDEN', 'Sem acesso à consulta fiscal.');
+    if (req.method !== 'GET') fail(405, 'CONSULTATION_READ_ONLY', 'Consulta fiscal disponível apenas para leitura.');
+    if (route === '/fiscal/portfolio') {
+      const allowed = user.role === 'admin' ? null : user.companyCnpjs ?? [];
+      return send(res, 200, await portfolio(store, allowed, readFilters(req, 'portfolio'), clock()));
+    }
+    const match = companyPath.exec(route);
+    if (!match) fail(404, 'NOT_FOUND', 'Consulta não encontrada.');
+    const [, key, action, source, documentKey] = match;
+    if (source && (action !== 'documents' || documentKey.length !== (source === 'NFSE' ? 50 : 44))) {
+      fail(404, 'NOT_FOUND', 'Documento não encontrado.');
+    }
+    const section = source ? 'events' : action;
+    if (/^\d{14}$/.test(key) && !canAccessCompany(user, key)) fail(403, 'FORBIDDEN', 'Sem acesso ao Fiscal desta empresa.');
+    const client = await clients.get(key);
+    if (!client || !canAccessCompany(user, client.cnpj)) fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
+    const cnpj = client.type === 'pj' && /^\d{14}$/.test(client.cnpj ?? '') ? client.cnpj : null;
+    const filters = readFilters(req, section);
+    if (section === 'events') return send(res, 200, await readEvents(store, cnpj, source, documentKey, filters));
+    if (section === 'documents') return send(res, 200, await readDocuments(store, cnpj, filters));
+    const snapshots = await readSnapshots(store, cnpj);
+    if (section === 'issues') {
+      const items = taxCategories.filter(category => !filters.category || filters.category === category).flatMap(category => {
+        const snap = snapshots.get(category);
+        return snap ? snap.items.map(item => ({ ...item, category, source: snap.source, collectedAt: snap.collectedAt })) : [];
+      });
+      items.sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999') || a.title.localeCompare(b.title, 'pt-BR') ||
+        a.category.localeCompare(b.category) || a.id.localeCompare(b.id));
+      return send(res, 200, pageData(items, filters, 'items'));
+    }
+    const [metrics, certificate] = await Promise.all([documentMetrics(store, cnpj, filters), certificates.status(client.id)]);
+    const { id, type, document, name, state, code, active } = client;
+    const categories = taxCategories.map(category => {
+      const snap = snapshots.get(category);
+      return { category, available: !!snap, count: snap?.items.length ?? null, source: snap?.source ?? null, collectedAt: snap?.collectedAt ?? null };
+    });
+    return send(res, 200, { company: { id, type, cnpj, document, name, state, code, active }, sources: metrics,
+      certificate: certificate ? { expiresAt: certificate.expiresAt, createdAt: certificate.createdAt } : null,
+      regularity: taxRegularity(snapshots, clock()), categories });
+  };
+}

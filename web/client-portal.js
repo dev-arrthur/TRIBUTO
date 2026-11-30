@@ -174,7 +174,7 @@ function noteList(data, module) {
     const issuedAt = Date.parse(note.issuedAt);
     const date = Number.isFinite(issuedAt) ? documentDate.format(issuedAt) : null;
     const competence = note.competence ? note.competence.slice(5) + '/' + note.competence.slice(0, 4) : null;
-    const direction = note.direction === 'issued' ? 'Emitida' : note.direction === 'received' ? 'Recebida' : null;
+    const direction = { issued: 'Emitida', received: 'Recebida', intermediary: 'Intermediada' }[note.direction];
     row.append(heading, fieldRows([['Emissão', date], ['Competência', competence], ['Movimento', direction],
       ['Valor', amountLabel(note.amountCents)], ['Situação', noteStatuses[note.status]]]));
     return row;

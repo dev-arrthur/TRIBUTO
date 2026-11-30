@@ -13,6 +13,7 @@ export const TRANSPORT_SCHEMA = [
     competence CHAR(7) CHARACTER SET ascii COLLATE ascii_bin NULL,
     provider_cnpj VARCHAR(14) CHARACTER SET ascii COLLATE ascii_bin NULL,
     recipient_cnpj VARCHAR(14) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    intermediary_cnpj VARCHAR(14) CHARACTER SET ascii COLLATE ascii_bin NULL,
     amount_cents BIGINT UNSIGNED NULL,
     status VARCHAR(32) NULL,
     municipality_code CHAR(7) CHARACTER SET ascii COLLATE ascii_bin NULL,

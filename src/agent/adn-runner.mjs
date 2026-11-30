@@ -44,6 +44,20 @@ function failureReason(error) {
   return error?.code && /^[A-Z0-9_]{1,60}$/.test(error.code) ? error.code : 'Verifique a configuração, a conexão ou a entrega local';
 }
 
+export async function checkAdnAccess(companyCnpj, env = process.env, query) {
+  if (!CNPJ.test(companyCnpj)) throw new Error('Informe o CNPJ da empresa com 14 dígitos.');
+  const entries = await readAdnConfiguration(env.AGENT_ADN_CONFIG);
+  const entry = entries.get(companyCnpj);
+  if (!entry || !env[entry.passphraseEnv]) throw new Error('Confira a configuração do CNPJ e a variável da senha A1 neste computador.');
+  const { queryAdnDfe } = await import('./adn-connector.mjs');
+  try {
+    const result = await (query || queryAdnDfe)({ environment: 'restricted', pfxPath: entry.pfxPath,
+      passphrase: env[entry.passphraseEnv], companyCnpj, nsu: '0' });
+    if (result.kind === 'no_document') return 'Homologação respondeu sem documentos para o CNPJ.';
+    return 'Homologação respondeu com ' + result.documents.length + ' registro(s). Autorização: ' + result.authorization + '.';
+  } catch (error) { throw new Error('Consulta de homologação pendente. ' + failureReason(error)); }
+}
+
 export async function collectAdnJobs({ companies, jobs, skipPairs, stateFile, readJson, atomicWrite,
   enqueueBatch, deliver, log, now = Date.now, env = process.env, query }) {
   const eligible = jobs.filter(job => job?.source === 'NFSE' && job.enabled === true && companies.has(job.companyCnpj)
@@ -79,7 +93,7 @@ export async function collectAdnJobs({ companies, jobs, skipPairs, stateFile, re
       }
       const next = String(BigInt(job.lastCommittedNsu) + 1n);
       if (!NSU.test(next)) throw Object.assign(new Error(), { code: 'ADN_NSU_LIMIT' });
-      const result = await (query || queryAdnDfe)({ environment: 'production', pfxPath: credentials.pfxPath, passphrase, companyCnpj: id, nsu: next });
+      const result = await (query || queryAdnDfe)({ environment: 'production', pfxPath: credentials.pfxPath, passphrase, companyCnpj: id, nsu: job.lastCommittedNsu });
       let interval = MIN_NO_DOCUMENT_RETRY_MS;
       if (result?.kind !== 'no_document') {
         if (result?.kind !== 'documents' || !Array.isArray(result.documents) || !result.documents.length || result.documents.length > 50) {
@@ -87,7 +101,7 @@ export async function collectAdnJobs({ companies, jobs, skipPairs, stateFile, re
         }
         const batches = [];
         for (let index = 0; index < result.documents.length; index += 20) {
-          batches.push(batchFromAdn(id, String(BigInt(next) + BigInt(index)), { kind: 'documents', documents: result.documents.slice(index, index + 20) }));
+          batches.push(batchFromAdn(id, String(BigInt(next) + BigInt(index)), { ...result, documents: result.documents.slice(index, index + 20) }));
         }
         for (const batch of batches) await enqueueBatch(batch);
         for (const batch of batches) await deliver(batch);

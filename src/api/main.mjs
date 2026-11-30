@@ -1,3 +1,4 @@
+import { createFiscalReader } from '../clients/fiscal-reader.mjs';
 import { createApiServer } from './http.mjs';
 import { MySqlStore } from './mysql-store.mjs';
 import { PlatformMySqlStore } from '../platform/mysql-store.mjs';
@@ -100,7 +101,7 @@ const whatsapp = createWhatsAppService({ config: whatsappConfig, store: whatsapp
 const platformRouter = createPlatformRouter({ store: platformStore, chat, whatsapp, club: createClubRouter(clubStore),
   crm: createMarketingCrmRouter(marketingCrmStore), people: createPeopleRouter(peopleStore),
   maxhubCore: createMaxHubCoreRouter(maxhubCore), maxhubFeed: createMaxHubFeedRouter(maxhubFeed),
-  bootstrapTokenSha256, secureCookies, clientAdmin, dossierRouter, smtpNotifications, support: createSupportRouter(supportStore) });
+  bootstrapTokenSha256, secureCookies, clientAdmin, fiscalReader: createFiscalReader({ clients, certificates, store: platformStore }), dossierRouter, smtpNotifications, support: createSupportRouter(supportStore) });
 const server = createApiServer({ store, consultationStore: clients, agentRegistry: platformStore, platformRouter, whatsapp,
   publicCrm: createPublicCrmRouter(marketingCrmStore, crmMail), clientPortal, publicDossier, bioStore:maxhubCore,
   clientSchedules: documents => clients.collectionSchedules(documents) });

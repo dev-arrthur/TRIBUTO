@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { collectAdnJobs, readAdnConfiguration } from '../src/agent/adn-runner.mjs';
+import { checkAdnAccess, collectAdnJobs, readAdnConfiguration } from '../src/agent/adn-runner.mjs';
 import { interpretAdnResponse } from '../src/agent/adn-connector.mjs';
 
 const companies = ['11222333000181', '11444777000161', '12345678000195', '98765432000198'];
@@ -44,7 +44,7 @@ test('ADN confirma o cursor remoto na janela do CNPJ e enfileira todos os metada
     { ...job(id), source: 'NFE' }, { ...job(id), companyCnpj: '00111222000198' }];
   options.skipPairs.add('NFSE:' + pending);
   options.query = async q => {
-    assert.equal(q.nsu, '12'); assert.equal(q.companyCnpj, id); assert.equal(q.environment, 'production');
+    assert.equal(q.nsu, '11'); assert.equal(q.companyCnpj, id); assert.equal(q.environment, 'production');
     assert.ok((await persisted())[id].retryAt >= options.now() + hour);
     return interpretAdnResponse(200, response(Array.from({ length: 41 }, (_, i) => note(id, 12 + i))), id);
   };
@@ -58,7 +58,7 @@ test('ADN preserva evento desconhecido, espera após retorno vazio e atende outr
   const [unknown, empty, ok, next] = companies;
   options.query = async q => {
     requests.push(q.companyCnpj);
-    if (q.companyCnpj === unknown) return interpretAdnResponse(200, response([{ ...note(unknown, 12), TipoDocumento: 'EVENTO' }]), unknown);
+    if (q.companyCnpj === unknown) return interpretAdnResponse(200, response([{ ...note(unknown, 12), TipoDocumento: 'DESCONHECIDO' }]), unknown);
     if (q.companyCnpj === empty) return interpretAdnResponse(404, { Erros: [{ Codigo: 'E2220' }] }, empty);
     return interpretAdnResponse(200, response([note(q.companyCnpj, 12)]), q.companyCnpj);
   };
@@ -82,11 +82,25 @@ test('ADN trata configuração local inválida e mantém lote na fila quando fal
   const [id, next] = companies;
   options.jobs = [job(id), job(next)];
   options.companies.set(id, null);
-  options.query = async q => interpretAdnResponse(200, response([note(next, q.nsu)]), next);
+  options.query = async q => interpretAdnResponse(200, response([note(next, BigInt(q.nsu) + 1n)]), next);
   options.deliver = async () => { throw new Error('ACK ausente'); };
   assert.equal(await collectAdnJobs(options), 2);
   assert.deepEqual(actions, [['queue', `adn-${next}-12-12`]]);
   await writeFile(file, JSON.stringify({ environment: 'restricted', companies: {} }));
   await assert.rejects(readAdnConfiguration(file));
   assert.equal((await readAdnConfiguration()).size, 0);
+}));
+
+test('diagnóstico usa apenas homologação e exibe somente número de registros e modo de autorização', () => fixture(async ({ file, options, persisted }) => {
+  const env = { ...options.env, AGENT_ADN_CONFIG: file };
+  const cnpj = companies[0];
+  const report = await checkAdnAccess(cnpj, env, async q => {
+    assert.equal(q.environment, 'restricted');
+    assert.equal(q.companyCnpj, cnpj);
+    assert.equal(q.nsu, '0');
+    return interpretAdnResponse(200, response([note(cnpj, '1')]), cnpj);
+  });
+  assert.equal(report, 'Homologação respondeu com 1 registro(s). Autorização: CnpjBase.');
+  await assert.rejects(persisted, { code: 'ENOENT' });
+  await assert.rejects(checkAdnAccess(cnpj, env, () => { throw new Error('segredo de teste'); }), /Consulta de homologação pendente/);
 }));
