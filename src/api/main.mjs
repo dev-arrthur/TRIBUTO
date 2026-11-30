@@ -1,6 +1,8 @@
 import { createApiServer } from './http.mjs';
 import { MySqlStore } from './mysql-store.mjs';
 import { PlatformMySqlStore } from '../platform/mysql-store.mjs';
+import { createSupportRouter } from '../support/routes.mjs';
+import { SupportTicketStore } from '../support/mysql-store.mjs';
 import { createPlatformRouter } from '../platform/routes.mjs';
 import { ChatMySqlStore } from '../chat/mysql-store.mjs';
 import { createChat } from '../chat/service.mjs';
@@ -50,6 +52,8 @@ const store = await MySqlStore.connect({
 });
 const platformStore = new PlatformMySqlStore(store.pool);
 await platformStore.initialize();
+const supportStore = new SupportTicketStore(platformStore);
+await supportStore.initialize();
 const clients = new ClientMySqlStore(platformStore);
 const workspaceStore = new ClientWorkspaceStore(platformStore);
 const certificates = new ClientCertificateStore(store.pool);
@@ -96,7 +100,7 @@ const whatsapp = createWhatsAppService({ config: whatsappConfig, store: whatsapp
 const platformRouter = createPlatformRouter({ store: platformStore, chat, whatsapp, club: createClubRouter(clubStore),
   crm: createMarketingCrmRouter(marketingCrmStore), people: createPeopleRouter(peopleStore),
   maxhubCore: createMaxHubCoreRouter(maxhubCore), maxhubFeed: createMaxHubFeedRouter(maxhubFeed),
-  bootstrapTokenSha256, secureCookies, clientAdmin, dossierRouter, smtpNotifications });
+  bootstrapTokenSha256, secureCookies, clientAdmin, dossierRouter, smtpNotifications, support: createSupportRouter(supportStore) });
 const server = createApiServer({ store, agentRegistry: platformStore, platformRouter, whatsapp,
   publicCrm: createPublicCrmRouter(marketingCrmStore, crmMail), clientPortal, publicDossier, bioStore:maxhubCore,
   clientSchedules: documents => clients.collectionSchedules(documents) });

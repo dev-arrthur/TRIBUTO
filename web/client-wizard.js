@@ -18,7 +18,7 @@ const schedules = new Map([
   ['disabled', ['Desativada', '']], ['day', ['Diurno', '08:00']], ['night', ['Noturno', '22:00']],
 ]);
 
-const scheduleTitles = ['Consultas de NF', 'Notas de serviço'];
+const scheduleTitles = ['NF-e e CT-e', 'Notas de serviço'];
 const accessStatuses = {
   unconfigured: 'Acesso ainda não configurado',
   activation_pending: 'Aguardando definição da senha',
@@ -139,7 +139,7 @@ export function renderClientProfile(target, client, { modules = CLIENT_MODULES }
   const type = {pj: 'Pessoa jurídica', pf: 'Pessoa física', caepf: 'Atividade econômica da pessoa física (CAEPF)'}[client.type];
   const enabledModules = modules.filter(({ id }) => client.modules?.includes(id)).map(({ label }) => label);
   appendDetails(details, [
-    ['Tipo de cliente', type], ['ID Empresa (código)', client.code || '999'], ['Grupo de empresas', client.groupName],
+    ['Tipo de cliente', type], ['ID Empresa (código)', client.code || 'Sem código'], ['Grupo de empresas', client.groupName],
     ['Ativa', client.active ? 'Sim' : 'Não'], ['Apelido e-Contínuo', client.nickname], ['Nome fantasia', client.tradeName],
     [client.type !== 'pj' ? 'Nome completo' : 'Razão social', client.legalName],
     ['Estado', states.get(client.state) || client.state], ['Regime tributário', regimes.get(client.taxRegime)],
@@ -151,7 +151,7 @@ export function renderClientProfile(target, client, { modules = CLIENT_MODULES }
     ['Inscrições municipais', (client.municipalRegistrations || []).map(({ number, municipality }) => [number, municipality].filter(Boolean).join(' · ')).join(', ')],
     ['Certificado A1', client.certificate?.fileName || 'Não cadastrado'],
     ['Módulos no Portal do Cliente', enabledModules.join(', ') || 'Nenhum módulo liberado'],
-    ['NFC-e', scheduleSummary(client.consumerSchedule)], ['Consultas de NF', scheduleSummary(client.invoiceSchedule)], ['Notas de serviço', scheduleSummary(client.serviceInvoiceSchedule)],
+    ['NFC-e', scheduleSummary(client.consumerSchedule)], ['NF-e e CT-e', scheduleSummary(client.invoiceSchedule)], ['Notas de serviço', scheduleSummary(client.serviceInvoiceSchedule)],
   ]);
   target.append(details);
   if (!client.contacts?.length) return;
@@ -337,7 +337,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
   documentInput.autocomplete = 'off';
   documentInput.spellcheck = false;
   const documentField = field('CNPJ da empresa *', documentInput);
-  const code = input('code', { placeholder: '999', length: 24 });
+  const code = input('code', { placeholder: 'Código interno', length: 24 });
   const nickname = input('nickname', { required: true, placeholder: 'Apelido' });
   const tradeName = input('tradeName', { placeholder: 'Nome fantasia' });
   const legalName = input('legalName', { placeholder: 'Razão social' });

@@ -1,4 +1,5 @@
 import { destroyChat, initChat, openChat } from './chat.js';
+import { mountSupportTickets } from './support-tickets.js';
 import { mountPortal, setChatNotification } from './portal.js';
 import { crmSectionFromQuery, mountSectorNavigation } from './sectors.js';
 import { latestAdmissionDate, mountUserWizard, showRoleGrantOptions } from './user-wizard.js';
@@ -13,6 +14,7 @@ import { mountClubRhMood } from './club-rh-mood.js';
 import { MAXHUB_PATH, isMaxHubPath, legacyMaxHubUrl, mountMaxHub } from './maxhub.js';
 
 import { profileTrigger, appendPersonName } from './person-name.js';
+import { companyRoute as parseCompanyRoute, clientUrl, directoryUrl, renderDirectoryNav, renderConsultations } from './company-consultations.js';
 import { mountClientWizard, renderClientProfile } from './client-wizard.js';
 import { mountDossierAdmin } from './dossier.js';
 import { mountTechClientApp } from './tech-client.js';
@@ -50,7 +52,7 @@ const viewLabels = {
   overview: 'Início', ...Object.fromEntries(allModules.map(({ id, label }) => [id, label])),
   companies: 'Empresas/Clientes', 'company-detail': 'Ficha fiscal da empresa', 'client-detail': 'Cadastro do cliente',
   users: 'Equipe e acessos', agents: 'Agentes de coleta',
-  maxhub: 'MaxHub',
+  maxhub: 'MaxHub', chamados: 'Chamados de TI',
 };
 const clubTitles = {
   home: 'Clube Maximum', benefits: 'Benefícios | Clube Maximum',
@@ -179,9 +181,13 @@ function showSectorSummary(sector, panel) {
   const id = sector.id;
   const allowed = action => canUse(id, action);
   const addShortcut = (label, action) => shortcuts.append(summaryButton(label + ' ↗', action, 'so-shortcut'));
-  const taskPanel = id === 'marketing' ? 'tasks' : 'activities';
-  if (allowed('workItemRead')) addShortcut(id === 'marketing' ? 'Tarefas' : 'Atividades', () => sectorNavigation.selectPanel(taskPanel));
-  if (allowed('sectorTalkRead')) addShortcut('Talk', () => sectorNavigation.open('talk'));
+  const taskPanel = id === 'fiscal' ? 'obrigacoes' : id === 'marketing' ? 'tasks' : 'activities';
+  if (allowed('workItemRead')) addShortcut(id === 'fiscal' ? 'Obrigações' : id === 'marketing' ? 'Tarefas' : 'Atividades', () => sectorNavigation.selectPanel(taskPanel));
+  if (id === 'fiscal') {
+    if (allowed('workItemRead')) addShortcut('Entregas', () => sectorNavigation.selectPanel('entregas'));
+    addShortcut('Minha Carteira', () => sectorNavigation.selectPanel('carteira'));
+  }
+  if (allowed('sectorTalkRead')) addShortcut('Talk', () => openChat());
   if (allowed('whatsappRead')) addShortcut('WhatsApp', () => sectorNavigation.open('whatsapp'));
   const jobs = [];
   const current = () => version === sectorSummaryVersion && state.view === id && canView(id) && !root.hidden && root.isConnected;
@@ -242,7 +248,6 @@ function showSectorSummary(sector, panel) {
     });
   }
   if (id === 'fiscal' && allowed('fiscalDocumentsRead')) {
-    addShortcut('Documentos fiscais', () => sectorNavigation.selectPanel('fiscal'));
     job('Documentos fiscais', request('/fiscal/documents?page=1&limit=50'), data => {
       const documents = data.documents || [];
       const groups = new Map();
@@ -387,6 +392,7 @@ function isRecent(value) { return !!value && Number.isFinite(new Date(value).get
 function companyName(cnpj) { return state.companies.find((company) => company.cnpj === cnpj)?.name || cnpjLabel(cnpj); }
 
 function viewFromLocation() {
+  if (location.pathname.replace(/\/$/, '') === '/chamados') return 'chamados';
   if (isMaxHubPath(location.pathname)) return 'maxhub';
   if (clubPageFromPath(location.pathname)) return 'club';
   if (location.pathname.startsWith(SECTOR_PREFIX)) return location.pathname.slice(SECTOR_PREFIX.length);
@@ -396,6 +402,7 @@ function viewFromLocation() {
 }
 
 function viewUrl(view) {
+  if (view === 'chamados') return '/chamados';
   if (view === 'maxhub') return location.pathname === MAXHUB_PATH ? MAXHUB_PATH : legacyMaxHubUrl(location.hash.slice(1)) || MAXHUB_PATH;
   if (view === 'club') return CLUB_PATHS[clubPageFromPath(location.pathname) ?? 'home'];
   if (allModules.some(({ id }) => id === view)) return `${SECTOR_PREFIX}${view}`;
@@ -408,13 +415,11 @@ function setPortalContext(view) {
   const profileSector = assignedSectors.length === 1 ? assignedSectors[0].label
     : isAdmin() ? 'Administração'
       : assignedSectors.length > 1 ? 'Multissetorial' : 'Central Maximum';
-  const label = view === 'maxhub' ? 'MaxHub' : currentSector?.label || profileSector;
+  const label = view === 'chamados' ? 'Chamados de TI' : view === 'maxhub' ? 'MaxHub' : currentSector?.label || profileSector;
   $('portalSector').textContent = label;
   $('portalSector').title = label;
   $('appView').dataset.view = view;
-  $('homeClub').hidden = view !== 'overview';
-  $('railClub').hidden = view === 'overview';
-  renderContextRail(view === 'club' || view === 'maxhub', assignedSectors);
+  renderContextRail(currentSector, assignedSectors);
 }
 
 function contextOriginSector() {
@@ -431,17 +436,16 @@ function contextOriginSector() {
   return sector;
 }
 
-function renderContextRail(active, assignedSectors) {
-  const preferredSectors = active
-    ? [contextOriginSector(), ...assignedSectors.map(({ id }) => id), 'tecnologia', ...allModules.map(({ id }) => id)].filter(Boolean)
-    : [];
+function renderContextRail(currentSector, assignedSectors) {
+  const preferredSectors = [
+    currentSector?.id || contextOriginSector(), ...assignedSectors.map(({ id }) => id),
+    'tecnologia', ...allModules.map(({ id }) => id),
+  ].filter(Boolean);
   const sector = preferredSectors.find(canView);
-  const talkSector = preferredSectors.find((id) => canUse(id, 'sectorTalkRead'));
   const whatsappSector = preferredSectors.find((id) => canUse(id, 'whatsappRead'));
   const sectorLinks = {
-    clubRailSector: sector && viewUrl(sector),
-    clubRailTalk: active && (talkSector ? `${viewUrl(talkSector)}?aba=talk` : `${DASHBOARD_PATH}?talk=1`),
-    clubRailWhatsApp: whatsappSector && `${viewUrl(whatsappSector)}?aba=whatsapp`,
+    clubRailSector: !currentSector && sector && viewUrl(sector),
+    clubRailWhatsApp: whatsappSector && whatsappSector !== currentSector?.id && `${viewUrl(whatsappSector)}?aba=whatsapp`,
   };
   for (const [id, href] of Object.entries(sectorLinks)) {
     const link = $(id);
@@ -451,12 +455,15 @@ function renderContextRail(active, assignedSectors) {
   }
 }
 
-function updateChatBadges(notification = { unread: 0 }) {
-  const unread = notification.unread;
-  setChatNotification(notification);
-  sectorNavigation.setTalkUnread(unread);
-  $('clubTalkDot').hidden = !unread;
-  $('clubRailTalk').setAttribute('aria-label', unread ? `Talk, mensagens não lidas: ${unread}` : 'Talk');
+function openLinkedChat() {
+  if (!state.session?.user) return;
+  const url = new URL(location.href);
+  const sectorTalk = url.pathname.startsWith(SECTOR_PREFIX) && url.searchParams.get('aba') === 'talk';
+  const homeTalk = url.pathname === DASHBOARD_PATH && url.searchParams.has('talk');
+  if (!sectorTalk && !homeTalk) return;
+  url.searchParams.delete(sectorTalk ? 'aba' : 'talk');
+  history.replaceState(null, '', url);
+  openChat();
 }
 
 function isRhMoodLink(query = new URLSearchParams(location.search)) {
@@ -464,8 +471,11 @@ function isRhMoodLink(query = new URLSearchParams(location.search)) {
 }
 
 function preservePortalLink(query = new URLSearchParams(location.search)) {
+  if (location.pathname === DASHBOARD_PATH && query.has('talk')) return true;
+  if (location.pathname.startsWith(SECTOR_PREFIX) && ['talk', 'whatsapp'].includes(query.get('aba'))) return true;
   const panel = query.get('painel');
-  return isMaxHubPath(location.pathname) || Boolean(clubPageFromPath(location.pathname)) || isRhMoodLink(query)
+  return location.pathname.replace(/\/$/, '') === '/chamados' || isMaxHubPath(location.pathname) || Boolean(clubPageFromPath(location.pathname)) || isRhMoodLink(query)
+    || location.pathname === SECTOR_PREFIX + 'fiscal'
     || (location.pathname.startsWith(SECTOR_PREFIX) && panel === 'dossier'
       && Object.hasOwn(dossierWorkspaces, location.pathname.slice(SECTOR_PREFIX.length)))
     || (location.pathname === `${SECTOR_PREFIX}tecnologia` && ['notifications', 'app-cliente'].includes(panel));
@@ -478,12 +488,21 @@ function showAuth(setupRequired, message = '', preserveRoute = false) {
   destroyChat();
   closeTechClientApp();
   sectorNavigation.leave();
-  updateChatBadges();
+  tickets.hide();
+  setChatNotification();
   state.session = null;
+  state.companies = [];
+  fiscalPortfolioPage = 1;
+  $('fiscalCompanyLookup').value = '';
+  for (const id of ['fiscalCompanyQuickList', 'fiscalWorkCompany', 'fiscalCompanyFilter', 'fiscalDocumentsList', 'fiscalWorkList']) $(id).replaceChildren();
   state.selectedCompanyCnpj = null;
   state.selectedClientKey = null;
   state.clients = null;
   activeClient = undefined;
+  disposeCompanyApp();
+  directoryPage = 1;
+  $('clientConsultations').replaceChildren();
+  $('clientRecentNotes').replaceChildren();
   $('clientRecentNotes').hidden = true;
   $('clientProfile').replaceChildren();
   $('companiesList').replaceChildren();
@@ -504,6 +523,7 @@ function showAuth(setupRequired, message = '', preserveRoute = false) {
   $('setupTokenRow').hidden = !setupRequired;
   $('setupNameRow').hidden = !setupRequired;
   $('confirmPasswordRow').hidden = !setupRequired;
+  $('rememberMeRow').hidden = setupRequired;
   $('setupToken').required = setupRequired;
   $('setupName').required = setupRequired;
   $('confirmPassword').required = setupRequired;
@@ -593,18 +613,12 @@ function applySession(session) {
     if (state.session === session) syncProfileAvatar(profile);
   }).catch(() => {});
   void initialLoad();
-  const surface = navigate(view, { replace: true });
-  if (surface) {
+  if (navigate(view, { replace: true })) {
     $('appView').hidden = false;
     $('sessionLoading').hidden = true;
     if (state.view !== 'client-detail') $('conteudo').focus({ preventScroll: true });
-    initChat(session, { surface, notify: updateChatBadges });
-    const url = new URL(location.href);
-    if (state.view === 'overview' && url.searchParams.has('talk')) {
-      url.searchParams.delete('talk');
-      history.replaceState(null, '', url);
-      openChat();
-    }
+    initChat(session, { notify: setChatNotification });
+    openLinkedChat();
   }
 }
 async function initialLoad() {
@@ -621,7 +635,7 @@ async function handleAuth(event) {
   if (setup && password !== $('confirmPassword').value) return formError('authError', 'As senhas não coincidem.');
   const body = setup
     ? { setupToken: $('setupToken').value.trim(), name: $('setupName').value.trim(), email: identifier, password }
-    : { identifier, password };
+    : { identifier, password, rememberMe: $('rememberMe').checked };
   withBusy($('authSubmit'), true);
   try {
     const session = await request(setup ? '/setup' : '/login', { method: 'POST', body });
@@ -651,10 +665,10 @@ function navigate(view, { replace = false } = {}) {
   const previousView = state.view;
   $('successWorkspace').querySelector('dialog[open]')?.close();
   const companyRoute = /^company-(\d{14})$/.exec(view);
-  const clientRoute = /^client-([a-z\d]{11,14}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.exec(view);
+  const clientRoute = isAdmin() ? parseCompanyRoute(view) : null;
   const detail = !!companyRoute && canUse('fiscal', 'fiscalDocumentsRead');
-  const clientDetail = !!clientRoute && isAdmin();
-  const valid = detail || clientDetail || view === 'overview' || view === 'club' || view === 'maxhub'
+  const clientDetail = clientRoute?.view === 'client-detail';
+  const valid = detail || clientRoute || view === 'overview' || view === 'club' || view === 'maxhub' || view === 'chamados'
     || (adminViews.has(view) ? isAdmin() : allModules.some(({ id }) => id === view && canView(id)));
   const route = valid ? view : 'overview';
   const targetUrl = viewUrl(route);
@@ -663,7 +677,7 @@ function navigate(view, { replace = false } = {}) {
     else location.assign(targetUrl);
     return false;
   }
-  state.view = detail ? 'company-detail' : clientDetail ? 'client-detail' : route;
+  state.view = detail ? 'company-detail' : clientRoute?.view || route;
   const clubPage = state.view === 'club' ? clubPageFromPath(location.pathname) : undefined;
   document.title = clubPage ? clubTitles[clubPage]
     : state.view === 'overview' ? 'Central Maximum | Maximum Contábil'
@@ -680,15 +694,25 @@ function navigate(view, { replace = false } = {}) {
     state.selectedCompanyCnpj = companyRoute[1];
     updateCompanyHeading();
   }
-  state.selectedClientKey = clientDetail ? clientRoute[1] : null;
+  state.selectedClientKey = clientDetail ? clientRoute.key : null;
+  state.clientRoute = clientRoute;
+  if (clientRoute?.view === 'companies') {
+    if (state.directoryModule !== clientRoute.module) directoryPage = 1;
+    state.directoryModule = clientRoute.module;
+    $('companyDirectoryHint').textContent = renderDirectoryNav($('companiesSubnav'), state.directoryModule);
+    renderCompanies();
+  } else if (!clientDetail) state.directoryModule = '';
+  if (!clientDetail) {
+    disposeCompanyApp();
+    activeClient = undefined;
+    $('clientConsultations').replaceChildren();
+  }
   const viewId = `view-${state.view}`;
   for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== viewId;
-  const drawer = $('view-client-detail');
   if (clientDetail) {
-    $('view-companies').hidden = false;
-    if (!state.clients) void loadClients();
-    if (!drawer.open) drawer.showModal();
-  } else if (drawer.open) drawer.close();
+    $('clientDirectoryBack').href = directoryUrl(state.directoryModule);
+    renderDirectoryNav($('clientSubnav'), clientRoute.module, clientRoute.key);
+  }
   const activeView = state.view === 'client-detail' || (state.view === 'company-detail' && isAdmin()) ? 'companies'
     : state.view === 'company-detail' ? 'fiscal' : state.view;
   for (const button of document.querySelectorAll('.nav-link')) {
@@ -697,7 +721,7 @@ function navigate(view, { replace = false } = {}) {
     if (current) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
   }
   setPortalContext(state.view);
-  const railLinks = { railHome: 'overview', railClub: 'club', railCompanies: 'companies', railMaxHub: 'maxhub' };
+  const railLinks = { railHome: 'overview', railClub: 'club', railCompanies: 'companies', railMaxHub: 'maxhub', railTickets: 'chamados' };
   for (const [id, destination] of Object.entries(railLinks)) {
     const active = destination === activeView;
     if (active) $(id).setAttribute('aria-current', 'page');
@@ -707,36 +731,39 @@ function navigate(view, { replace = false } = {}) {
   closeMenu();
   const sector = allModules.find(({ id }) => id === state.view);
   if (sector?.id !== 'tecnologia') closeTechClientApp();
-  const surface = sectorNavigation.activate(sector ? {
+  sectorNavigation.activate(sector ? {
     id: sector.id, label: sector.label, session: state.session, admin: isAdmin(),
     content: $(`view-${sector.id}`), activities: canUse(sector.id, 'workItemRead'),
     crm: sector.id === 'marketing' && canUse('marketing', 'marketingCrmRead'),
     clubMood: sector.id === 'rh' && canUse('rh', 'clubMoodRead'),
-    fiscalDocuments: sector.id === 'fiscal' && canUse('fiscal', 'fiscalDocumentsRead'),
     dossier: Object.hasOwn(dossierWorkspaces, sector.id) && canUse(sector.id, 'dossierRead'),
     clientApp: sector.id === 'tecnologia' && canUse('tecnologia', 'clientAppManage'),
     notifications: sector.id === 'tecnologia' && canUse('tecnologia', 'smtpManage'),
-    talk: canUse(sector.id, 'sectorTalkRead'), whatsapp: canUse(sector.id, 'whatsappRead'),
+    whatsapp: canUse(sector.id, 'whatsappRead'),
     onPanelChange: panel => {
-      ({ marketing: showMarketingPanel, rh: showRhPanel, 'sucesso-do-cliente': showCustomerSuccessPanel,
+      ({ fiscal: showFiscalPanel, marketing: showMarketingPanel, rh: showRhPanel, 'sucesso-do-cliente': showCustomerSuccessPanel,
         tecnologia: showTechnologyPanel, diretoria: value => showDossierPanel('diretoria', value) }[sector.id])?.(panel);
       if (sector.id !== 'sucesso-do-cliente') showSectorSummary(sector, panel);
     },
-  } : null, { home: state.view === 'overview' });
-  if (!clientDetail) $('conteudo').focus({ preventScroll: true });
+  } : null);
+  if (!clientDetail || previousView !== 'client-detail') $('conteudo').focus({ preventScroll: true });
   if (previousView !== state.view && ['maxhub', 'club'].includes(state.view)) window.scrollTo({ top: 0, behavior: 'instant' });
   if (clubPage) void club.open({ isAdmin: isAdmin(), page: clubPage });
   else club.close();
   if (state.view === 'maxhub') maxhub.open(state.session);
   else maxhub.close();
+  if (state.view === 'chamados') tickets.show();
+  else if (previousView === 'chamados') tickets.hide();
   if (state.view === 'users') void loadUsers().catch(displayError);
   if (state.view === 'agents') void loadAgents().catch(displayError);
   if (state.view === 'companies') void loadClients().catch(displayError);
-  if (state.view === 'client-detail') void loadClientDetail(state.selectedClientKey).catch(displayError);
-  if (state.view === 'fiscal' && canUse('fiscal', 'fiscalDocumentsRead')) void loadFiscalDocuments().catch(displayError);
+  if (clientDetail) {
+    if (activeClient?.key === clientRoute.key) renderClientStep();
+    else void loadClientDetail(clientRoute.key).catch(displayError);
+  }
   if (state.view === 'company-detail') void loadCompanyDetail().catch(displayError);
-  if (!['marketing', 'sucesso-do-cliente'].includes(state.view) && canUse(state.view, 'workItemRead')) void loadWorkItems(state.view).catch(displayError);
-  return surface;
+  if (!['fiscal', 'marketing', 'sucesso-do-cliente'].includes(state.view) && canUse(state.view, 'workItemRead')) void loadWorkItems(state.view).catch(displayError);
+  return true;
 }
 
 function syncProfileAvatar(profile) {
@@ -776,6 +803,117 @@ function showDossierPanel(module, panel) {
   } else {
     dossierCleanup?.();
     dossierCleanup = undefined;
+  }
+}
+
+let fiscalPanel;
+let fiscalWorkPage = 1;
+let fiscalPortfolioPage = 1;
+const fiscalPanels = {
+  obrigacoes: ['Obrigações', 'Acompanhe os prazos e registre a entrega das obrigações de cada empresa.'],
+  entregas: ['Entregas', 'Consulte as obrigações marcadas como entregues pela equipe.'],
+  carteira: ['Minha Carteira', 'Consulte as empresas às quais você tem acesso no Fiscal.'],
+};
+
+function showFiscalPanel(panel) {
+  if (panel !== fiscalPanel) fiscalWorkPage = 1;
+  fiscalPanel = panel;
+  const work = panel === 'obrigacoes' || panel === 'entregas';
+  $('fiscalWorkBoard').hidden = !work;
+  $('newFiscalObligation').hidden = panel !== 'obrigacoes' || !canUse('fiscal', 'workItemCreate');
+  $('fiscalHeading').hidden = !fiscalPanels[panel];
+  $('fiscalPortfolio').hidden = panel !== 'carteira';
+  if (fiscalPanels[panel]) {
+    const [title, description] = fiscalPanels[panel];
+    $('fiscalTitle').textContent = title;
+    $('fiscalPanelDescription').textContent = description;
+    document.title = title + ' · Fiscal | Central Maximum';
+  }
+  if (work && canUse('fiscal', 'workItemRead')) void loadFiscalWork();
+  if (panel === 'carteira' && canUse('fiscal', 'fiscalDocumentsRead')) void loadFiscalDocuments().catch(displayError);
+}
+
+let fiscalWorkRequest = 0;
+async function loadFiscalWork() {
+  const panel = fiscalPanel;
+  if (!['obrigacoes', 'entregas'].includes(panel) || !canUse('fiscal', 'workItemRead')) return;
+  const serial = ++fiscalWorkRequest;
+  const current = () => serial === fiscalWorkRequest && state.view === 'fiscal' && fiscalPanel === panel;
+  const page = fiscalWorkPage;
+  const company = $('fiscalWorkCompany').value;
+  const query = new URLSearchParams({ module: 'fiscal', lista: panel, page });
+  if (company) query.set('companyCnpj', company);
+  const target = $('fiscalWorkList');
+  target.replaceChildren(node('p', 'pagination-note', 'Carregando…'));
+  $('fiscalWorkPager').hidden = true;
+  try {
+    const data = await request('/work-items?' + query);
+    if (!current()) return;
+    const linkedId = new URLSearchParams(location.search).get('atividade');
+    const items = data.items;
+    if (page === 1 && !company && /^[a-f0-9-]{36}$/i.test(linkedId || '') && !items.some(item => item.id === linkedId)) {
+      const linked = await request('/work-items/' + encodeURIComponent(linkedId)).catch(error => {
+        if (![403, 404].includes(error.status)) throw error;
+      });
+      if (!current()) return;
+      if (linked?.item.module === 'fiscal' && (linked.item.status === 'done') === (panel === 'entregas')) items.unshift(linked.item);
+    }
+    if (!items.length && page > 1) {
+      fiscalWorkPage--;
+      return loadFiscalWork();
+    }
+    target.replaceChildren();
+    for (const item of items) {
+      const row = node('div', 'list-row');
+      if (item.id === linkedId) row.classList.add('work-item-highlight');
+      const main = node('div', 'list-row-main');
+      const info = node('div');
+      const companyLabel = node('span', '', companyName(item.companyCnpj));
+      companyLabel.dataset.companyName = item.companyCnpj;
+      const meta = node('div', 'task-meta');
+      meta.append(companyLabel, node('span', '', item.dueAt ? 'Prazo ' + dateLabel(item.dueAt) : 'Sem prazo'));
+      if (panel === 'entregas' && item.updatedAt) meta.append(node('span', '', 'Atualizada em ' + dateLabel(item.updatedAt)));
+      info.append(node('strong', '', item.title), meta);
+      if (item.description) info.append(node('p', 'task-description', item.description));
+      main.append(info);
+      const actions = node('div', 'work-filter');
+      actions.append(node('span', 'task-status ' + item.status, item.status === 'done' ? 'Entregue' : taskStatusLabels[item.status]));
+      const changeStatus = (label, status) => {
+        const control = node('button', 'button button-quiet', label);
+        control.type = 'button';
+        control.addEventListener('click', async () => {
+          for (const button of actions.querySelectorAll('button')) button.disabled = true;
+          try {
+            await request('/work-items/' + encodeURIComponent(item.id), { method: 'PATCH', body: { status } });
+            if (current()) await loadFiscalWork();
+          } catch (error) {
+            for (const button of actions.querySelectorAll('button')) button.disabled = false;
+            displayError(error);
+          }
+        });
+        actions.append(control);
+      };
+      if (canUse('fiscal', 'workItemUpdate')) {
+        if (item.status === 'done') changeStatus('Reabrir obrigação', 'open');
+        else {
+          if (item.status === 'open') changeStatus('Iniciar', 'in_progress');
+          changeStatus('Registrar entrega', 'done');
+        }
+      }
+      row.append(main, actions);
+      target.append(row);
+    }
+    if (!items.length) appendEmpty(target, panel === 'entregas' ? 'Nenhuma entrega registrada' : 'Nenhuma obrigação em aberto',
+      company ? 'Experimente selecionar outra empresa.' : panel === 'entregas' ? 'As obrigações marcadas como entregues aparecem aqui.' : 'As obrigações abertas e em andamento aparecem aqui.');
+    $('fiscalWorkPager').hidden = page === 1 && !data.hasMore;
+    $('fiscalWorkPage').textContent = 'Página ' + page;
+    $('fiscalWorkPrev').disabled = page === 1;
+    $('fiscalWorkNext').disabled = !data.hasMore;
+  } catch (error) {
+    if (!current()) return;
+    appendEmpty(target, 'Não foi possível carregar a lista', error.message);
+    target.append(summaryButton('Tentar novamente', () => void loadFiscalWork()));
+    if (error.status === 401) displayError(error);
   }
 }
 
@@ -1041,14 +1179,17 @@ function updateAgentPairCount() {
   $('agentPairCount').textContent = count ? `${companies} ${companies === 1 ? 'empresa' : 'empresas'} × ${sources} ${sources === 1 ? 'fonte' : 'fontes'} = ${count} ${count === 1 ? 'vínculo' : 'vínculos'}` : 'Selecione pelo menos uma empresa e uma fonte.';
 }
 async function loadCompanies() {
+  const session = state.session;
   const data = await request('/companies');
+  if (state.session !== session) return;
   state.companies = Array.isArray(data.companies) ? data.companies : [];
   renderFiscalCompanyQuickList();
   if (state.view === 'company-detail') {
     if (!state.companies.some((company) => company.cnpj === state.selectedCompanyCnpj)) navigate(isAdmin() ? 'companies' : 'fiscal');
     else updateCompanyHeading();
   }
-  for (const id of ['workItemCompany', 'fiscalCompanyFilter']) fillCompanySelect($(id), id === 'fiscalCompanyFilter');
+  for (const id of ['workItemCompany', 'fiscalCompanyFilter', 'fiscalWorkCompany']) fillCompanySelect($(id), id !== 'workItemCompany');
+  for (const label of $('fiscalWorkList').querySelectorAll('[data-company-name]')) label.textContent = companyName(label.dataset.companyName);
   fillUserCompanyOptions();
   if ($('userWizardDialog').open) {
     const options = $('newUserCompanyOptions');
@@ -1073,6 +1214,8 @@ function fiscalCnpj(client) {
 function normalizedClientSearch(value = '') {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 }
+const directoryPageSize = 25;
+let directoryPage = 1;
 let clientListRequest = 0;
 async function loadClients() {
   const current = state.session;
@@ -1099,24 +1242,33 @@ function renderCompanies() {
   const text = normalizedClientSearch($('companySearch').value.trim());
   const document = text.replace(/[.\s/-]/g, '');
   const clients = base.filter(client => [client.name, client.nickname, client.legalName, client.tradeName].some(name =>
-    normalizedClientSearch(name || '').includes(text)) || String(client.code || '999').includes(text) || (document && client.document.toLowerCase().replace(/[.\s/-]/g, '').includes(document)));
+    normalizedClientSearch(name || '').includes(text)) || normalizedClientSearch(String(client.code ?? '')).includes(text) || (document && client.document.toLowerCase().replace(/[.\s/-]/g, '').includes(document)));
   const direction = $('companyOrder').value === 'desc' ? -1 : 1;
   clients.sort((a, b) => direction * a.name.localeCompare(b.name, 'pt-BR', { numeric: true, sensitivity: 'base' }));
-  $('companiesCount').textContent = `${clients.length} ${base.length === 1 ? 'cliente' : 'clientes'}`;
+  $('companiesCount').textContent = `${clients.length} ${clients.length === 1 ? 'cliente' : 'clientes'}`;
+  const pages = Math.max(1, Math.ceil(clients.length / directoryPageSize));
+  directoryPage = Math.min(directoryPage, pages);
+  $('companyDirectoryPager').hidden = pages === 1;
+  $('companyPageNumber').textContent = `Página ${directoryPage} de ${pages}`;
+  $('companyPagePrev').disabled = directoryPage === 1;
+  $('companyPageNext').disabled = directoryPage === pages;
   const target = $('companiesList');
   target.replaceChildren();
   if (!clients.length) return appendEmpty(target, base.length ? 'Nenhum cliente encontrado' : 'Nenhum cliente cadastrado',
     base.length ? 'Tente outra busca.' : 'Adicione o primeiro cliente à carteira.', '▥');
-  for (const client of clients) {
+  const offset = (directoryPage - 1) * directoryPageSize;
+  for (const client of clients.slice(offset, offset + directoryPageSize)) {
     const row = node('div', 'list-row');
     const main = node('div', 'list-row-main');
     const info = node('div');
     info.append(node('strong', '', client.name), node('small', '', `${clientDocumentKind(client)} ${clientDocumentLabel(client.document)}`));
-    main.append(node('span', 'company-code', client.code || '999'), info);
+    main.append(node('span', 'company-code', client.code || 'Sem código'), info);
     const actions = node('div', 'company-row-actions');
     const status = client.active === false ? ['status-warning', 'Inativo'] : ['status-ok', 'Ativo'];
-    const open = node('a', 'button button-quiet company-open', 'Ver Empresa');
-    open.href = viewUrl(`client-${client.id}`);
+    if (client.state) info.append(node('small', 'company-state', client.state));
+    const open = node('a', 'button button-quiet company-open', state.directoryModule ? 'Consultar' : 'Abrir ficha');
+    open.href = state.directoryModule ? clientUrl(client.id, 'modulos', state.directoryModule) : clientUrl(client.id);
+    open.setAttribute('aria-label', open.textContent + ' · ' + client.name);
     actions.append(node('span', `status-pill ${status[0]}`, status[1]), open);
     row.append(main, actions);
     target.append(row);
@@ -1124,6 +1276,7 @@ function renderCompanies() {
 }
 function renderFiscalCompanyQuickList() {
   const target = $('fiscalCompanyQuickList');
+  $('fiscalPortfolioPager').hidden = true;
   target.replaceChildren();
   if (!state.companies.length) return appendEmpty(target, 'Nenhuma empresa na carteira', 'Cadastre uma empresa ou peça acesso ao administrador para acompanhar suas NFS-e.', '▥');
   const query = $('fiscalCompanyLookup').value.trim().normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
@@ -1131,22 +1284,68 @@ function renderFiscalCompanyQuickList() {
   const companies = state.companies.filter(({ name, cnpj }) => name.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().includes(query)
     || (digits && /^[\d.\s/-]+$/.test(query) && cnpj.includes(digits)));
   if (!companies.length) return appendEmpty(target, 'Nenhuma empresa encontrada', 'Busque por outro nome ou CNPJ.', '▥');
-  for (const company of companies.slice(0, 12)) {
+  const pageSize = 20;
+  const pages = Math.ceil(companies.length / pageSize);
+  fiscalPortfolioPage = Math.max(1, Math.min(pages, fiscalPortfolioPage));
+  const start = (fiscalPortfolioPage - 1) * pageSize;
+  for (const company of companies.slice(start, start + pageSize)) {
     const row = node('div', 'list-row');
     const main = node('div', 'list-row-main');
     const info = node('div');
     info.append(node('strong', '', company.name), node('small', '', cnpjLabel(company.cnpj)));
     main.append(node('span', 'row-avatar teal', initials(company.name)), info);
-    const button = node('button', 'text-button', 'Ver NFS-e ↗');
-    button.type = 'button';
-    button.addEventListener('click', () => navigate(`company-${company.cnpj}`));
-    row.append(main, button);
+    row.append(main);
+    if (canUse('fiscal', 'fiscalDocumentsRead')) {
+      const link = node('a', 'text-button', 'Ver NFS-e ↗');
+      link.href = viewUrl(`company-${company.cnpj}`);
+      row.append(link);
+    }
     target.append(row);
   }
-  if (companies.length > 12) target.append(node('p', 'pagination-note', `Exibindo 12 de ${companies.length} empresas. Refine a busca para localizar uma empresa.`));
+  $('fiscalPortfolioPager').hidden = pages < 2;
+  $('fiscalPortfolioPage').textContent = `Página ${fiscalPortfolioPage} de ${pages} · ${companies.length} empresas`;
+  $('fiscalPortfolioPrev').disabled = fiscalPortfolioPage <= 1;
+  $('fiscalPortfolioNext').disabled = fiscalPortfolioPage >= pages;
 }
 let activeClient;
 let clientRequest = 0;
+let disposeApplication;
+function disposeCompanyApp() {
+  disposeApplication?.();
+  disposeApplication = undefined;
+}
+
+function renderClientStep() {
+  const { client, fiscal } = activeClient;
+  const { step, module } = state.clientRoute;
+  $('clientDirectoryBack').href = directoryUrl(state.directoryModule);
+  if (!$('clientLinkPanel').hidden) $('clientLinkValue').value = new URL(clientUrl(client.id, step, module), location.origin).href;
+  for (const link of $('clientSteps').querySelectorAll('[data-step]')) {
+    link.href = clientUrl(client.id, link.dataset.step);
+    if (link.dataset.step === step) link.setAttribute('aria-current', 'step');
+    else link.removeAttribute('aria-current');
+  }
+  $('clientDataStep').hidden = step !== 'dados';
+  $('clientModulesStep').hidden = step !== 'modulos';
+  $('clientApplicationStep').hidden = step !== 'aplicativo';
+  if (step === 'aplicativo') {
+    disposeApplication ??= mountTechClientApp($('clientApplicationStep'), {
+      request, clientId: client.id, openAccess: item => clientWizard.openAccess(item),
+      onModulesSaved: modules => { client.modules = modules; renderClientProfile($('clientProfile'), client); },
+    });
+  } else disposeCompanyApp();
+  if (step !== 'modulos') {
+    $('clientConsultations').replaceChildren();
+    return;
+  }
+  renderConsultations($('clientConsultations'), { client, module, fiscal, request, edit: () => clientWizard.open(client) });
+  $('clientRecentNotes').hidden = !!module || !fiscal;
+  if (!module && fiscal && canUse('fiscal', 'fiscalDocumentsRead') && !activeClient.notesStarted) {
+    activeClient.notesStarted = true;
+    void loadClientNotes(fiscal, activeClient.key, clientRequest);
+  }
+}
+
 const clientIsVisible = (key) => isAdmin() && state.view === 'client-detail' && state.selectedClientKey === key;
 
 function renderClientHeading(client) {
@@ -1268,6 +1467,12 @@ async function loadClientNotes(cnpj, key, serial) {
 
 async function loadClientDetail(key) {
   const serial = ++clientRequest;
+  disposeCompanyApp();
+  $('clientConsultations').replaceChildren();
+  $('clientRecentNotes').replaceChildren();
+  $('clientAccessList').replaceChildren();
+  $('clientAccessCount').textContent = '';
+  $('clientAccessEmpty').hidden = true;
   activeClient = undefined;
   $('clientAccessSearch').value = '';
   $('clientLinkPanel').hidden = true;
@@ -1283,7 +1488,7 @@ async function loadClientDetail(key) {
     const fiscal = fiscalCnpj(client);
     activeClient = { client, fiscal, key, members: [] };
     renderClientHeading(client);
-    if (fiscal && canUse('fiscal', 'fiscalDocumentsRead')) void loadClientNotes(fiscal, key, serial);
+    renderClientStep();
     if (fiscal) {
       const { members } = await request(`/companies/${fiscal}`);
       if (serial !== clientRequest || !clientIsVisible(key)) return;
@@ -1307,7 +1512,7 @@ function showClientLink() {
   panel.hidden = !panel.hidden;
   $('clientLinkButton').setAttribute('aria-expanded', String(!panel.hidden));
   if (!panel.hidden) {
-    $('clientLinkValue').value = new URL(viewUrl(`client-${entry.client.id}`), location.origin).href;
+    $('clientLinkValue').value = new URL(clientUrl(entry.client.id, state.clientRoute.step, state.clientRoute.module), location.origin).href;
     $('clientLinkValue').focus();
     $('clientLinkValue').select();
   }
@@ -1577,12 +1782,19 @@ function openWorkItemDialog(module) {
   form.reset();
   form.dataset.module = module;
   formError('workItemError', '');
+  $('workItemDialogTitle').textContent = module === 'fiscal' ? 'Nova obrigação' : 'Nova atividade';
+  form.querySelector('.eyebrow').textContent = module === 'fiscal' ? 'FISCAL' : 'ATIVIDADE';
+  form.querySelector('[type="submit"]').textContent = module === 'fiscal' ? 'Registrar obrigação' : 'Criar atividade';
   $('workItemCompany').required = !allowInternal;
   $('workItemCompanyLabel').textContent = allowInternal ? 'Empresa (opcional)' : 'Empresa';
   $('workItemDialogDescription').textContent = allowInternal
     ? 'Registre uma atividade interna do setor ou associe a uma empresa.'
     : 'Registre uma atividade de acompanhamento para a empresa e o módulo.';
   fillCompanySelect($('workItemCompany'), false);
+  if (module === 'fiscal') {
+    $('workItemDialogDescription').textContent = 'Informe a empresa, a obrigação fiscal e o prazo de entrega.';
+    $('workItemCompany').value = $('fiscalWorkCompany').value;
+  }
   $('workItemDialog').showModal();
 }
 function ensureWorkSection(module) {
@@ -1715,8 +1927,12 @@ async function createWorkItem(event) {
     } });
     $('workItemDialog').close();
     $('workItemForm').reset();
-    await Promise.all([loadWorkItems(module), loadDashboard()]);
-    notice('Atividade registrada.');
+    if (module === 'fiscal') {
+      fiscalWorkPage = 1;
+      await loadFiscalWork();
+    } else await loadWorkItems(module);
+    notice(module === 'fiscal' ? 'Obrigação registrada.' : 'Atividade registrada.');
+    void loadDashboard().catch(displayError);
   } catch (error) { formError('workItemError', error.message); }
   finally { withBusy(button, false); }
 }
@@ -1870,12 +2086,23 @@ async function loadCompanyDetail() {
   const failures = results.filter((result) => result.status === 'rejected');
   if (failures.length && companyCnpj === state.selectedCompanyCnpj) displayError(failures[0].reason);
 }
+let fiscalDocumentRequest = 0;
 async function loadFiscalDocuments() {
+  const serial = ++fiscalDocumentRequest;
+  const session = state.session;
+  const target = $('fiscalDocumentsList');
+  target.replaceChildren(node('p', 'pagination-note', 'Carregando documentos…'));
   const filter = $('fiscalCompanyFilter').value;
   const qs = new URLSearchParams({ page: '1', limit: '50' });
   if (filter) qs.set('companyCnpj', filter);
-  const data = await request(`/fiscal/documents?${qs.toString()}`);
-  const target = $('fiscalDocumentsList');
+  const data = await request(`/fiscal/documents?${qs.toString()}`).catch(error => {
+    if (serial === fiscalDocumentRequest && state.session === session) {
+      appendEmpty(target, 'Não foi possível consultar os documentos', error.message);
+      target.append(summaryButton('Tentar novamente', () => void loadFiscalDocuments().catch(displayError)));
+    }
+    throw error;
+  });
+  if (serial !== fiscalDocumentRequest || state.session !== session) return;
   target.replaceChildren();
   const documents = Array.isArray(data.documents) ? data.documents : [];
   if (!documents.length) return appendEmpty(target, 'Nenhum documento recebido', 'Quando um conector fiscal estiver ativo, as notas sincronizadas aparecerão aqui.', '▤');
@@ -1916,12 +2143,14 @@ function setupEvents() {
   $('menuBackdrop').addEventListener('click', closeMenu);
   for (const button of document.querySelectorAll('button.nav-link')) button.addEventListener('click', () => navigate(button.dataset.view));
   for (const button of document.querySelectorAll('button[data-go]')) button.addEventListener('click', () => navigate(button.dataset.go));
-  $('view-client-detail').addEventListener('cancel', event => {
-    event.preventDefault();
-    navigate('companies');
-  });
-  $('companyOrder').addEventListener('change', renderCompanies);
-  $('companySearch').addEventListener('input', renderCompanies);
+  function resetDirectoryPage() {
+    directoryPage = 1;
+    renderCompanies();
+  }
+  $('companyOrder').addEventListener('change', resetDirectoryPage);
+  $('companySearch').addEventListener('input', resetDirectoryPage);
+  $('companyPagePrev').addEventListener('click', () => { directoryPage--; renderCompanies(); });
+  $('companyPageNext').addEventListener('click', () => { directoryPage++; renderCompanies(); });
   $('clientListRetry').addEventListener('click', () => void loadClients());
   for (const control of $('view-marketing').querySelectorAll('[data-marketing-go]')) {
     control.addEventListener('click', () => sectorNavigation.selectPanel(control.dataset.marketingGo));
@@ -1932,7 +2161,13 @@ function setupEvents() {
   }
   $('openSmtpNotifications').addEventListener('click', () => sectorNavigation.selectPanel('notifications'));
   $('openRhMood').addEventListener('click', () => sectorNavigation.selectPanel('humor'));
-  $('fiscalCompanyLookup').addEventListener('input', renderFiscalCompanyQuickList);
+  $('newFiscalObligation').addEventListener('click', () => openWorkItemDialog('fiscal'));
+  $('fiscalWorkCompany').addEventListener('change', () => { fiscalWorkPage = 1; void loadFiscalWork(); });
+  $('fiscalWorkPrev').addEventListener('click', () => { fiscalWorkPage--; void loadFiscalWork(); });
+  $('fiscalWorkNext').addEventListener('click', () => { fiscalWorkPage++; void loadFiscalWork(); });
+  $('fiscalCompanyLookup').addEventListener('input', () => { fiscalPortfolioPage = 1; renderFiscalCompanyQuickList(); });
+  $('fiscalPortfolioPrev').addEventListener('click', () => { fiscalPortfolioPage--; renderFiscalCompanyQuickList(); });
+  $('fiscalPortfolioNext').addEventListener('click', () => { fiscalPortfolioPage++; renderFiscalCompanyQuickList(); });
   $('fiscalCompanyFilter').addEventListener('change', () => void loadFiscalDocuments().catch(displayError));
   $('backToCompanies').addEventListener('click', () => navigate(isAdmin() ? `client-${state.selectedCompanyCnpj}` : 'fiscal'));
   $('nfseCompareButton').addEventListener('click', () => void loadCompanySummary(state.selectedCompanyCnpj).catch(displayError));
@@ -1957,7 +2192,6 @@ function setupEvents() {
   });
   $('newCompanyButton').addEventListener('click', () => { if (isAdmin()) clientWizard.open(); });
   $('clientEditButton').addEventListener('click', () => { if (activeClient) clientWizard.open(activeClient.client); });
-  $('clientPortalAccessButton').addEventListener('click', () => { if (activeClient) clientWizard.openAccess(activeClient.client); });
   $('clientAccessSearch').addEventListener('input', renderClientAccess);
   $('clientLinkButton').addEventListener('click', showClientLink);
   $('clientCopyLink').addEventListener('click', () => void copyClientLink());
@@ -2010,13 +2244,11 @@ const clientWizard = mountClientWizard({
 });
 setupEvents();
 const sectorNavigation = mountSectorNavigation();
+const tickets = mountSupportTickets({ root: $('supportTicketsView'), request });
 const club = mountClub($('clubRoot'), { request, onAuthError: displayError });
 const maxhub = mountMaxHub($('maxHubRoot'), { request, onAuthError: displayError, onProfileChange: syncProfileAvatar });
-mountPortal(() => {
-  if (sectorNavigation.open('talk')) return;
-  if (state.view === 'overview') openChat();
-  else location.assign('/home?talk=1');
-}, () => sectorNavigation.open('whatsapp'));
+mountPortal(() => openChat(), () => sectorNavigation.open('whatsapp'));
+window.addEventListener('popstate', openLinkedChat);
 async function restoreSession() {
   $('sessionMessage').textContent = 'Verificando seu acesso…';
   $('sessionProgress').hidden = false;

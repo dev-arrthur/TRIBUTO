@@ -9,6 +9,7 @@ import { INTERNAL_WORK_ITEM_MODULES, MODULES, LEVELS, capabilitiesFor, permissio
 
 const COOKIE = 'tributo_session';
 const SESSION_MS = 12 * 60 * 60_000;
+const REMEMBERED_SESSION_MS = 30 * 24 * 60 * 60_000;
 const SETUP_PASSWORD_MIN_LENGTH = 10;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const USERNAME = /^[a-z0-9]{1,35}\.[a-z0-9]{1,38}$/;
@@ -139,8 +140,9 @@ function cookieValue(req) {
   const value = match?.slice(COOKIE.length + 1);
   return /^[a-f0-9]{64}$/.test(value || '') ? value : null;
 }
-function cookieHeader(token, secure) {
-  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${token ? SESSION_MS / 1000 : 0}${secure ? '; Secure' : ''}`;
+function cookieHeader(token, secure, maxAgeMs) {
+  const maxAge = maxAgeMs == null ? '' : `; Max-Age=${maxAgeMs / 1000}`;
+  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict${maxAge}${secure ? '; Secure' : ''}`;
 }
 export async function authenticatePlatformRequest(store, req) {
   const token = cookieValue(req);
@@ -266,13 +268,15 @@ async function validateTaskAssignee(store, assigneeId, module, companyCnpj) {
   }
 }
 
-export function createPlatformRouter({ store, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, clientAdmin, dossierRouter, smtpNotifications, bootstrapTokenSha256, secureCookies = true, logger = console }) {
+export function createPlatformRouter({ store, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, clientAdmin, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
   function loginKey(req, address) { return sha256(`${req.socket.remoteAddress || 'unknown'}:${address}`); }
-  async function startSession(res, user) {
+  async function startSession(res, user, rememberMe = false) {
     const token = newSecret();
-    const session = { _id: sha256(token), userId: user._id, csrfToken: newSecret(), expiresAt: new Date(Date.now() + SESSION_MS), createdAt: new Date() };
+    const createdAt = new Date();
+    const lifetime = rememberMe ? REMEMBERED_SESSION_MS : SESSION_MS;
+    const session = { _id: sha256(token), userId: user._id, csrfToken: newSecret(), expiresAt: new Date(createdAt.getTime() + lifetime), createdAt };
     await store.createSession(session);
-    res.setHeader('set-cookie', cookieHeader(token, secureCookies));
+    res.setHeader('set-cookie', cookieHeader(token, secureCookies, rememberMe ? lifetime : undefined));
     return sessionView(user, session);
   }
   return async function handlePlatform(req, res, pathname) {
@@ -299,6 +303,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         const input = await body(req);
         const identifier = loginIdentifier(input.identifier ?? input.email);
         check(typeof input.password === 'string' && input.password.length > 0 && input.password.length <= 256, 'password');
+        check(input.rememberMe === undefined || typeof input.rememberMe === 'boolean', 'rememberMe');
         const user = identifier.includes('@') ? await store.findUserByEmail(identifier) : await store.findUserByUsername(identifier);
         const key = loginKey(req, user?.email || identifier);
         if (await store.reserveLoginAttempt(key) > 5) fail(429, 'TOO_MANY_ATTEMPTS', 'Aguarde antes de tentar novamente');
@@ -307,7 +312,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         }
         await store.clearLoginFailures(key);
         await store.audit('auth.login', user._id, user._id);
-        return send(res, 200, await startSession(res, user));
+        return send(res, 200, await startSession(res, user, input.rememberMe));
       }
 
       const auth = await authenticatePlatformRequest(store, req);
@@ -318,6 +323,9 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         requireAdmin(user);
         const cep = new URL(req.url, 'http://localhost').searchParams.get('cep');
         return send(res, 200, await lookupCep(cep));
+      }
+      if (support && (route === '/support-tickets' || route.startsWith('/support-tickets/'))) {
+        return await support.handleHttp({ req, res, route, user, send, readBody: body });
       }
       if (dossierRouter && (route === '/dossiers' || route.startsWith('/dossiers/'))) {
         return await dossierRouter.handleHttp({ req, res, route, user, send, readBody: body, logger });
@@ -356,7 +364,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       if (req.method === 'POST' && route === '/logout') {
         await store.deleteSession(session._id);
         chat?.disconnectSession(session._id);
-        res.setHeader('set-cookie', cookieHeader('', secureCookies));
+        res.setHeader('set-cookie', cookieHeader('', secureCookies, 0));
         return send(res, 200, { ok: true });
       }
       if (req.method === 'POST' && route === '/change-password') {
@@ -411,7 +419,9 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         const limit = Number(query.get('limit') || '50');
         check(Number.isSafeInteger(page) && page >= 1 && page <= 1000, 'page');
         check(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'limit');
-        return send(res, 200, await store.listFiscalDocuments(user.role === 'admin' ? null : user.companyCnpjs, companyCnpj, page, limit));
+        const source = query.get('source');
+        check(source === null || ['NFE', 'NFCE', 'CTE', 'NFSE'].includes(source), 'source');
+        return send(res, 200, await store.listFiscalDocuments(user.role === 'admin' ? null : user.companyCnpjs, companyCnpj, page, limit, { source }));
       }
       if (req.method === 'GET' && route === '/companies') {
         const companies = await store.listCompanies(user.role === 'admin' ? null : user.companyCnpjs);
@@ -536,7 +546,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         const seen = new Set();
         for (const entry of input.assignments) {
           const companyCnpj = cnpj(entry?.companyCnpj);
-          check(['NFE', 'NFSE', 'NFCE'].includes(entry?.source), 'assignments.source');
+          check(['NFE', 'NFSE', 'NFCE', 'CTE'].includes(entry?.source), 'assignments.source');
           check(NSU.test(entry?.startNsu), 'assignments.startNsu');
           if (!await store.companyExists(companyCnpj)) fail(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
           const key = `${companyCnpj}:${entry.source}`;
@@ -564,6 +574,15 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         if (companyCnpj && !canAccessCompany(user, companyCnpj)) fail(403, 'FORBIDDEN', 'Sem acesso à empresa');
         const modules = MODULES.filter(x => canPerform(user, x.id, 'workItemRead')).map(x => x.id);
         const scope = { modules, companyCnpjs: user.role === 'admin' ? null : user.companyCnpjs, module, companyCnpj };
+        if (module === 'fiscal' && (url.searchParams.has('lista') || url.searchParams.has('page'))) {
+          const list = url.searchParams.get('lista');
+          check(list === null || ['obrigacoes', 'entregas'].includes(list), 'lista');
+          const statuses = list === 'entregas' ? ['done'] : list === 'obrigacoes' ? ['open', 'in_progress'] : undefined;
+          const page = pageNumber(url.searchParams, 'page', 1, 10_000);
+          const pageSize = 50;
+          const items = await store.listWorkItems({ ...scope, statuses, limit: pageSize + 1, offset: (page - 1) * pageSize });
+          return send(res, 200, { items: items.slice(0, pageSize).map(publicWorkItem), page, hasMore: items.length > pageSize });
+        }
         if (hasTaskBoard(module)) {
           const page = pageNumber(url.searchParams, 'page', 1, 10_000);
           const [items, people] = await Promise.all([

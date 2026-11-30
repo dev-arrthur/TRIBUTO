@@ -44,7 +44,7 @@ Exemplo **fictício** de lote NFS-e de emissão (substitua CNPJ/chave/dados por 
 }
 ```
 
-`documentKey` deve ter **50 dígitos para `NFSE`** e **44 para `NFE`**. Para emissão, `number`, data ISO, competência `AAAA-MM`, partes, valor em centavos, situação e tipo de evento são campos validados; prestador ou tomador deve corresponder ao CNPJ do lote. `providerCnpj`/`recipientCnpj` podem ser CPF (11 dígitos), CNPJ (14) ou `null`, conforme a fonte. `status` aceita `active`, `cancelled`, `substituted` ou `unknown`. `eventType` aceita `issued`, `cancelled`, `substituted` ou `other`. Eventos sem dados da nota podem conter só `nsu`, `documentKey`, `eventType` e `status` coerente; um evento de cancelamento pode chegar antes da nota, sem que a API invente valor ou número.
+`documentKey` deve ter **50 dígitos para `NFSE`** e **44 para `NFE`, `NFCE` e `CTE`**. A API valida o modelo 65 da NFC-e e o modelo 57 do CT-e na chave. Um agente autorizado pode enviar os metadados de CT-e pela fila de lotes. O horário usa a configuração de consultas de NF da empresa. Para emissão, `number`, data ISO, competência `AAAA-MM`, partes, valor em centavos, situação e tipo de evento são campos validados; prestador ou tomador deve corresponder ao CNPJ do lote. `providerCnpj`/`recipientCnpj` podem ser CPF (11 dígitos), CNPJ (14) ou `null`, conforme a fonte. `status` aceita `active`, `cancelled`, `substituted` ou `unknown`. `eventType` aceita `issued`, `cancelled`, `substituted` ou `other`. Eventos sem dados da nota podem conter só `nsu`, `documentKey`, `eventType` e `status` coerente; um evento de cancelamento pode chegar antes da nota, sem que a API invente valor ou número.
 
 O lote aceita de 1 a 20 itens e até 1 MB de JSON; o NSU vai como string decimal, em sequência sem lacunas entre `firstNsu` e `lastNsu`, exatamente um item por NSU. O primeiro lote começa em `startNsu + 1`; os próximos começam após o último checkpoint confirmado. O conector deve adaptar os retornos da fonte a esse contrato e **não avançar** quando um item não puder ser interpretado. A mesma chave pode reaparecer em um evento posterior: o registro corrente é atualizado por chave/CNPJ/fonte e cada NSU mantém um evento próprio. `batchId` repetido com o mesmo conteúdo recebe o ACK anterior; conteúdo diferente recebe `409 BATCH_CONFLICT`. Se o ACK se perder, o agente reenvia sem perder a fila.
 
@@ -52,6 +52,7 @@ O lote aceita de 1 a 20 itens e até 1 MB de JSON; o NSU vai como string decimal
 
 | Método e rota | Parâmetros | Resultado |
 | --- | --- | --- |
+| `GET /v1/platform/fiscal/documents` | `companyCnpj`, `source=NFE\|NFCE\|CTE\|NFSE`, `page`, `limit` | Metadados recebidos, filtrados por empresa e fonte antes da paginação. |
 | `GET /v1/platform/companies/:cnpj/nfse` | `month=AAAA-MM`, `role=issued\|received`, `status=active\|cancelled\|substituted\|unknown`, `page=1`, `limit=50` (até 100) | NFS-e da empresa com chave, dados, situação e paginação. |
 | `GET /v1/platform/companies/:cnpj/nfse/summary` | `from=AAAA-MM&to=AAAA-MM` opcionais | Totais de prestadas e tomadas, valores ativos e cancelamentos, consolidados e por competência. |
 | `GET /v1/platform/companies/:cnpj/nfse/coverage` | Nenhum | Último NSU e horário confirmado para a empresa/fonte, ou `never_collected`. |

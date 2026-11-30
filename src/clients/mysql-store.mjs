@@ -75,6 +75,12 @@ export class ClientMySqlStore {
 
   async initialize() {
     await this.pool.query(clientSchema);
+    await this.pool.query(`CREATE TABLE IF NOT EXISTS platform_client_followups (
+      id CHAR(36) CHARACTER SET ascii PRIMARY KEY, client_id CHAR(36) CHARACTER SET ascii NOT NULL,
+      category VARCHAR(24) NOT NULL, title VARCHAR(160) NOT NULL, note TEXT NOT NULL, due_date DATE NULL,
+      status VARCHAR(16) NOT NULL, created_at DATETIME(3) NOT NULL,
+      KEY idx_client_followups (client_id, category, created_at, id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
     // CAEPF stores its own punctuation so a 14-digit CNPJ can never resolve to a person's account.
     const [[column]] = await this.pool.execute(`SELECT CHARACTER_MAXIMUM_LENGTH AS capacity FROM information_schema.COLUMNS
       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'platform_client_profiles' AND COLUMN_NAME = 'document_number'`);
@@ -95,6 +101,35 @@ export class ClientMySqlStore {
       'SELECT ' + linkedColumns + ' ' + linkedTables + ' UNION ALL SELECT ' + separateColumns + ' ' + separateTable + ' ORDER BY client_name, id',
     );
     return rows.map(clientSummary);
+  }
+
+  async listFollowups(clientId, category, page) {
+    const [rows] = await this.pool.execute(`SELECT id, title, note, DATE_FORMAT(due_date, '%Y-%m-%d') AS due, status
+      FROM platform_client_followups WHERE client_id=? AND category=?
+      ORDER BY created_at DESC, id DESC LIMIT 26 OFFSET ${(page - 1) * 25}`, [clientId, category]);
+    return { items: rows.slice(0, 25), hasMore: rows.length > 25, page };
+  }
+
+  async createFollowup(clientId, category, { title, note, due }, actorId) {
+    const id = randomUUID();
+    return this.platformStore.transaction(async connection => {
+      await connection.execute(`INSERT INTO platform_client_followups (id, client_id, category, title, note, due_date, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'open', UTC_TIMESTAMP(3))`, [id, clientId, category, title, note, due]);
+      await this.platformStore.insertAudit(connection, 'client.followup.create', actorId, clientId, { category, id });
+      return { id };
+    });
+  }
+
+  async updateFollowup(clientId, category, id, status, actorId) {
+    return this.platformStore.transaction(async connection => {
+      const [[item]] = await connection.execute('SELECT status FROM platform_client_followups WHERE client_id=? AND category=? AND id=? FOR UPDATE', [clientId, category, id]);
+      if (!item) throw new ApiError(404, 'CLIENT_FOLLOWUP_MISSING', 'Registro não encontrado.');
+      if (item.status !== status) {
+        await connection.execute('UPDATE platform_client_followups SET status=? WHERE id=?', [status, id]);
+        await this.platformStore.insertAudit(connection, 'client.followup.status', actorId, clientId, { category, id, status });
+      }
+      return { id, status };
+    });
   }
 
   async listGroups() {

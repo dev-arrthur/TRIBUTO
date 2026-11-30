@@ -174,7 +174,7 @@
   position: fixed;
   z-index: 42;
   right: max(20px, env(safe-area-inset-right));
-  bottom: max(20px, env(safe-area-inset-bottom));
+  bottom: calc(max(1.45rem, env(safe-area-inset-bottom)) + 4rem);
   display: grid;
   justify-items: end;
   gap: 8px;
@@ -433,7 +433,7 @@
 }
 @media (max-width: 520px) {
   .mcrm-field-grid { grid-template-columns: 1fr; }
-  .mcrm-speed-actions { right: max(11px, env(safe-area-inset-right)); bottom: max(11px, env(safe-area-inset-bottom)); }
+  .mcrm-speed-actions { right: max(11px, env(safe-area-inset-right)); bottom: calc(max(.9rem, env(safe-area-inset-bottom)) + 3.8rem); }
   .mcrm-dialog-head, .mcrm-dialog-actions, .mcrm-dialog-content { padding-inline: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {

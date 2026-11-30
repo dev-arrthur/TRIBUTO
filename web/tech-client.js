@@ -46,10 +46,10 @@ function localDate(value) {
   return value.slice(0,10).split('-').reverse().join('/');
 }
 
-export function mountTechClientApp(root, {request, openAccess}) {
+export function mountTechClientApp(root, {request, openAccess, clientId, onModulesSaved}) {
   const shell = el('section','tech-app');
   const heading = el('header','tech-app-head');
-  heading.append(el('h1','','APP Cliente'));
+  heading.append(el(clientId ? 'h2' : 'h1','','APP Cliente'));
   const portal = el('a','button button-quiet','Abrir portal do cliente');
   portal.href = '/cliente'; portal.target = '_blank'; portal.rel = 'noopener';
   heading.append(portal);
@@ -62,7 +62,9 @@ export function mountTechClientApp(root, {request, openAccess}) {
   const content = el('section','tech-app-detail');
   content.setAttribute('aria-label','Empresa selecionada');
   const intro = statusMessage('Selecione uma empresa para gerenciar seu portal.');
-  grid.append(directory,content);
+  if (!clientId) grid.append(directory);
+  else grid.classList.add('tech-app-single');
+  grid.append(content);
   shell.append(heading,grid);
   root.replaceChildren(shell);
   content.append(intro);
@@ -87,7 +89,7 @@ export function mountTechClientApp(root, {request, openAccess}) {
       const row = el('button','tech-company');
       row.type = 'button';
       row.setAttribute('aria-pressed',String(selectedId === client.id));
-      row.append(el('strong','',client.name),el('small','','Cód. ' + (client.code || '999') + ' · ' + client.document + (client.active ? '' : ' · Inativa')));
+      row.append(el('strong','',client.name),el('small','',(client.code ? 'Cód. ' + client.code : 'Sem código') + ' · ' + client.document + (client.active ? '' : ' · Inativa')));
       row.onclick = () => selectCompany(client.id);
       companies.append(row);
     }
@@ -133,7 +135,7 @@ export function mountTechClientApp(root, {request, openAccess}) {
       button.setAttribute('aria-pressed',String(key===activeTab)); tabs.append(button);
     }
     const panel = el('div','tech-tab-content');
-    content.replaceChildren(title,tabs,panel);
+    content.replaceChildren(...(clientId ? [] : [title]),tabs,panel);
     if (activeTab === 'access') drawAccess(panel,ticket);
     else void drawWork(panel,ticket,page);
   }
@@ -173,7 +175,7 @@ export function mountTechClientApp(root, {request, openAccess}) {
       save.disabled = true;
       try {
         await request(path()+'/modules',{method:'PUT',body:{modules}});
-        if (active(ticket)) {detail.modules=modules;feedback.textContent='Módulos salvos.';}
+        if (active(ticket)) {detail.modules=modules;onModulesSaved?.(modules);feedback.textContent='Módulos salvos.';}
       } catch (err) { if (active(ticket)) feedback.textContent=err.message; }
       finally {save.disabled=false;}
     };
@@ -266,6 +268,7 @@ export function mountTechClientApp(root, {request, openAccess}) {
     }
   }
   search.lastChild.oninput=renderDirectory;
-  void loadDirectory();
+  if (clientId) void selectCompany(clientId);
+  else void loadDirectory();
   return () => {disposed=true;serial++;root.replaceChildren();};
 }

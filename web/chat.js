@@ -81,19 +81,15 @@ function restore(userId) {
 
 function remember(state, open = state.dialog.open) {
   try {
-    sessionStorage.setItem(`maximum-chat:${state.session.user.id}`, JSON.stringify({ open: open && !state.mount, room: state.room?.id || state.pendingRoom || null }));
+    sessionStorage.setItem(`maximum-chat:${state.session.user.id}`, JSON.stringify({ open, room: state.room?.id || state.pendingRoom || null }));
   } catch {
     // The current page can continue when the browser has disabled session storage.
   }
 }
 
 function open(state, roomId) {
-  if (state.mount && !state.mount.getClientRects().length) return;
-  if (!state.dialog.open) {
-    if (state.mount) state.dialog.show();
-    else state.dialog.showModal();
-  }
-  if (!state.mount) state.launcher.setAttribute('aria-expanded', 'true');
+  if (!state.dialog.open) state.dialog.showModal();
+  state.launcher.setAttribute('aria-expanded', 'true');
   if (roomId && roomId !== state.room?.id) {
     state.pendingRoom = roomId;
     showPendingRoom(state);
@@ -214,7 +210,7 @@ function updateUnread(state, count, message = null) {
   state.unread = Math.max(Number(count) || 0, 0);
   state.launcher.querySelector('.chat-unread')?.remove();
   if (state.unread) state.launcher.append(badge(state.unread));
-  state.launcher.setAttribute('aria-label', state.unread ? `Abrir chat interno. ${state.unread} não lidas` : 'Abrir chat interno');
+  state.launcher.setAttribute('aria-label', state.unread ? `Abrir Talk, chat interno. ${state.unread} não lidas` : 'Abrir Talk, chat interno');
   state.notify?.({ unread: state.unread, message });
 }
 
@@ -803,7 +799,8 @@ function connectSocket(state) {
 function renderShell() {
   const launcher = el('button', 'chat-launcher');
   launcher.type = 'button';
-  launcher.setAttribute('aria-label', 'Abrir chat interno');
+  launcher.title = 'Abrir Talk';
+  launcher.setAttribute('aria-label', 'Abrir Talk, chat interno');
   launcher.setAttribute('aria-haspopup', 'dialog');
   launcher.setAttribute('aria-expanded', 'false');
   launcher.setAttribute('aria-controls', 'maximumChat');
@@ -882,12 +879,12 @@ function bindChat(state) {
   launcher.addEventListener('click', () => open(state));
   refs.close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
-    if (state.mount || dialog.open) return;
+    if (dialog.open) return;
     launcher.setAttribute('aria-expanded', 'false');
     remember(state, false);
   });
   dialog.addEventListener('click', event => {
-    if (state.mount || event.target !== dialog) return;
+    if (event.target !== dialog) return;
     const bounds = dialog.getBoundingClientRect();
     if (event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
   });
@@ -954,12 +951,12 @@ function bindChat(state) {
   }, { signal: state.abort.signal });
 }
 
-export function initChat(session, { notify, surface } = {}) {
+export function initChat(session, { notify } = {}) {
   if (!session?.user?.id || !session.csrfToken || currentChat?.session.user.id === session.user.id) return;
   if (currentChat) destroyChat();
   const state = {
     ...renderShell(),
-    session, notify, mount: null, mutation: null,
+    session, notify, mutation: null,
     connected: false, wasConnected: false, historyReady: false, hasSummary: false, hasMore: false,
     rooms: [], people: [], modules: [], roomLookup: new Map(),
     abort: new AbortController(), drafts: new Map(), messages: new Map(), marked: new Map(), recent: new Set(), pendingUpdates: new Map(),
@@ -978,24 +975,8 @@ export function initChat(session, { notify, surface } = {}) {
   }
   const saved = restore(session.user.id);
   state.pendingRoom = saved.room;
-  if (surface?.mount) setChatSurface(surface);
-  if (!state.mount && saved.open) open(state, saved.room);
+  if (saved.open) open(state, saved.room);
   else if (!state.dialog.open) void refreshSummary(state).catch(() => reportSummaryFailure(state));
-}
-
-export function setChatSurface({ mount = null, show = false } = {}) {
-  const state = currentChat;
-  if (!state) return;
-  if (mount !== state.mount) {
-    if (state.dialog.open) state.dialog.close();
-    state.mount = mount;
-    state.launcher.hidden = Boolean(mount);
-    state.refs.close.hidden = Boolean(mount);
-    state.dialog.dataset.chatSurface = mount ? 'sector' : 'home';
-    (mount || document.body).append(state.dialog);
-  }
-  if (show) open(state);
-  else if (mount && state.dialog.open) state.dialog.close();
 }
 
 export function openChat(roomId) {
