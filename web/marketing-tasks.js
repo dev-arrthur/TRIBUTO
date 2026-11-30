@@ -1,3 +1,4 @@
+import { mountTaskCollaboration, taskAvatar } from './marketing-tasks-collaboration.js';
 import { appendPersonName, personOptionLabel } from './person-name.js';
 
 const MARKETING = 'marketing';
@@ -19,6 +20,7 @@ export const MARKETING_CHANNELS = {
   'maximum-contabil': { title: 'Maximum Contábil — Plataforma não informada', icons: ['tag'], legacy: true },
 };
 const HISTORY_FIELDS = {
+  memberIds: 'participantes', mentionIds: 'menções', attachments: 'anexos', removeAttachmentIds: 'anexos removidos',
   title: 'título', description: 'descrição', status: 'situação', dueAt: 'prazo', assigneeId: 'responsável',
   companyCnpj: 'empresa', priority: 'prioridade', tags: 'tags', checklist: 'checklist', campaign: 'campanha',
   referenceUrl: 'link do post', socialChannel: 'rede social', desiredReach: 'alcance desejado', estimatedReach: 'alcance estimado',
@@ -152,26 +154,85 @@ function isPending(status) {
   return status === 'open' || status === 'in_progress';
 }
 
-function makeTaskCard(item, { assignees, companies, today, openDetails }) {
-  const card = node('button', 'mt-card');
-  card.type = 'button';
+function cardDescription(description = '') {
+  return description.split(/\r?\n/).filter(line => !/^\s*respons[aá]ve(?:l|is)(?: no planejamento)?\s*:/iu.test(line)).join('\n').trim();
+}
+
+function makeTaskCard(item, { assignees, companies, today, canUpdate, openDetails, moveTask, confirmDelete }) {
+  const card = node('article', 'mt-card');
   card.dataset.taskId = item.id;
-  card.setAttribute('aria-label', `Abrir tarefa ${item.title}`);
-  const title = node('span', 'mt-card-title', item.title);
-  const top = node('span', 'mt-card-top');
-  const priority = item.priority || 'normal';
-  const chip = node('span', 'mt-chip', PRIORITIES[priority] || PRIORITIES.normal);
-  chip.dataset.priority = priority;
-  top.append(title, chip);
+  const top = node('header', 'mt-card-top');
+  const title = node('button', 'mt-card-title', item.title);
+  title.type = 'button';
+  title.setAttribute('aria-label', (canUpdate ? 'Editar tarefa ' : 'Ver tarefa ') + item.title);
+  top.append(title);
+  if (item.dueAt) {
+    const difference = (Date.parse(item.dueAt + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000;
+    let label = formatDate(item.dueAt).slice(0, 5);
+    if (isPending(item.status)) {
+      if (difference < 0) label = 'Atrasada';
+      else if (difference === 0) label = 'Hoje';
+      else if (difference === 1) label = 'Amanhã';
+      else if (difference <= 7) label = 'Em ' + difference + ' dias';
+    }
+    const badge = node('span', 'mt-due-badge', label);
+    badge.title = 'Prazo em ' + formatDate(item.dueAt);
+    badge.setAttribute('aria-label', label + ', ' + badge.title);
+    if (difference <= 0 && isPending(item.status)) badge.dataset.urgent = 'true';
+    top.append(badge);
+  }
+  if (canUpdate) {
+    const actions = node('details', 'mt-card-actions');
+    actions.setAttribute('name', 'marketing-task-actions');
+    const toggle = node('summary');
+    toggle.setAttribute('aria-label', 'Ações da tarefa ' + item.title);
+    toggle.append(icon('three-dots'));
+    const menu = node('div', 'mt-action-list');
+    function action(label, symbol, run) {
+      const button = node('button');
+      button.type = 'button';
+      button.append(icon(symbol), label);
+      button.addEventListener('click', () => {
+        actions.open = false;
+        toggle.focus();
+        run();
+      });
+      menu.append(button);
+      return button;
+    }
+    if (item.status !== 'archived') action('Arquivar', 'archive', () => moveTask(item.id, 'archived'));
+    action('Editar', 'pencil', () => openDetails(item.id));
+    action('Excluir', 'trash', () => confirmDelete(item)).className = 'mt-delete-action';
+    if (item.status !== 'done') action('Concluir', 'check2-circle', () => moveTask(item.id, 'done'));
+    if (!isPending(item.status)) action('Reabrir', 'arrow-counterclockwise', () => moveTask(item.id, 'open'));
+    actions.append(toggle, menu);
+    actions.addEventListener('keydown', event => {
+      if (event.key === 'Escape') { actions.open = false; toggle.focus(); event.preventDefault(); }
+    });
+    top.append(actions);
+  }
   card.append(top);
   const company = companies.find(({ cnpj }) => cnpj === item.companyCnpj);
   if (item.campaign || company) card.append(node('span', 'mt-card-campaign', [item.campaign, company?.name].filter(Boolean).join(' · ')));
-  if (item.description) card.append(node('span', 'mt-card-description', item.description));
+  const preview = cardDescription(item.description);
+  if (preview) card.append(node('p', 'mt-card-description', preview));
   const channel = marketingChannelBadge(item.socialChannel);
-  if (channel || item.tags?.length) {
+  const priority = item.priority || 'normal';
+  if (channel || item.tags?.length || priority !== 'normal') {
     const tags = node('span', 'mt-tags');
+    if (priority !== 'normal') {
+      const chip = node('span', 'mt-chip', PRIORITIES[priority]);
+      chip.dataset.priority = priority;
+      tags.append(chip);
+    }
     if (channel) tags.append(channel);
-    for (const tag of item.tags || []) tags.append(node('span', 'mt-tag', tag));
+    for (const tag of (item.tags || []).slice(0, 2)) tags.append(node('span', 'mt-tag', tag));
+    if (item.tags?.length > 2) {
+      const more = node('span', 'mt-extra-tags', '+' + (item.tags.length - 2));
+      more.title = item.tags.slice(2).join(', ');
+      more.setAttribute('aria-label', more.title);
+      tags.append(more);
+    }
     card.append(tags);
   }
   if (item.checklist?.length) {
@@ -184,23 +245,32 @@ function makeTaskCard(item, { assignees, companies, today, openDetails }) {
     progress.append(bar, node('span', '', `${done}/${item.checklist.length}`));
     card.append(progress);
   }
-  const footer = node('span', 'mt-card-footer');
-  const assignee = assignees.find(({ id }) => id === item.assigneeId);
-  const assignedName = assignee ? appendPersonName(node('span'), assignee.name, assignee.tenureYears)
-    : item.assigneeId ? 'Responsável indisponível' : 'Sem responsável';
-  const person = node('span', 'mt-person');
-  const initials = assignee ? String(assignee.name || '').trim().split(/\s+/).slice(0,2).map(word => word[0]).join('').toUpperCase() : '–';
-  const avatar = node('span', 'mt-person-avatar', initials);
-  avatar.setAttribute('aria-hidden', 'true');
-  person.append(avatar, assignedName);
-  footer.append(person);
-  if (item.dueAt) {
-    const due = labelIcon('clock-history', formatDate(item.dueAt));
-    if (isPending(item.status) && item.dueAt < today) due.classList.add('mt-overdue');
-    footer.append(due);
+  const footer = node('footer', 'mt-card-footer');
+  const participantIds = [...new Set([item.assigneeId, ...(item.memberIds || [])].filter(Boolean))];
+  const people = node('span', 'mt-avatar-stack');
+  if (participantIds.length) {
+    for (const id of participantIds.slice(0, 4)) people.append(taskAvatar(assignees.find(person => person.id === id)));
+    if (participantIds.length > 4) {
+      const extra = node('span', 'mt-person-avatar', '+' + (participantIds.length - 4));
+      extra.title = participantIds.slice(4).map(id => assignees.find(person => person.id === id)?.name || 'Participante indisponível').join(', ');
+      people.append(extra);
+    }
+  } else {
+    people.append(icon('people'), node('span', '', 'Sem participantes'));
   }
+  const due = labelIcon('calendar3', item.dueAt ? formatDate(item.dueAt) : 'Sem prazo');
+  due.classList.add('mt-deadline');
+  if (item.dueAt) {
+    const late = isPending(item.status) && item.dueAt < today;
+    due.title = (late ? 'Prazo vencido em ' : 'Prazo em ') + formatDate(item.dueAt);
+    due.setAttribute('aria-label', due.title);
+    if (late) due.classList.add('mt-overdue');
+  }
+  footer.append(people, due);
   card.append(footer);
-  card.addEventListener('click', () => void openDetails(item.id));
+  card.addEventListener('click', event => {
+    if (!event.target.closest('.mt-card-actions')) void openDetails(item.id);
+  });
   return card;
 }
 
@@ -222,7 +292,7 @@ function buildShell(root) {
         <label class="mt-search"><span class="sr-only">Buscar tarefas</span><i class="bi bi-search" aria-hidden="true"></i><input type="search" placeholder="Buscar por tarefa, campanha ou tag" data-mt="search"></label>
         <div class="mt-filter"><label for="marketingFilterStatus">Situação</label><select id="marketingFilterStatus" data-mt="status"></select></div>
         <div class="mt-filter"><label for="marketingFilterPriority">Prioridade</label><select id="marketingFilterPriority" data-mt="priority"></select></div>
-        <div class="mt-filter"><label for="marketingFilterAssignee">Responsável</label><select id="marketingFilterAssignee" data-mt="assignee"></select></div>
+        <div class="mt-filter"><label for="marketingFilterAssignee">Participante</label><select id="marketingFilterAssignee" data-mt="assignee"></select></div>
         <div class="mt-filter"><label for="marketingFilterTag">Tag</label><select id="marketingFilterTag" data-mt="tag"></select></div>
         <div class="mt-filter"><label for="marketingFilterPeriod">Período</label><select id="marketingFilterPeriod" data-mt="period"><option value="">Todo o período</option><option value="7">Criadas nos últimos 7 dias</option><option value="30">Criadas nos últimos 30 dias</option></select></div>
       </div>
@@ -231,6 +301,13 @@ function buildShell(root) {
     <p class="mt-feedback" data-mt="feedback" role="status" hidden></p>
     <div class="mt-board" data-mt="board" aria-label="Quadro por situação"></div>
     <div class="mt-load-more"><button type="button" class="mt-secondary" data-mt="more" hidden>Carregar mais tarefas</button><button type="button" class="mt-secondary" data-mt="retry" hidden>Tentar novamente</button></div>
+    <dialog class="mt-delete-dialog" data-mt="deleteDialog" aria-labelledby="marketingDeleteTitle">
+      <h3 id="marketingDeleteTitle">Excluir tarefa?</h3>
+      <p data-mt="deletePrompt"></p>
+      <p data-mt="deleteError" role="alert" class="mt-error" hidden></p>
+      <footer><button type="button" class="mt-secondary" data-mt="deleteCancel">Cancelar</button>
+      <button type="button" class="mt-danger" data-mt="deleteConfirm">Excluir tarefa</button></footer>
+    </dialog>
     <dialog class="mt-dialog" data-mt="dialog" aria-labelledby="marketingTaskDialogTitle">
       <form class="mt-dialog-form" data-mt="form" method="dialog" novalidate>
         <header class="mt-dialog-header">
@@ -250,13 +327,17 @@ function buildShell(root) {
                 <div class="mt-field"><label for="marketingTaskPriority">Prioridade</label><select id="marketingTaskPriority" name="priority"></select></div>
                 <div class="mt-field"><label for="marketingTaskStatus">Status</label><select id="marketingTaskStatus" name="status"></select></div>
                 <label class="mt-field mt-wide">Prazo<input type="date" name="dueAt"></label>
-                <label class="mt-field mt-wide">Descrição<textarea name="description" rows="4" maxlength="2000" placeholder="Inclua o contexto e as orientações da tarefa"></textarea></label>
+                <div class="mt-field mt-wide mt-description-field"><label for="marketingTaskDescription">Descrição</label>
+                  <textarea id="marketingTaskDescription" name="description" rows="4" maxlength="2000" placeholder="Descreva a tarefa. Digite @ para mencionar alguém." aria-autocomplete="list" aria-controls="marketingMentionList"></textarea>
+                  <div id="marketingMentionList" class="mt-mention-list" role="listbox" aria-label="Pessoas para mencionar" data-mt="suggestions" hidden></div>
+                </div>
               </div>
+              <div class="mt-collaboration" data-mt="collaboration"></div>
               <details class="mt-task-organization" data-mt="organization">
                 <summary>Organização da tarefa</summary>
                 <div class="mt-form-grid">
                   <div class="mt-field"><label for="marketingTaskAssignee">Responsável</label><select id="marketingTaskAssignee" name="assigneeId"></select></div>
-                  <div class="mt-field"><label for="marketingTaskCompany">Empresa</label><select id="marketingTaskCompany" name="companyCnpj"></select></div>
+                  <div class="mt-field"><label for="marketingTaskCompany">Empresa</label><select id="marketingTaskCompany" name="companyCnpj"></select><small data-mt="peopleStatus" role="status" hidden></small><button type="button" class="mt-secondary" data-mt="retryPeople" hidden>Tentar novamente</button></div>
                   <label class="mt-field mt-wide">Campanha<input name="campaign" maxlength="120" placeholder="Ex. Planejamento mensal"></label>
                   <div class="mt-field mt-wide"><label for="marketingTaskTags">Tags</label><input id="marketingTaskTags" name="tags" maxlength="416" placeholder="Ex. redes sociais, aprovação" aria-describedby="marketingTaskTagsHelp"><small id="marketingTaskTagsHelp">Separe as tags por vírgula.</small></div>
                 </div>
@@ -319,8 +400,11 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   const listCompanies = () => typeof companies === 'function' ? companies() || [] : companies;
   const items = new Map();
   let teammates = [];
+  let eligiblePeople = [];
+  let peopleRequest = null, peopleError = '';
   let page = 0, more = false, loading = false, disposed = false;
   let activeItem = null, editing = false, saving = false, checklist = [], detailsRequest = 0, openTaskId = '';
+  let deleting = null;
   let draggedId = '', moving = false;
   function clearDrag() {
     draggedId = '';
@@ -359,16 +443,66 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     target.hidden = !text;
   };
 
+  const collaboration = mountTaskCollaboration({
+    host: ui.collaboration, description: field('description'), suggestions: ui.suggestions,
+    people: () => teammates, availablePeople: () => eligiblePeople, reportError: text => message(ui.dialogError, text)
+  });
+
+  function confirmDelete(item) {
+    if (!canUpdate || saving || moving || ui.deleteDialog.open) return;
+    deleting = item;
+    message(ui.deleteError);
+    ui.deletePrompt.textContent = 'A tarefa “' + item.title + '” será excluída do quadro.';
+    ui.deleteConfirm.disabled = ui.deleteCancel.disabled = false;
+    ui.deleteDialog.showModal();
+    ui.deleteCancel.focus();
+  }
+  ui.deleteCancel.addEventListener('click', () => ui.deleteDialog.close());
+  ui.deleteDialog.addEventListener('cancel', event => { if (moving) event.preventDefault(); });
+  ui.deleteConfirm.addEventListener('click', async () => {
+    const prior = deleting;
+    if (!prior || moving || disposed || !canUpdate) return;
+    moving = ui.deleteConfirm.disabled = ui.deleteCancel.disabled = true;
+    try {
+      await request('/work-items/' + encodeURIComponent(prior.id), { method: 'DELETE', body: { expectedUpdatedAt: prior.updatedAt } });
+      if (disposed) return;
+      items.delete(prior.id);
+      syncFilters();
+      renderBoard();
+      ui.deleteDialog.close();
+      message(ui.feedback, 'Tarefa excluída.');
+      ui.search.focus();
+      onChange?.();
+    } catch (error) {
+      if (!disposed) {
+        message(ui.deleteError, error.message || 'Não foi possível excluir a tarefa.');
+        if (error.status === 409) {
+          await load();
+          ui.deleteConfirm.disabled = true;
+        } else ui.deleteConfirm.disabled = false;
+      }
+    } finally {
+      moving = false;
+      ui.deleteCancel.disabled = false;
+    }
+  });
+  const events = new AbortController();
+  document.addEventListener('pointerdown', event => {
+    for (const menu of ui.board.querySelectorAll('.mt-card-actions[open]')) {
+      if (!menu.contains(event.target)) menu.open = false;
+    }
+  }, { signal: events.signal });
+
   ui.newTask.hidden = !canCreate;
   options(ui.status, 'Todas', Object.entries(STATUSES));
   options(ui.priority, 'Todas', Object.entries(PRIORITIES));
-  options(ui.assignee, 'Todos', [['unassigned', 'Sem responsável']]);
+  options(ui.assignee, 'Todos', [['unassigned', 'Sem participantes']]);
   options(ui.tag, 'Todas', []);
 
   function syncFilters() {
     const tags = [...new Set([...items.values()].flatMap(item => item.tags || []))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
     options(ui.tag, 'Todas', tags.map(tag => [tag, tag]), ui.tag.value);
-    options(ui.assignee, 'Todos', [['unassigned', 'Sem responsável'], ...teammates.map(person => [person.id, personOptionLabel(person)])], ui.assignee.value);
+    options(ui.assignee, 'Todos', [['unassigned', 'Sem participantes'], ...teammates.map(person => [person.id, personOptionLabel(person)])], ui.assignee.value);
   }
 
   function renderBoard() {
@@ -379,13 +513,14 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     const visible = [...items.values()].filter(item => {
       if (ui.status.value && item.status !== ui.status.value) return false;
       if (ui.priority.value && (item.priority || 'normal') !== ui.priority.value) return false;
-      if (ui.assignee.value && (item.assigneeId || 'unassigned') !== ui.assignee.value) return false;
+      const people = [item.assigneeId, ...(item.memberIds || [])].filter(Boolean);
+      if (ui.assignee.value && (ui.assignee.value === 'unassigned' ? people.length : !people.includes(ui.assignee.value))) return false;
       if (ui.tag.value && !item.tags?.includes(ui.tag.value)) return false;
       if (periodStart && !onOrAfter(item.createdAt, periodStart)) return false;
       if (!filter) return true;
       const company = portfolio.find(({ cnpj }) => cnpj === item.companyCnpj);
-      const person = teammates.find(({ id }) => id === item.assigneeId);
-      return normalize([item.title, item.description, item.campaign, MARKETING_CHANNELS[item.socialChannel]?.title, company?.name, person?.name, ...(item.tags || [])].join(' ')).includes(filter);
+      const names = teammates.filter(person => people.includes(person.id)).map(person => person.name);
+      return normalize([item.title, item.description, item.campaign, MARKETING_CHANNELS[item.socialChannel]?.title, company?.name, ...names, ...(item.tags || [])].join(' ')).includes(filter);
     });
     const compare = (a, b) => (PRIORITY_RANK[a.priority || 'normal'] - PRIORITY_RANK[b.priority || 'normal'])
       || (a.dueAt || '9999').localeCompare(b.dueAt || '9999') || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
@@ -400,7 +535,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     );
     ui.result.textContent = loading && !page ? 'Carregando tarefas…'
       : `${visible.length} ${visible.length === 1 ? 'tarefa' : 'tarefas'}${more ? ' nas páginas carregadas' : ''}`;
-    const archiveOpen = Boolean(ui.board.querySelector('details[open]'));
+    const archiveOpen = Boolean(ui.board.querySelector('.mt-column[data-status="archived"][open]'));
     ui.board.replaceChildren(...Object.entries(groups).map(([status, entries]) => {
       const archive = status === 'archived';
       const column = node(archive ? 'details' : 'section', 'mt-column');
@@ -438,13 +573,13 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       const content = node('div', 'mt-column-content');
       if (!entries.length) content.append(node('p', 'mt-empty', loading && !page ? 'Carregando…' : 'Nenhuma tarefa nesta situação.'));
       else for (const [index,item] of entries.entries()) {
-        const card = makeTaskCard(item, { assignees: teammates, companies: portfolio, today, openDetails });
+        const card = makeTaskCard(item, { assignees: teammates, companies: portfolio, today, canUpdate, openDetails, moveTask, confirmDelete });
         card.dataset.status = status;
         card.dataset.motion = String(Math.min(index,4));
         if (canUpdate) {
           card.draggable = true;
           card.addEventListener('dragstart', event => {
-            if (moving || loading || saving || ui.dialog.open) { event.preventDefault(); return; }
+            if (moving || loading || saving || ui.dialog.open || card.querySelector('.mt-card-actions[open]')) { event.preventDefault(); return; }
             draggedId = item.id;
             event.dataTransfer.effectAllowed = 'move';
             event.dataTransfer.setData('text/plain', item.id);
@@ -561,14 +696,59 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     for (const [name, values] of [['status', STATUSES], ['priority', PRIORITIES]]) {
       field(name).replaceChildren(...Object.entries(values).map(([value, label]) => new Option(label, value)));
     }
-    const assigneeOptions = teammates.map(person => [person.id, personOptionLabel(person)]);
-    if (item?.assigneeId && !assigneeOptions.some(([id]) => id === item.assigneeId)) assigneeOptions.push([item.assigneeId, 'Responsável indisponível']);
-    options(field('assigneeId'), 'Sem responsável', assigneeOptions);
     const companyOptions = listCompanies().map(company => [company.cnpj, companyLabel(company)]);
     if (item?.companyCnpj && !companyOptions.some(([cnpj]) => cnpj === item.companyCnpj)) companyOptions.push([item.companyCnpj, 'Empresa vinculada']);
     options(field('companyCnpj'), 'Atividade interna', companyOptions);
     setChannelOptions(item?.socialChannel);
   }
+
+  function showAssigneeOptions(value) {
+    const available = eligiblePeople.map(person => [person.id, personOptionLabel(person)]);
+    if (value && !available.some(([id]) => id === value)) {
+      const person = teammates.find(candidate => candidate.id === value);
+      available.push([value, person?.name || 'Responsável indisponível']);
+    }
+    options(field('assigneeId'), 'Sem responsável', available, value);
+  }
+
+  async function updateEligiblePeople(assignee = field('assigneeId').value) {
+    const company = field('companyCnpj').value;
+    peopleRequest?.abort();
+    peopleRequest = null;
+    peopleError = '';
+    ui.retryPeople.hidden = true;
+    eligiblePeople = company && editing ? [] : teammates;
+    showAssigneeOptions(assignee);
+    collaboration.refreshPeople();
+    message(ui.peopleStatus);
+    field('assigneeId').disabled = !editing;
+    if (!company || !editing) return;
+    const controller = new AbortController();
+    peopleRequest = controller;
+    field('assigneeId').disabled = true;
+    message(ui.peopleStatus, 'Consultando a equipe com acesso à empresa…');
+    try {
+      const params = new URLSearchParams({ module: MARKETING, page: '1', companyCnpj: company });
+      const data = await request('/work-items?' + params, { signal: controller.signal });
+      if (disposed || controller.signal.aborted) return;
+      eligiblePeople = data.assignees || [];
+      showAssigneeOptions(assignee);
+      collaboration.refreshPeople();
+      message(ui.peopleStatus);
+    } catch (error) {
+      if (disposed || controller.signal.aborted) return;
+      peopleError = 'Não foi possível consultar as pessoas desta empresa. Tente novamente.';
+      message(ui.peopleStatus, peopleError);
+      ui.retryPeople.hidden = false;
+    } finally {
+      if (peopleRequest === controller) {
+        peopleRequest = null;
+        field('assigneeId').disabled = !editing || Boolean(peopleError);
+      }
+    }
+  }
+  field('companyCnpj').addEventListener('change', () => void updateEligiblePeople());
+  ui.retryPeople.addEventListener('click', () => void updateEligiblePeople());
 
   function renderStep(index, focus = false) {
     step = index;
@@ -594,6 +774,14 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   function invalidField(index) {
     if (index === 0) {
       if (field('title').value.trim().length < 3) return ['title', 'Informe um título com pelo menos 3 caracteres.'];
+      if (peopleRequest || peopleError) return ['companyCnpj', peopleError || 'Aguarde a consulta das pessoas com acesso à empresa.'];
+      const companyChanged = field('companyCnpj').value !== (activeItem?.companyCnpj || '');
+      const assignee = field('assigneeId').value;
+      if (assignee && (companyChanged || assignee !== activeItem?.assigneeId) && !eligiblePeople.some(person => person.id === assignee)) {
+        return ['assigneeId', 'Selecione um responsável com acesso à empresa ou escolha Sem responsável.'];
+      }
+      const invalidPeople = collaboration.invalidPeople(companyChanged);
+      if (invalidPeople) return ['description', invalidPeople];
       if (!field('dueAt').validity.valid) return ['dueAt', 'Informe uma data de prazo válida.'];
       const tags = inputTags();
       if (tags.length > 12 || tags.some(tag => tag.length > 32)) return ['tags', 'Use até 12 tags, com no máximo 32 caracteres cada.'];
@@ -616,7 +804,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     if (!invalid) return true;
     const [name, error] = invalid;
     if (step !== index) renderStep(index);
-    if (name === 'tags') ui.organization.open = true;
+    if (['tags','companyCnpj','assigneeId'].includes(name)) ui.organization.open = true;
     message(ui.dialogError, error);
     field(name).focus();
     return false;
@@ -649,6 +837,9 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     setOptions(item);
     for (const name of ['title', 'description', 'dueAt', 'assigneeId', 'companyCnpj', 'campaign', 'referenceUrl']) field(name).value = item?.[name] || '';
     for (const name of ['desiredReach', 'estimatedReach']) field(name).value = item?.[name] ?? '';
+    eligiblePeople = [];
+    collaboration.reset(item, editing);
+    void updateEligiblePeople(item?.assigneeId || '');
     field('status').value = item?.status || 'open';
     field('priority').value = item?.priority || 'normal';
     field('companyCnpj').disabled = !editing || Boolean(item && !canReassignCompany);
@@ -707,7 +898,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     const values = Object.fromEntries(new FormData(ui.form));
     if (ui.checkInput.value.trim()) addChecklistItem();
     return {
-      title: values.title.trim(), description: values.description.trim(), status: values.status, priority: values.priority, dueAt: values.dueAt || null,
+      title: values.title.trim(), description: activeItem && field('description').value === activeItem.description?.replace(/\r\n/g, '\n') ? activeItem.description : values.description.trim(), status: values.status, priority: values.priority, dueAt: values.dueAt || null,
       assigneeId: values.assigneeId || null,
       companyCnpj: Object.hasOwn(values, 'companyCnpj') ? values.companyCnpj || null : activeItem?.companyCnpj ?? null,
       campaign: values.campaign.trim(),
@@ -736,9 +927,11 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     const input = getInput();
     const prior = activeItem;
     const changes = prior ? Object.fromEntries(Object.entries(input).filter(([key, value]) => JSON.stringify(prior[key]) !== JSON.stringify(value))) : input;
-    if (prior && !Object.keys(changes).length) { ui.dialog.close(); return; }
     setSaving(true);
     try {
+      Object.assign(changes, await collaboration.changes());
+      if (disposed) return;
+      if (prior && !Object.keys(changes).length) { ui.dialog.close(); return; }
       const data = await request(prior ? `/work-items/${prior.id}` : '/work-items', {
         method: prior ? 'PATCH' : 'POST',
         body: prior ? { ...changes, expectedUpdatedAt: prior.updatedAt } : { ...changes, module: MARKETING },
@@ -793,14 +986,19 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   ui.dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
   ui.dialog.addEventListener('close', () => {
     detailsRequest++;
+    peopleRequest?.abort();
+    peopleRequest = null;
     ui.form.reset();
-    const trigger = openTaskId && ui.board.querySelector(`[data-task-id="${openTaskId}"]`);
+    const trigger = openTaskId && ui.board.querySelector(`[data-task-id="${openTaskId}"] .mt-card-title`);
     (trigger || (canCreate ? ui.newTask : ui.search)).focus();
   });
   ui.form.addEventListener('submit', saveTask);
   void load().then(() => { if (linkedItemId) return openDetails(linkedItemId); });
   return () => {
     disposed = true;
+    events.abort();
+    peopleRequest?.abort();
+    if (ui.deleteDialog.open) ui.deleteDialog.close();
     if (ui.dialog.open) ui.dialog.close();
     shell.remove();
   };

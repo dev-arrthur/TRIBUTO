@@ -14,7 +14,7 @@ const setupToken = 'initial-setup-secret-' + 'x'.repeat(45);
 class MemoryPlatformStore {
   constructor() {
     this.users = new Map(); this.companies = new Map(); this.agents = new Map();
-    this.profiles = new Map();
+    this.profiles = new Map(); this.taskFiles = new Map();
     this.sessions = new Map(); this.items = new Map(); this.documents = new Map(); this.failures = new Map(); this.auditEntries = [];
   }
   async countUsers() { return this.users.size; }
@@ -103,31 +103,42 @@ class MemoryPlatformStore {
   async revokeAgent(id) { const value = this.agents.get(id); if (value) value.active = false; return value; }
   async findAgentByTokenHash(hash) { return [...this.agents.values()].find(x => x.tokenSha256 === hash && x.active); }
   async listWorkItems({ modules, companyCnpjs, module, companyCnpj, statuses, limit = 500, offset = 0 }) {
-    return [...this.items.values()].filter(item =>
+    return [...this.items.values()].filter(item => item.status !== 'deleted' &&
       (module ? item.module === module : modules.includes(item.module)) &&
       (companyCnpjs === null || companyCnpjs.includes(item.companyCnpj) || INTERNAL_WORK_ITEM_MODULES.includes(item.module) && item.companyCnpj === null) &&
       (!companyCnpj || item.companyCnpj === companyCnpj) && (!statuses || statuses.includes(item.status)))
       .sort((left, right) => new Date(right.updatedAt) - new Date(left.updatedAt) || right._id.localeCompare(left._id))
       .slice(offset, offset + limit);
   }
-  async getWorkItem(id) { return this.items.get(id); }
+  async getWorkItem(id) {
+    const item = this.items.get(id);
+    return item?.status === 'deleted' ? null : item;
+  }
+  async deleteMarketingTask(item) { this.items.set(item._id, { ...item, status: 'deleted' }); return true; }
+  saveFiles(item, files) {
+    for (const file of files?.added || []) this.taskFiles.set(item._id + file.meta.id, { ...file.meta, data: file.data });
+    for (const id of files?.removed || []) this.taskFiles.delete(item._id + id);
+  }
+  async readMarketingFile(item, id) { return this.taskFiles.get(item._id + id); }
   async listWorkItemHistory(id) {
     return this.auditEntries.filter(event => event.subject === id && event.action.startsWith('work_item.')).slice(-30).reverse().map(event => ({
       action: event.action.split('.')[1], at: event.at, actorName: this.users.get(event.actorId)?.name || 'Usuário indisponível',
       fields: event.detail.fields || [], ...(event.detail.status ? { status: event.detail.status } : {})
     }));
   }
-  async createWorkItem(item) {
+  async createWorkItem(item, files) {
     this.items.set(item._id, item);
+    this.saveFiles(item, files);
     if (item.module === 'marketing') await this.audit('work_item.create', item.createdBy, item._id, { status: item.status });
   }
-  async updateWorkItem(id, changes, { expected, actorId } = {}) {
+  async updateWorkItem(id, changes, { expected, actorId, files } = {}) {
     const previous = this.items.get(id);
     if (!previous || expected && (previous.updatedAt !== expected.updatedAt || previous.companyCnpj !== expected.companyCnpj || previous.assigneeId !== expected.assigneeId)) return null;
     const updatedAt = new Date(Math.max(Date.now(), new Date(previous.updatedAt).getTime() + 1));
     const value = { ...previous, ...changes, updatedAt };
     if (value.module === 'marketing') value.completedAt = value.status !== 'done' ? null : previous.status === 'done' ? previous.completedAt : updatedAt;
     this.items.set(id, value);
+    this.saveFiles(value, files);
     if (value.module === 'marketing') await this.audit('work_item.update', actorId, id, { fields: Object.keys(changes), status: changes.status });
     return value;
   }
@@ -640,6 +651,42 @@ test('tarefas de Marketing mantêm checklist, histórico, conclusão e escopo da
   assert.equal(archivedAtCreation.body.item.status, 'archived');
   assert.equal(archivedAtCreation.body.item.completedAt, null);
   assert.equal((await dashboard()).body.metrics.workItemsOpen, 1);
+
+  // Existing records have no collaboration metadata until someone adds it.
+  assert.deepEqual(second.items[0].memberIds, []);
+  assert.deepEqual(second.items[0].attachments, []);
+  assert.equal((await create(editor, { title: 'Empresa reservada', companyCnpj: CNPJ_A, memberIds: [reader.id] })).status, 400);
+  assert.equal((await create(editor, { title: 'Menção indevida', mentionIds: [outsider.id] })).status, 400);
+  const text = 'Arquivo de revisão. '.repeat(8_000);
+  const file = { name: 'Revisão.txt', mimeType: 'text/plain', base64: Buffer.from(text).toString('base64') };
+  const collaborative = (await create(editor, { title: 'Revisar campanha', attachments: [file], mentionIds: [reader.id], memberIds: [reader.id] })).body.item;
+  const path = `${platform}/work-items/${collaborative.id}`;
+  const [attachment] = collaborative.attachments;
+  assert.equal(attachment.size, Buffer.byteLength(text));
+  assert.equal(attachment.base64, undefined);
+  assert.deepEqual(collaborative.memberIds, [reader.id]);
+  assert.deepEqual(collaborative.mentionIds, [reader.id]);
+  assert.equal((await request(url, attachment.downloadUrl, outsider)).status, 404);
+  const download = await fetch(url + attachment.downloadUrl, { headers: { cookie: reader.cookie } });
+  assert.match(download.headers.get('content-disposition'), /^attachment;/);
+  assert.equal(await download.text(), text);
+  assert.equal((await edit(admin, collaborative.id, { companyCnpj: CNPJ_A })).status, 400);
+  const changed = await edit(admin, collaborative.id, { companyCnpj: CNPJ_A, memberIds: [], mentionIds: [] });
+  assert.equal(changed.status, 200);
+  assert.equal((await request(url, attachment.downloadUrl, reader)).status, 404);
+  const remove = (user, version) => request(url, path, { method: 'DELETE', ...user, data: { expectedUpdatedAt: version } });
+  assert.equal((await remove(reader, changed.body.item.updatedAt)).status, 404);
+  assert.equal((await remove(editor, collaborative.updatedAt)).status, 409);
+  assert.equal((await edit(editor, collaborative.id, { attachments: [{ ...file, name: 'arte.png' }] })).status, 400);
+  const replaced = await edit(editor, collaborative.id, { attachments: [{ ...file, name: 'Versão.txt' }], removeAttachmentIds: [attachment.id] });
+  assert.equal(replaced.status, 200);
+  assert.equal(replaced.body.item.attachments.length, 1);
+  assert.equal((await request(url, attachment.downloadUrl, editor)).status, 404);
+  assert.equal((await remove(editor, replaced.body.item.updatedAt)).status, 200);
+  assert.equal((await request(url, replaced.body.item.attachments[0].downloadUrl, editor)).status, 404);
+  assert.equal((await details(admin, collaborative.id)).status, 404);
+  assert.equal(store.items.get(collaborative.id).status, 'deleted');
+
 }));
 
 test('token do agente é exibido uma vez e documentos não expõem XML', async () => fixture(async ({ store, url }) => {

@@ -48,6 +48,19 @@ export class SupportTicketStore {
     return rows.map(ticketRow);
   }
 
+  async shareTargets({ id, query, requesterId, limit, offset }) {
+    const filters = [], params = [];
+    if (requesterId) { filters.push('requester_id=?'); params.push(requesterId); }
+    if (id) { filters.push('id=?'); params.push(id); }
+    if (query) {
+      filters.push('(LOCATE(?,title)>0 OR CAST(id AS CHAR)=?)');
+      params.push(query, query.replace(/^#/, ''));
+    }
+    const where = filters.length ? ' WHERE ' + filters.join(' AND ') : '';
+    return this.platform.rows('SELECT id,title FROM ' + tickets + where + ' ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ?',
+      [...params, limit, offset]);
+  }
+
   async create({ title, description, priority, requestId }, user) {
     const now = new Date();
     try {

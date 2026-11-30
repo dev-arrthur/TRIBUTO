@@ -4,6 +4,8 @@ import { hashPassword, verifyPassword, newSecret, safeEqualHex } from './auth.mj
 import { lookupCep } from './cep.mjs';
 import { saoPauloDate } from './employment.mjs';
 import { validCpf, validNumericCnpj as validCnpj } from './brazilian-documents.mjs';
+import { parseTaskFiles, TASK_BODY_LIMIT } from '../marketing/task-files.mjs';
+import { sendAttachment } from '../api/file-types.mjs';
 import { handleMarketingMetrics, socialMetricsFields } from '../marketing/metrics-routes.mjs';
 import { INTERNAL_WORK_ITEM_MODULES, MODULES, LEVELS, capabilitiesFor, permissionsFor, canAccess, canAccessCompany, canAccessWorkItemCompany, canPerform, hasLoginCredentials, publicUser } from './policy.mjs';
 
@@ -30,7 +32,7 @@ function send(res, status, value) {
   res.end(JSON.stringify(value));
   return true;
 }
-async function body(req, limit = 128_000) {
+async function body(req, limit = 128_000, allowLarge) {
   if (!/^application\/json(?:\s*;|\s*$)/i.test(req.headers['content-type'] || '')) fail(415, 'CONTENT_TYPE', 'Use application/json');
   const parts = []; let length = 0;
   for await (const part of req) {
@@ -41,6 +43,7 @@ async function body(req, limit = 128_000) {
   try {
     const data = JSON.parse(Buffer.concat(parts).toString('utf8'));
     check(data && typeof data === 'object' && !Array.isArray(data), 'body');
+    if (allowLarge && length > 128_000 && !allowLarge(data)) fail(413, 'BODY_TOO_LARGE', 'Corpo acima de 128 kB');
     return data;
   } catch (error) {
     if (error instanceof ApiError) throw error;
@@ -193,6 +196,10 @@ function validateModuleGrants(grants) {
 const hasTaskBoard = module => ['marketing', 'sucesso-do-cliente'].includes(module);
 function publicWorkItem(item) {
   return { id: item._id, module: item.module, companyCnpj: item.companyCnpj, title: item.title, description: item.description || '', status: item.status, dueAt: item.dueAt || null, assigneeId: item.assigneeId || null, createdBy: item.createdBy, createdAt: item.createdAt, updatedAt: item.updatedAt,
+    ...(item.module === 'marketing' ? { memberIds: item.memberIds || [], mentionIds: item.mentionIds || [],
+      attachments: (item.attachments || []).map(({ id, name, size, mimeType, createdBy, createdAt }) => ({
+        id, name, size, mimeType, createdBy, createdAt, downloadUrl: `/v1/platform/work-items/${item._id}/attachments/${id}`,
+      })) } : {}),
     ...(item.module === 'sucesso-do-cliente' ? {memberIds:item.memberIds || [], prospectName:item.prospectName || ''} : {}),
     ...(hasTaskBoard(item.module) ? { priority: item.priority || 'normal', tags: item.tags || [], checklist: item.checklist || [],
       campaign: item.campaign || '', referenceUrl: item.referenceUrl || '', completedAt: item.completedAt || null,
@@ -260,6 +267,29 @@ async function successFields(store, input, company) {
     check(Array.isArray(input.memberIds) && input.memberIds.length <= 30, 'membros');
     result.memberIds = [...new Set(input.memberIds)];
     for (const id of result.memberIds) await validateTaskAssignee(store, id, 'sucesso-do-cliente', company);
+  }
+  return result;
+}
+
+async function marketingPeople(store, input, current, companyChanged, companyCnpj) {
+  const result = {};
+  const toValidate = new Set();
+  for (const key of ['memberIds', 'mentionIds']) {
+    const existing = current?.[key] || [];
+    if (input[key] !== undefined) {
+      check(Array.isArray(input[key]) && input[key].length <= 30
+        && input[key].every(id => typeof id === 'string' && UUID.test(id)), key);
+      result[key] = [...new Set(input[key].map(id => id.toLowerCase()))];
+    }
+    for (const id of result[key] ?? existing) {
+      if (companyChanged || !existing.includes(id)) toValidate.add(id);
+    }
+  }
+  if (toValidate.size) {
+    const users = await store.listUsers();
+    const eligible = new Set(users.filter(person => canPerform(person, 'marketing', 'workItemRead')
+      && canAccessWorkItemCompany(person, 'marketing', companyCnpj)).map(person => person._id));
+    if ([...toValidate].some(id => !eligible.has(id))) fail(400, 'UNKNOWN_TASK_MEMBER', 'Participante ou pessoa mencionada sem acesso à tarefa.');
   }
   return result;
 }
@@ -591,10 +621,11 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
           const page = pageNumber(url.searchParams, 'page', 1, 10_000);
           const [items, people] = await Promise.all([
             store.listWorkItems({ ...scope, limit: MARKETING_PAGE_SIZE + 1, offset: (page - 1) * MARKETING_PAGE_SIZE }),
-            page === 1 ? store.listUsers() : [],
+            page === 1 ? store.listUsers({ includeAvatars: module === 'marketing' }) : [],
           ]);
           const assignees = people.filter(person => canPerform(person, module, 'workItemRead')
-            && (!companyCnpj || canAccessCompany(person, companyCnpj))).map(({ _id: id, name, tenureYears = 0 }) => ({ id, name, tenureYears }));
+            && (!companyCnpj || canAccessCompany(person, companyCnpj))).map(({ _id: id, name, tenureYears = 0, hasAvatar }) =>
+              ({ id, name, tenureYears, ...(module === 'marketing' && hasAvatar ? { avatarUrl: `/v1/platform/maxhub/avatar/${id}` } : {}) }));
           return send(res, 200, { items: items.slice(0, MARKETING_PAGE_SIZE).map(publicWorkItem),
             ...(page === 1 ? { assignees } : {}), page, hasMore: items.length > MARKETING_PAGE_SIZE });
         }
@@ -602,7 +633,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         return send(res, 200, { items: items.map(publicWorkItem) });
       }
       if (req.method === 'POST' && route === '/work-items') {
-        const input = await body(req);
+        const input = await body(req, TASK_BODY_LIMIT, data => data.module === 'marketing');
         check(MODULES.some(x => x.id === input.module), 'module');
         const companyCnpj = workItemCompany(input.module, input.companyCnpj);
         if (!canPerform(user, input.module, 'workItemCreate') || !canAccessWorkItemCompany(user, input.module, companyCnpj)) fail(403, 'FORBIDDEN', 'Sem permissão para criar tarefas nesta empresa e módulo');
@@ -620,11 +651,36 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
           item.assigneeId = null;
         }
         if (item.module === 'sucesso-do-cliente') Object.assign(item, await successFields(store, input, companyCnpj));
-        await store.createWorkItem(item);
+        let files;
+        if (item.module === 'marketing') {
+          Object.assign(item, await marketingPeople(store, input, null, false, companyCnpj));
+          files = parseTaskFiles(input, [], user._id);
+          if (files) item.attachments = files.attachments;
+        }
+        await store.createWorkItem(item, files);
         if (!marketing) await store.audit('work_item.create', user._id, item._id, { companyCnpj: item.companyCnpj, module: item.module });
         return send(res, 201, { item: publicWorkItem(item) });
       }
       const itemMatch = /^\/work-items\/([a-f0-9-]{36})$/.exec(route);
+      const fileMatch = /^\/work-items\/([a-f0-9-]{36})\/attachments\/([a-f0-9-]{36})$/.exec(route);
+      if ((req.method === 'GET' || req.method === 'HEAD') && fileMatch) {
+        const item = await store.getWorkItem(fileMatch[1]);
+        if (!item || item.module !== 'marketing' || !canPerform(user, 'marketing', 'workItemRead')
+          || !canAccessWorkItemCompany(user, 'marketing', item.companyCnpj)) fail(404, 'NOT_FOUND', 'Anexo não encontrado');
+        const file = await store.readMarketingFile(item, fileMatch[2]);
+        if (!file) fail(404, 'NOT_FOUND', 'Anexo não encontrado');
+        return sendAttachment(res, file, req.method === 'HEAD');
+      }
+      if (req.method === 'DELETE' && itemMatch) {
+        const item = await store.getWorkItem(itemMatch[1]);
+        if (!item || item.module !== 'marketing' || !canAccessWorkItemCompany(user, 'marketing', item.companyCnpj)
+          || !canPerform(user, 'marketing', 'workItemRead')) fail(404, 'NOT_FOUND', 'Tarefa não encontrada');
+        if (!canPerform(user, 'marketing', 'workItemUpdate')) fail(403, 'FORBIDDEN', 'Sem permissão para excluir esta tarefa.');
+        const input = await body(req);
+        if (typeof input.expectedUpdatedAt !== 'string' || Date.parse(input.expectedUpdatedAt) !== new Date(item.updatedAt).getTime()
+          || !await store.deleteMarketingTask(item, user._id)) fail(409, 'TASK_UPDATED', 'A tarefa foi alterada. Reabra os detalhes para conferir a versão atual.');
+        return send(res, 200, { deleted: true });
+      }
       if (req.method === 'GET' && itemMatch) {
         const item = await store.getWorkItem(itemMatch[1]);
         if (!item || !canPerform(user, item.module, 'workItemRead') || !canAccessWorkItemCompany(user, item.module, item.companyCnpj)) {
@@ -638,7 +694,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         const item = await store.getWorkItem(itemMatch[1]);
         if (!item) fail(404, 'NOT_FOUND', 'Tarefa não encontrada');
         if (!canPerform(user, item.module, 'workItemUpdate') || !canAccessWorkItemCompany(user, item.module, item.companyCnpj)) fail(403, 'FORBIDDEN', 'Sem permissão para editar tarefas nesta empresa e módulo');
-        const input = await body(req);
+        const input = await body(req, item.module === 'marketing' ? TASK_BODY_LIMIT : 128_000);
         const marketing = hasTaskBoard(item.module);
         const changes = marketing ? marketingAttributes(input) : {};
         if (marketing && input.companyCnpj !== undefined) {
@@ -662,13 +718,19 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
           const companyCnpj = companyChanged ? changes.companyCnpj : item.companyCnpj;
           if (assigneeId !== null) await validateTaskAssignee(store, assigneeId, item.module, companyCnpj);
         }
+        let files;
+        if (item.module === 'marketing') {
+          Object.assign(changes, await marketingPeople(store, input, item, companyChanged, companyChanged ? changes.companyCnpj : item.companyCnpj));
+          files = parseTaskFiles(input, item.attachments, user._id);
+          if (files) changes.attachments = files.attachments;
+        }
         check(Object.keys(changes).length > 0, 'changes');
         if (marketing && input.expectedUpdatedAt !== undefined && (typeof input.expectedUpdatedAt !== 'string'
           || Date.parse(input.expectedUpdatedAt) !== new Date(item.updatedAt).getTime())) {
           fail(409, 'TASK_UPDATED', 'A tarefa foi alterada. Reabra os detalhes para conferir a versão atual.');
         }
         const expected = marketing ? { updatedAt: item.updatedAt, companyCnpj: item.companyCnpj, assigneeId: item.assigneeId } : undefined;
-        const updated = await store.updateWorkItem(item._id, changes, { expected, actorId: user._id });
+        const updated = await store.updateWorkItem(item._id, changes, { expected, actorId: user._id, files });
         if (!updated) fail(409, 'TASK_UPDATED', 'A tarefa foi alterada. Reabra os detalhes para conferir a versão atual.');
         if (!marketing) await store.audit('work_item.update', user._id, item._id, { fields: Object.keys(changes) });
         return send(res, 200, { item: publicWorkItem(updated) });

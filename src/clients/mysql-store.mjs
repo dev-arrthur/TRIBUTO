@@ -103,6 +103,31 @@ export class ClientMySqlStore {
     return rows.map(clientSummary);
   }
 
+  async shareTargets({ id, query, allowedCnpjs, limit, offset }) {
+    const params = [];
+    const linked = 'SELECT company.id, company.name, company.cnpj, profile.nickname, profile.trade_name, company.cnpj AS document FROM platform_companies company LEFT JOIN platform_client_profiles profile ON profile.fiscal_cnpj=company.cnpj';
+    const standalone = 'SELECT id, COALESCE(legal_name,trade_name,nickname) AS name, NULL AS cnpj, nickname, trade_name, document_number AS document FROM platform_client_profiles WHERE fiscal_cnpj IS NULL';
+    let records = linked;
+    if (allowedCnpjs === null) records += ' UNION ALL ' + standalone;
+    else {
+      if (!allowedCnpjs.length) return [];
+      records += ' WHERE company.cnpj IN (' + allowedCnpjs.map(() => '?').join(',') + ')';
+      params.push(...allowedCnpjs);
+    }
+    const filters = [];
+    if (id) {
+      filters.push('id = ?');
+      params.push(id);
+    }
+    if (query) {
+      filters.push("(LOCATE(?,name)>0 OR LOCATE(?,nickname)>0 OR LOCATE(?,trade_name)>0 OR LOCATE(?,document)>0)");
+      params.push(query, query, query, query.replace(/[.\s/-]/g, '') || query);
+    }
+    const where = filters.length ? ' WHERE ' + filters.join(' AND ') : '';
+    return this.platformStore.rows('SELECT id,name,cnpj FROM (' + records + ') AS searchable' + where +
+      ' ORDER BY name,id LIMIT ? OFFSET ?', [...params, limit, offset]);
+  }
+
   async listFollowups(clientId, category, page) {
     const [rows] = await this.pool.execute(`SELECT id, title, note, DATE_FORMAT(due_date, '%Y-%m-%d') AS due, status
       FROM platform_client_followups WHERE client_id=? AND category=?

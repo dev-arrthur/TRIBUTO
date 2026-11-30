@@ -18,7 +18,7 @@ const METRIC_SELECT = `SELECT metric.*,
     task.company_cnpj, task.title AS task_title, task.description AS task_description,
     task.status AS task_status, task.due_at AS task_due_at, details.details_json AS task_details_json
   FROM platform_marketing_metrics metric
-  LEFT JOIN platform_work_items task ON task.id = metric.task_id
+  LEFT JOIN platform_work_items task ON task.id = metric.task_id AND task.status <> 'deleted'
   LEFT JOIN platform_marketing_task_details details ON details.work_item_id = task.id`;
 const READINGS_PER_ITEM = 366;
 
@@ -82,7 +82,7 @@ async function attachReadings(executor, items) {
 }
 
 async function lockTask(connection, user, id) {
-  const [[task]] = await connection.execute(`SELECT company_cnpj FROM platform_work_items WHERE id = ? AND module = 'marketing' FOR UPDATE`, [id]);
+  const [[task]] = await connection.execute(`SELECT company_cnpj FROM platform_work_items WHERE id = ? AND module = 'marketing' AND status <> 'deleted' FOR UPDATE`, [id]);
   return Boolean(task && canAccessWorkItemCompany(user, 'marketing', task.company_cnpj || null));
 }
 

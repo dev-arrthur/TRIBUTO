@@ -13,6 +13,25 @@ const sectorKey = id => `sector:${id}`;
 const directKey = (first, second) => `direct:${[first, second].sort().join(':')}`;
 const NO_ROOM = 'Conversa indisponível para seu acesso.';
 const rateWindowMs = 60_000;
+const referencePageSize = 25;
+
+function taskReference(item) {
+  const params = new URLSearchParams();
+  if (['marketing', 'sucesso-do-cliente'].includes(item.module)) params.set('painel', 'tasks');
+  if (item.module === 'fiscal' && item.status === 'done') params.set('painel', 'entregas');
+  params.set('atividade', item._id);
+  return { type: 'task', id: item._id, module: item.module, label: item.title, href: '/setor/' + item.module + '?' + params };
+}
+function ticketReference(item) {
+  return { type: 'ticket', id: String(item.id), label: '#' + item.id + ' · ' + item.title, href: '/chamados?chamado=' + item.id };
+}
+function companyReference(company, user) {
+  const href = user.role === 'admin' ? '/home#client-' + company.id : '/home#company-' + company.cnpj;
+  return { type: 'company', id: company.id, label: company.name, href };
+}
+function moduleReference(module) {
+  return { type: 'module', id: module.id, module: module.id, label: module.label, href: '/setor/' + module.id };
+}
 
 function allowedOrigin(req) {
   const fetchSite = req.headers['sec-fetch-site'];
@@ -43,7 +62,7 @@ function messageText(value) {
   return text;
 }
 
-export function createChat({ store, chatStore, logger = console }) {
+export function createChat({ store, chatStore, supportStore, clients, logger = console }) {
   let io;
   const sendAttempts = new Map();
   const modulesFor = user => MODULES.filter(({ id, legacy }) => canAccess(user, id) && (!legacy || user.moduleGrants?.[id]));
@@ -65,26 +84,86 @@ export function createChat({ store, chatStore, logger = console }) {
     throw new ApiError(403, 'CHAT_FORBIDDEN', NO_ROOM);
   }
 
+  function companyScope(user) {
+    if (user.role === 'admin') return null;
+    return canPerform(user, 'fiscal', 'fiscalDocumentsRead') ? user.companyCnpjs || [] : [];
+  }
+
+  function ticketOwner(user) {
+    return canPerform(user, 'tecnologia', 'workItemRead') ? null : user._id;
+  }
+
   async function resolveReference(user, raw) {
     if (raw?.type === 'module' && byModule.has(raw.id) && canAccess(user, raw.id)) {
-      return { type: 'module', id: raw.id, module: raw.id, label: byModule.get(raw.id).label, href: `/setor/${raw.id}` };
+      return moduleReference(byModule.get(raw.id));
     }
     if (raw?.type === 'task' && validId(raw.id)) {
       const item = await store.getWorkItem(raw.id);
-      if (item && canPerform(user, item.module, 'workItemRead') && canAccessWorkItemCompany(user, item.module, item.companyCnpj)) {
-        return { type: 'task', id: raw.id, module: item.module, label: item.title, href: `/setor/${item.module}?atividade=${raw.id}` };
+      if (item && item.status !== 'deleted' && canPerform(user, item.module, 'workItemRead') && canAccessWorkItemCompany(user, item.module, item.companyCnpj)) {
+        return taskReference(item);
       }
+    }
+    if (raw?.type === 'company' && validId(raw.id)) {
+      const [company] = await clients.shareTargets({ id: raw.id, allowedCnpjs: companyScope(user), limit: 1, offset: 0 });
+      if (company) return companyReference(company, user);
+    }
+    if (raw?.type === 'ticket' && typeof raw.id === 'string' && /^[1-9]\d{0,9}$/.test(raw.id)) {
+      const [ticket] = await supportStore.shareTargets({ id: raw.id, requesterId: ticketOwner(user), limit: 1, offset: 0 });
+      if (ticket) return ticketReference(ticket);
     }
     return null;
   }
 
+  async function searchReferences(user, query) {
+    const type = query.get('type');
+    const text = (query.get('q') || '').trim();
+    const page = Number(query.get('page') ?? 1);
+    if (text.length > 160 || !Number.isInteger(page) || page < 1 || page > 100000) {
+      throw new ApiError(400, 'CHAT_SEARCH', 'Pesquisa ou página inválida.');
+    }
+    const room = query.get('room');
+    if (room !== null) await roomKey(user, room, { sending: true });
+    const options = { query: text, limit: referencePageSize + 1, offset: (page - 1) * referencePageSize };
+    let matches;
+    switch (type) {
+      case 'task': {
+        const modules = MODULES.filter(({ id }) => canPerform(user, id, 'workItemRead')).map(({ id }) => id);
+        const tasks = await store.listWorkItems({ modules, companyCnpjs: user.role === 'admin' ? null : user.companyCnpjs || [],
+          search: text, limit: options.limit, offset: options.offset });
+        matches = tasks.filter(item => item.status !== 'deleted').map(taskReference);
+        break;
+      }
+      case 'company': {
+        const companies = await clients.shareTargets({ ...options, allowedCnpjs: companyScope(user) });
+        matches = companies.map(item => companyReference(item, user));
+        break;
+      }
+      case 'ticket': {
+        const tickets = await supportStore.shareTargets({ ...options, requesterId: ticketOwner(user) });
+        matches = tickets.map(ticketReference);
+        break;
+      }
+      case 'module': {
+        const fold = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+        const term = fold(text);
+        matches = modulesFor(user).filter(item => fold(item.label).includes(term))
+          .slice(options.offset, options.offset + options.limit).map(moduleReference);
+        break;
+      }
+      default:
+        throw new ApiError(400, 'CHAT_REFERENCE_TYPE', 'Tipo de item inválido.');
+    }
+    return { references: matches.slice(0, referencePageSize), page, hasMore: matches.length > referencePageSize };
+  }
+
   async function publicMessage(message, user) {
+    const reference = message.reference ? await resolveReference(user, message.reference) : null;
     return {
       id: message.id, clientId: message.clientId, room: roomForViewer(message.roomKey, user._id),
       sender: { id: message.senderId, name: message.senderName, tenureYears: message.tenureYears ?? 0 },
       text: message.text, createdAt: message.createdAt, attachments: message.attachments,
       editedAt: message.editedAt ?? null, deletedAt: message.deletedAt ?? null,
-      reference: message.reference ? await resolveReference(user, message.reference) : null
+      reference, ...(message.reference && !reference ? { referenceUnavailable: true } : {})
     };
   }
 
@@ -116,6 +195,7 @@ export function createChat({ store, chatStore, logger = console }) {
   async function handleHttp({ req, res, route, user, send, readBody }) {
     if (req.method === 'GET' && route === '/chat') return send(res, 200, await summary(user));
     const query = new URL(req.url, 'http://localhost').searchParams;
+    if (req.method === 'GET' && route === '/chat/references') return send(res, 200, await searchReferences(user, query));
     if (req.method === 'GET' && route === '/chat/messages') {
       const key = await roomKey(user, query.get('room'));
       const before = query.get('before');

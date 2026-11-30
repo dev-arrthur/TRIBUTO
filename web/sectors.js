@@ -103,7 +103,14 @@ export function mountSectorNavigation() {
     }
   });
   document.addEventListener('click', event => {
-    if (narrowViewport.matches && !railToggle.contains(event.target)) setRailExpanded(false);
+    if (!narrowViewport.matches) return;
+    if (!railToggle.contains(event.target)) setRailExpanded(false);
+    if (activeArea === 'setor' && expanded && !nav.contains(event.target)) {
+      expanded = false;
+      subnav.hidden = true;
+      buttons.setor.setAttribute('aria-expanded', 'false');
+      crmRail.hidden = selectedPanel !== 'crm';
+    }
   });
   rail.addEventListener('keydown', event => {
     if (event.key === 'Escape' && nav.hasAttribute('data-rail-expanded')) {
@@ -307,7 +314,8 @@ export function mountSectorNavigation() {
     }
     if (context?.id !== sector.id) {
       leave();
-      expanded = sector.id === 'fiscal' && !narrowViewport.matches;
+      const panel = new URLSearchParams(location.search);
+      expanded = !narrowViewport.matches || (!panel.has('painel') && !panel.has('atividade'));
     }
     context = sector;
     nav.hidden = false;

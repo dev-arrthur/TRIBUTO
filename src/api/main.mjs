@@ -87,7 +87,7 @@ const peopleStore = new PeopleMySqlStore(platformStore);
 await peopleStore.initialize();
 const chatStore = new ChatMySqlStore(store.pool);
 await chatStore.initialize();
-const chat = createChat({ store: platformStore, chatStore });
+const chat = createChat({ store: platformStore, chatStore, supportStore, clients });
 const whatsappConfig = process.env.WHATSAPP_MODE === 'baileys' ? null : readWhatsAppConfig();
 const baileysConfig = readBaileysConfig();
 const whatsappStore = new WhatsAppMySqlStore(store.pool);

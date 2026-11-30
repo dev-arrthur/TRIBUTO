@@ -473,6 +473,7 @@ function isRhMoodLink(query = new URLSearchParams(location.search)) {
 
 function preservePortalLink(query = new URLSearchParams(location.search)) {
   if (location.pathname === DASHBOARD_PATH && query.has('talk')) return true;
+  if (location.pathname.startsWith(SECTOR_PREFIX) && query.has('atividade')) return true;
   if (location.pathname.startsWith(SECTOR_PREFIX) && ['talk', 'whatsapp'].includes(query.get('aba'))) return true;
   const panel = query.get('painel');
   return location.pathname.replace(/\/$/, '') === '/chamados' || isMaxHubPath(location.pathname) || Boolean(clubPageFromPath(location.pathname)) || isRhMoodLink(query)
@@ -589,7 +590,11 @@ function applySession(session) {
   $('newUserButton').hidden = !isAdmin();
   $('portalUsers').hidden = !isAdmin();
   $('portalAgents').hidden = !isAdmin();
-  $('railCompanies').hidden = !isAdmin();
+  const companiesLink = $('railCompanies');
+  companiesLink.hidden = !isAdmin() && !canReadFiscalDocuments;
+  if (isAdmin()) companiesLink.href = viewUrl('companies');
+  else if (canReadFiscalDocuments) companiesLink.href = viewUrl('fiscal') + '?painel=carteira';
+  else companiesLink.removeAttribute('href');
   $('fiscalAllCompanies').hidden = !isAdmin();
   $('newAgentButton').hidden = !isAdmin();
   $('storageOverview').hidden = !isAdmin();
@@ -724,7 +729,7 @@ function navigate(view, { replace = false } = {}) {
   setPortalContext(state.view);
   const railLinks = { railHome: 'overview', railClub: 'club', railCompanies: 'companies', railMaxHub: 'maxhub', railTickets: 'chamados' };
   for (const [id, destination] of Object.entries(railLinks)) {
-    const active = destination === activeView;
+    const active = destination === activeView || (id === 'railCompanies' && state.view === 'company-detail');
     if (active) $(id).setAttribute('aria-current', 'page');
     else $(id).removeAttribute('aria-current');
   }
@@ -824,6 +829,10 @@ function showFiscalPanel(panel) {
   $('newFiscalObligation').hidden = panel !== 'obrigacoes' || !canUse('fiscal', 'workItemCreate');
   $('fiscalHeading').hidden = !fiscalPanels[panel];
   $('fiscalPortfolio').hidden = panel !== 'carteira';
+  if (state.view === 'fiscal' && !isAdmin()) {
+    if (panel === 'carteira' && canUse('fiscal', 'fiscalDocumentsRead')) $('railCompanies').setAttribute('aria-current', 'page');
+    else $('railCompanies').removeAttribute('aria-current');
+  }
   if (fiscalPanels[panel]) {
     const [title, description] = fiscalPanels[panel];
     $('fiscalTitle').textContent = title;
@@ -910,6 +919,11 @@ async function loadFiscalWork() {
     $('fiscalWorkPage').textContent = 'Página ' + page;
     $('fiscalWorkPrev').disabled = page === 1;
     $('fiscalWorkNext').disabled = !data.hasMore;
+    const linked = target.querySelector('.work-item-highlight');
+    if (linked && target.dataset.linkViewed !== linkedId) {
+      target.dataset.linkViewed = linkedId;
+      linked.scrollIntoView({ block: 'center' });
+    }
   } catch (error) {
     if (!current()) return;
     appendEmpty(target, 'Não foi possível carregar a lista', error.message);
@@ -1908,8 +1922,8 @@ async function loadWorkItems(module) {
     }
     target.append(row);
   }
-  if (linkedRow && !section.dataset.linkViewed && state.view === module) {
-    section.dataset.linkViewed = 'true';
+  if (linkedRow && section.dataset.linkViewed !== linkItemId && state.view === module) {
+    section.dataset.linkViewed = linkItemId;
     linkedRow.scrollIntoView({ block: 'center' });
   }
 }

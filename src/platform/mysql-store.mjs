@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { completedTenureYears } from './employment.mjs';
 import { INTERNAL_WORK_ITEM_MODULES, MODULES, canPerform } from './policy.mjs';
+import { writeTaskFiles } from '../marketing/task-files.mjs';
 import { MarketingMetricsMySqlStore } from '../marketing/metrics-mysql.mjs';
 
 // All dates are UTC. Configure the mysql2 pool with timezone: 'Z'.
@@ -63,14 +64,14 @@ function workItem(row) {
 
 const WORK_ITEM_SELECT = `SELECT task.*, details.details_json, details.completed_at
   FROM platform_work_items task LEFT JOIN platform_marketing_task_details details ON details.work_item_id = task.id`;
-const MARKETING_DETAIL_FIELDS = ['memberIds', 'prospectName', 'priority', 'tags', 'checklist', 'campaign', 'referenceUrl', 'socialChannel', 'desiredReach', 'estimatedReach'];
+const MARKETING_DETAIL_FIELDS = ['memberIds', 'mentionIds', 'attachments', 'prospectName', 'priority', 'tags', 'checklist', 'campaign', 'referenceUrl', 'socialChannel', 'desiredReach', 'estimatedReach'];
 
 function marketingDetails(item) {
   return Object.fromEntries(MARKETING_DETAIL_FIELDS.filter(key => item[key] !== undefined).map(key => [key, item[key]]));
 }
 
-async function saveMarketingDetails(connection, task, completedAt) {
-  const details = json(marketingDetails(task));
+async function saveMarketingDetails(connection, task, completedAt, previous = {}) {
+  const details = json({ ...previous, ...marketingDetails(task) });
   await connection.execute(`INSERT INTO platform_marketing_task_details (work_item_id, details_json, completed_at)
     VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE details_json = ?, completed_at = ?`,
   [task._id, details, completedAt, details, completedAt]);
@@ -154,6 +155,10 @@ const TABLES = [
     work_item_id CHAR(36) NOT NULL PRIMARY KEY,
     details_json LONGTEXT NOT NULL,
     completed_at DATETIME(3) NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS platform_marketing_task_file_parts (
+    task_id CHAR(36) NOT NULL, file_id CHAR(36) NOT NULL, part_no SMALLINT UNSIGNED NOT NULL,
+    content MEDIUMBLOB NOT NULL, PRIMARY KEY (task_id, file_id, part_no)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS platform_audit (
     id CHAR(36) NOT NULL PRIMARY KEY, action VARCHAR(100) NOT NULL,
@@ -274,12 +279,14 @@ export class PlatformMySqlStore {
     if (!row?.profile_json && !row?.admission_date) return null;
     return { ...parse(row.profile_json, {}), cpf: row.cpf, ...(row.admission_date ? { admissionDate: row.admission_date } : {}) };
   }
-  async listUsers() {
+  async listUsers({ includeAvatars = false } = {}) {
     return (await this.rows(`SELECT u.id, u.name, u.email, u.role, u.active, u.company_cnpjs, u.module_grants,
       u.created_at, u.updated_at, u.password_changed_at, p.username, employment.admission_date,
+      ${includeAvatars ? 'profile.photo_mime IS NOT NULL AS has_avatar,' : ''}
       (COALESCE(u.password_hash, '') = '' OR (COALESCE(u.email, '') = '' AND COALESCE(p.username, '') = '')) AS access_pending
-      ${USER_ACCOUNT} ORDER BY u.name`)).map((row) => {
+      ${USER_ACCOUNT} ${includeAvatars ? 'LEFT JOIN platform_maxhub_profiles profile ON profile.user_id = u.id' : ''} ORDER BY u.name`)).map((row) => {
       const result = user(row);
+      if (includeAvatars) result.hasAvatar = Boolean(Number(row.has_avatar));
       delete result.passwordHash;
       return result;
     });
@@ -431,7 +438,7 @@ export class PlatformMySqlStore {
     });
   }
 
-  async listWorkItems({ modules, companyCnpjs, module, companyCnpj, statuses, limit = 500, offset = 0 }) {
+  async listWorkItems({ modules, companyCnpjs, module, companyCnpj, statuses, search, limit = 500, offset = 0 }) {
     const params = [];
     const clauses = [module ? 'module = ?' : scope('module', modules, params)];
     if (module) params.push(module);
@@ -440,9 +447,36 @@ export class PlatformMySqlStore {
       if (companyCnpjs !== null && !companyCnpjs.includes(companyCnpj)) return [];
     } else clauses.push(workItemCompanyScope(companyCnpjs, modules, params));
     if (statuses) clauses.push(scope('task.status', statuses, params));
+    clauses.push("task.status <> 'deleted'");
+    if (search) {
+      clauses.push('LOCATE(?, task.title) > 0');
+      params.push(search);
+    }
     return (await this.rows(`${WORK_ITEM_SELECT} WHERE ${clauses.join(' AND ')} ORDER BY updated_at DESC, task.id DESC LIMIT ? OFFSET ?`, [...params, limit, offset])).map(workItem);
   }
-  async getWorkItem(id) { return workItem(await this.one(`${WORK_ITEM_SELECT} WHERE task.id = ?`, [id])); }
+  async getWorkItem(id) { return workItem(await this.one(`${WORK_ITEM_SELECT} WHERE task.id = ? AND task.status <> 'deleted'`, [id])); }
+  async readMarketingFile(item, fileId) {
+    const meta = item.attachments?.find(file => file.id === fileId);
+    if (!meta) return null;
+    const rows = await this.rows(`SELECT part.content FROM platform_marketing_task_file_parts part
+      JOIN platform_work_items task ON task.id = part.task_id
+      WHERE task.id = ? AND part.file_id = ? AND task.company_cnpj = ? AND task.module = 'marketing'
+        AND task.status <> 'deleted' ORDER BY part.part_no`, [item._id, fileId, item.companyCnpj ?? '']);
+    if (!rows.length) return null;
+    const data = Buffer.concat(rows.map(row => row.content));
+    return data.length === meta.size ? { ...meta, data } : null;
+  }
+  async deleteMarketingTask(item, actorId) {
+    return this.transaction(async connection => {
+      const now = new Date(Math.max(Date.now(), new Date(item.updatedAt).getTime() + 1));
+      const [result] = await connection.execute(`UPDATE platform_work_items SET status = 'deleted', updated_at = ?
+        WHERE id = ? AND module = 'marketing' AND status <> 'deleted' AND company_cnpj = ? AND updated_at = ?`,
+      [now, item._id, item.companyCnpj ?? '', new Date(item.updatedAt)]);
+      if (!result.affectedRows) return false;
+      await this.insertAudit(connection, 'work_item.delete', actorId, item._id, { status: item.status });
+      return true;
+    });
+  }
   async listWorkItemHistory(id) {
     const rows = await this.rows(`SELECT audit.action, audit.at, audit.detail_json, people.name, employment.admission_date
       FROM platform_audit audit LEFT JOIN platform_users people ON people.id = audit.actor_id
@@ -456,7 +490,7 @@ export class PlatformMySqlStore {
         fields: detail.fields || [], ...(detail.status ? { status: detail.status } : {}) };
     });
   }
-  async createWorkItem(item) {
+  async createWorkItem(item, files) {
     const insert = connection => connection.execute(`INSERT INTO platform_work_items (id, module, company_cnpj, title, description, status,
       due_at, assignee_id, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [item._id, item.module, item.companyCnpj ?? '', item.title, item.description, item.status, item.dueAt,
@@ -465,14 +499,15 @@ export class PlatformMySqlStore {
     await this.transaction(async connection => {
       await insert(connection);
       await saveMarketingDetails(connection, item, item.completedAt);
+      await writeTaskFiles(connection, item._id, files);
       await this.insertAudit(connection, 'work_item.create', item.createdBy, item._id, { module: item.module, status: item.status });
     });
   }
-  async updateWorkItem(id, changes, { expected, actorId } = {}) {
+  async updateWorkItem(id, changes, { expected, actorId, files } = {}) {
     if (expected) return this.transaction(async connection => {
       // Lock the task before reading or changing its optional details.
       const [[locked]] = await connection.execute('SELECT * FROM platform_work_items WHERE id = ? FOR UPDATE', [id]);
-      if (!locked || !['marketing', 'sucesso-do-cliente'].includes(locked.module) || sqlDate(locked.updated_at) !== new Date(expected.updatedAt).toISOString()
+      if (!locked || locked.status === 'deleted' || !['marketing', 'sucesso-do-cliente'].includes(locked.module) || sqlDate(locked.updated_at) !== new Date(expected.updatedAt).toISOString()
         || (locked.company_cnpj || null) !== expected.companyCnpj || locked.assignee_id !== expected.assigneeId) return null;
       const [[row]] = await connection.execute(`${WORK_ITEM_SELECT} WHERE task.id = ?`, [id]);
       const current = workItem(row);
@@ -481,7 +516,8 @@ export class PlatformMySqlStore {
       const completedAt = updated.status !== 'done' ? null
         : current.status === 'done' ? current.completedAt && new Date(current.completedAt) : updatedAt;
       await this.updateWorkItemFields(connection, id, changes, updatedAt);
-      await saveMarketingDetails(connection, updated, completedAt);
+      await saveMarketingDetails(connection, updated, completedAt, parse(row.details_json, {}));
+      await writeTaskFiles(connection, id, files);
       await this.insertAudit(connection, 'work_item.update', actorId, id, { fields: Object.keys(changes), ...(changes.status ? { status: changes.status } : {}) });
       return { ...updated, completedAt: completedAt?.toISOString() ?? null };
     });

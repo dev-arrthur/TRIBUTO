@@ -96,7 +96,25 @@ export function mountSupportTickets({ root, request }) {
     root.replaceChildren();
     return generation;
   }
-  function back() { return button('Voltar à fila', openQueue, 'text-button support-back', 'arrow-left'); }
+  function ticketFromUrl() {
+    const id = new URLSearchParams(location.search).get('chamado');
+    return /^[1-9]\d{0,9}$/.test(id || '') ? Number(id) : null;
+  }
+  function visitTicket(id) {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set('chamado', id);
+    else url.searchParams.delete('chamado');
+    if (url.href !== location.href) history.pushState(null, '', url);
+    return id ? openDetail(id) : openQueue();
+  }
+  function showLocation() {
+    const id = ticketFromUrl();
+    return id ? openDetail(id) : openQueue();
+  }
+  function onHistoryChange() {
+    if (active && location.pathname.replace(/\/$/, '') === '/chamados') void showLocation();
+  }
+  function back() { return button('Voltar à fila', () => visitTicket(null), 'text-button support-back', 'arrow-left'); }
 
   async function openQueue() {
     const current = reset('list');
@@ -158,7 +176,7 @@ export function mountSupportTickets({ root, request }) {
             if (ticket.priority !== 'normal') meta.append(element('span', 'support-priority', priorities[ticket.priority]));
             meta.append(statusBadge(ticket.status), time(ticket.updatedAt), icon('chevron-right'));
             item.append(info, meta);
-            item.addEventListener('click', () => openDetail(ticket.id));
+            item.addEventListener('click', () => visitTicket(ticket.id));
             list.append(item);
           }
           pages.replaceChildren();
@@ -194,7 +212,7 @@ export function mountSupportTickets({ root, request }) {
     formSubmit(form, 'Enviar para a TI', async withRequestId => {
       const body = withRequestId({ title: title.value.trim(), description: description.value.trim(), priority: priority.value });
       const data = await request(base, { method: 'POST', body });
-      if (generation === current) { page = 1; status = ''; await openDetail(data.id); }
+      if (generation === current) { page = 1; status = ''; await visitTicket(data.id); }
     });
     root.append(back(), heading('Abrir chamado', 'A equipe de Tecnologia receberá sua solicitação.'), form);
     title.focus();
@@ -255,8 +273,12 @@ export function mountSupportTickets({ root, request }) {
     show() {
       if (active) return;
       active = true; scope = ''; status = ''; page = 1;
-      return openQueue();
+      window.addEventListener('popstate', onHistoryChange);
+      return showLocation();
     },
-    hide() { active = false; reset(null); },
+    hide() {
+      window.removeEventListener('popstate', onHistoryChange);
+      active = false; reset(null);
+    },
   };
 }

@@ -76,7 +76,14 @@ test('chat em polling autentica destinatários, guarda mensagens e protege anexo
     },
     async getAttachment(id) { return files.get(id); }
   };
-  const chat = createChat({ store, chatStore });
+  const company = { id: randomUUID(), name: 'Empresa teste', cnpj: '11222333000181' };
+  const ticket = { id: 12, title: 'Problema informado' };
+  async function shareTargets(rows, { id, query = '', limit, offset }, label) {
+    return rows.filter(row => (!id || String(row.id) === id) && row[label].includes(query)).slice(offset, offset + limit);
+  }
+  const clients = { shareTargets: options => shareTargets(options.allowedCnpjs === null || options.allowedCnpjs.includes(company.cnpj) ? [company] : [], options, 'name') };
+  const supportStore = { shareTargets: options => shareTargets(!options.requesterId || options.requesterId === carla._id ? [ticket] : [], options, 'title') };
+  const chat = createChat({ store, chatStore, clients, supportStore });
   const server = createApiServer({ store: {}, agentRegistry: {}, platformRouter: createPlatformRouter({ store, chat }) });
   const io = chat.attach(server);
   server.listen(0, '127.0.0.1');
@@ -203,6 +210,60 @@ test('chat em polling autentica destinatários, guarda mensagens e protege anexo
     });
     assert.equal(invalidFile.code, 'CHAT_ATTACHMENT_TYPE');
 
+    const privateRoom = 'direct:' + bruno._id;
+    const history = async () => (await (await request(bruno, '/messages?room=direct%3A' + ana._id)).json()).messages;
+    async function sendReference(type, id) {
+      const event = once(recipient, 'chat:message');
+      const ack = await sender.timeout(3000).emitWithAck('chat:send', { clientId: randomUUID(), room: privateRoom, reference: { type, id } });
+      assert.equal(ack.ok, true, ack.error);
+      return { ack: ack.message, received: (await event)[0].message };
+    }
+    async function search(person, type, term = '') {
+      const result = await request(person, '/references?' + new URLSearchParams({ type, q: term }));
+      assert.equal(result.status, 200);
+      return (await result.json()).references;
+    }
+    // TI and the requester see this ticket. Bruno keeps the message in his direct chat even without access to the ticket.
+    bruno.moduleGrants.tecnologia = { level: 'view', blockedActions: ['workItemRead'] };
+    assert.deepEqual(await search(bruno, 'ticket'), []);
+    assert.equal((await search(carla, 'ticket', ticket.title))[0].id, '12');
+    assert.deepEqual(await search(ana, 'ticket', 'nenhum'), []);
+    const sharedTicket = await sendReference('ticket', '12');
+    assert.equal(sharedTicket.ack.reference.href, '/chamados?chamado=12');
+    assert.equal(sharedTicket.received.reference, null);
+    assert.equal(sharedTicket.received.referenceUnavailable, true);
+    assert.equal(JSON.stringify(sharedTicket.received).includes(ticket.title), false);
+    assert.equal((await history()).at(-1).reference, null);
+    const summary = await (await request(bruno)).json();
+    assert.equal(summary.rooms.find(room => room.id === 'direct:' + ana._id).lastMessage.referenceUnavailable, true);
+    assert.equal((await recipient.emitWithAck('chat:send', { clientId: randomUUID(), room: 'direct:' + ana._id,
+      reference: { type: 'ticket', id: '12' } })).code, 'CHAT_REFERENCE');
+    bruno.moduleGrants.tecnologia = 'view';
+    assert.equal((await history()).at(-1).reference.label, '#12 · ' + ticket.title);
+    ana.role = 'admin';
+    bruno.moduleGrants.fiscal = 'view';
+    bruno.companyCnpjs = [company.cnpj];
+    assert.deepEqual(await search(carla, 'company'), []);
+    assert.equal((await search(ana, 'company'))[0].href, '/home#client-' + company.id);
+    assert.equal((await search(bruno, 'company'))[0].href, '/home#company-' + company.cnpj);
+    const sharedCompany = await sendReference('company', company.id);
+    assert.equal(sharedCompany.ack.reference.href, '/home#client-' + company.id);
+    assert.equal(sharedCompany.received.reference.href, '/home#company-' + company.cnpj);
+    bruno.companyCnpjs = [];
+    const hiddenCompany = (await history()).at(-1);
+    assert.equal(hiddenCompany.reference, null);
+    assert.equal(hiddenCompany.referenceUnavailable, true);
+    for (const value of [company.id, company.name, company.cnpj]) assert.ok(!JSON.stringify(hiddenCompany).includes(value));
+    assert.deepEqual(await search(bruno, 'company'), []);
+    bruno.companyCnpjs = [company.cnpj];
+    bruno.moduleGrants.fiscal = { level: 'view', blockedActions: ['fiscalDocumentsRead'] };
+    assert.equal((await history()).at(-1).reference, null);
+    ana.role = 'member';
+    assert.equal((await request(carla, '/references?type=company&room=sector%3Atecnologia')).status, 403);
+    assert.equal((await request(ana, '/references?type=company&page=-1')).status, 400);
+    assert.equal((await request(ana, '/references?type=invalid')).status, 400);
+    assert.equal((await search(ana, 'module', 'tecno'))[0].id, 'tecnologia');
+    assert.equal((await search(ana, 'task'))[0].id, task._id);
     const disconnected = once(outsider, 'disconnect');
     const logout = await fetch(url + '/v1/platform/logout', { method: 'POST', headers: {
       Cookie: cookie(carla), 'content-type': 'application/json', 'x-csrf-token': carla.csrfToken

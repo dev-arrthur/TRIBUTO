@@ -10,7 +10,7 @@ for (const file of ['../web/index.html', '../web/styles.css', '../web/app.js', '
   '../web/dossier-form.js', '../web/dossier.js', '../web/dossier.css', '../web/dossier-public.html', '../web/dossier-public.js', '../web/smtp-notifications.js', '../web/smtp-notifications.css',
   '../web/feedback-analytics.js', '../web/feedback-analytics.css',
   '../web/maxhub-profile.js', '../web/maxhub-profile.css',
-  '../web/marketing-tasks.js', '../web/marketing-tasks.css', '../web/marketing-metrics.js', '../web/marketing-metrics.css',
+  '../web/marketing-tasks.js', '../web/marketing-tasks-collaboration.js', '../web/marketing-tasks.css', '../web/marketing-metrics.js', '../web/marketing-metrics.css',
   '../web/marketing-crm.js', '../web/marketing-crm.css', '../web/crm-page-builder.js', '../web/crm-page-builder.css',
   '../web/person-name.js', '../web/crm-page-tracking.js', '../web/marketing.css', '../src/api/main.mjs']) {
   await access(new URL(file, import.meta.url));

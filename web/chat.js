@@ -9,7 +9,6 @@ const ACCEPTED_FILES = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.docx,.xlsx,.p
 const TIME = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const DATE = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
 const RELATIVE_DATE = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' });
-const SECTOR_LINK = /^\/setor\/[a-z]+$/;
 const socketScriptPath = '/socket.io/socket.io.js';
 let currentChat = null;
 
@@ -68,7 +67,7 @@ function activityLabel(value) {
 function messagePreview(message) {
   if (!message) return '';
   if (message.deletedAt) return 'Mensagem excluída';
-  return message.text || message.reference?.label || (message.attachments?.length ? 'Anexo' : '');
+  return message.text || message.reference?.label || (message.attachments?.length ? 'Anexo' : message.referenceUnavailable ? 'Vínculo indisponível' : '');
 }
 
 function restore(userId) {
@@ -81,7 +80,7 @@ function restore(userId) {
 
 function remember(state, open = state.dialog.open) {
   try {
-    sessionStorage.setItem(`maximum-chat:${state.session.user.id}`, JSON.stringify({ open, room: state.room?.id || state.pendingRoom || null }));
+    sessionStorage.setItem(`maximum-chat:${state.session.user.id}`, JSON.stringify({ open, room: state.room?.id || state.pendingRoom || null, collapsedGroups: [...state.collapsedGroups] }));
   } catch {
     // The current page can continue when the browser has disabled session storage.
   }
@@ -179,7 +178,7 @@ function updateSend(state) {
   state.refs.send.disabled = !state.connected || !state.historyReady || !hasContent || draft.sending;
   state.refs.text.disabled = draft.sending;
   state.refs.attach.disabled = draft.sending;
-  state.refs.addReference.disabled = draft.sending || !state.modules.length;
+  state.refs.addReference.disabled = draft.sending;
   updateMutationControls(state);
 }
 
@@ -285,6 +284,10 @@ function renderRoomList(state) {
   const query = searchable(state.refs.search.value.trim());
   const container = state.refs.rooms;
   const focusedRoom = document.activeElement?.dataset.roomId;
+  const focusedGroup = document.activeElement?.dataset.group;
+  const sectorSearchChanged = query !== state.roomListQuery;
+  if (sectorSearchChanged) state.searchCollapsed.clear();
+  state.roomListQuery = query;
   container.replaceChildren();
   const sectors = state.rooms.filter(room => room.kind === 'sector');
   const direct = [...state.roomLookup.values()].filter(room => room.kind === 'direct');
@@ -293,11 +296,32 @@ function renderRoomList(state) {
     const b = second.lastMessage?.createdAt || '';
     return b.localeCompare(a) || first.name.localeCompare(second.name, 'pt-BR');
   });
-  function group(title, list) {
+  function group(id, title, list) {
     const matching = list.filter(room => searchable(room.name).includes(query));
     if (!matching.length) return;
     const section = el('section', 'chat-room-group');
-    section.append(el('h3', 'chat-room-label', title));
+    const heading = el('h3', 'chat-room-label');
+    const toggle = el('button', 'chat-group-toggle');
+    toggle.type = 'button';
+    toggle.dataset.group = id;
+    const collapsed = query ? state.searchCollapsed : state.collapsedGroups;
+    const expanded = !collapsed.has(id);
+    const items = el('div', 'chat-room-items');
+    items.id = 'chat-room-list-' + id;
+    items.hidden = !expanded;
+    toggle.setAttribute('aria-controls', items.id);
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.setAttribute('aria-label', (expanded ? 'Minimizar ' : 'Expandir ') + title);
+    const sign = el('span', 'chat-toggle-sign', expanded ? '−' : '+');
+    sign.setAttribute('aria-hidden', 'true');
+    toggle.append(el('span', '', title), sign);
+    toggle.onclick = () => {
+      if (expanded) collapsed.add(id); else collapsed.delete(id);
+      renderRoomList(state);
+      remember(state);
+    };
+    heading.append(toggle);
+    section.append(heading, items);
     for (const room of matching) {
       const selected = room.id === state.room?.id;
       const button = el('button', 'chat-room-button');
@@ -324,15 +348,16 @@ function renderRoomList(state) {
       }
       button.append(avatar, titles, meta);
       button.addEventListener('click', () => selectRoom(state, room, true));
-      section.append(button);
+      items.append(button);
     }
     container.append(section);
   }
-  group('Setores', sectors);
-  group('Pessoas', direct);
+  group('sectors', 'Setores', sectors);
+  group('people', 'Pessoas', direct);
   if (!container.children.length) {
     container.append(el('p', 'chat-list-empty', state.hasSummary ? (query ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa disponível.') : 'Carregando conversas…'));
   }
+  if (focusedGroup) container.querySelector('[data-group=' + CSS.escape(focusedGroup) + ']')?.focus({ preventScroll: true });
   if (focusedRoom) {
     [...container.querySelectorAll('[data-room-id]')].find(button => button.dataset.roomId === focusedRoom)?.focus({ preventScroll: true });
   }
@@ -357,7 +382,7 @@ function selectRoom(state, room, focus = false) {
   state.refs.thread.hidden = false;
   renderRoomName(state.refs.title, room);
   state.refs.channelType.textContent = room.kind === 'sector' ? 'Canal do setor' : 'Conversa direta';
-  state.refs.linkChooser.hidden = true;
+  closeTools(state);
   state.refs.messages.replaceChildren(el('p', 'chat-empty-state', 'Carregando conversa…'));
   state.refs.more.hidden = true;
   setNotice(state);
@@ -384,7 +409,7 @@ function clearUnavailableRoom(state) {
   closeMutation(state, false);
   refs.text.value = '';
   refs.draftParts.replaceChildren();
-  refs.linkChooser.hidden = true;
+  closeTools(state);
   refs.messages.replaceChildren();
   refs.thread.hidden = true;
   refs.blank.hidden = false;
@@ -458,24 +483,22 @@ function messageElement(state, message) {
     link.append(icon('file-earmark'), label, icon('download'));
     body.append(link);
   }
-  if (message.reference) {
-    const reference = message.reference;
-    const sector = String(reference.module || reference.id);
-    const expectedPath = `/setor/${sector}`;
-    const href = typeof reference.href === 'string' ? reference.href : expectedPath;
-    const safeLink = SECTOR_LINK.test(expectedPath) && (href === expectedPath || href.startsWith(`${expectedPath}?`) || href.startsWith(`${expectedPath}#`));
-    if (safeLink) {
-      const link = el('a', 'chat-inline-link');
-      link.href = href;
-      link.addEventListener('click', event => {
-        if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) remember(state, false);
-      });
-      const label = el('span', 'chat-link-copy');
-      label.append(el('strong', '', reference.label), el('small', '', reference.type === 'task' ? 'Abrir atividade na Central' : 'Abrir setor na Central'));
-      link.append(icon('link-45deg'), label);
-      body.append(link);
-    }
-  }
+  const reference = message.reference;
+  const href = reference && referenceHref(reference);
+  if (href) {
+    const link = el('a', 'chat-inline-link');
+    link.href = href;
+    link.addEventListener('click', event => {
+      if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+        remember(state, false);
+        state.dialog.close();
+      }
+    });
+    const label = el('span', 'chat-link-copy');
+    label.append(el('strong', '', reference.label), el('small', '', SHARE_TYPES[reference.type].link));
+    link.append(icon(SHARE_TYPES[reference.type].icon), label, icon('arrow-up-right'));
+    body.append(link);
+  } else if (message.referenceUnavailable) body.append(el('small', 'chat-unavailable-reference', 'Vínculo indisponível para seu acesso.'));
   block.append(meta, body);
   if (sentByMe && canReviseRoom(state.room)) {
     const actions = el('div', 'chat-message-actions');
@@ -686,40 +709,117 @@ function addFiles(state, files) {
   renderDraftParts(state);
 }
 
-function option(value, label) {
-  const entry = el('option', '', label);
-  entry.value = value;
-  return entry;
+const SHARE_TYPES = {
+  task: { label: 'Tarefas', link: 'Abrir tarefa', icon: 'list-task' },
+  ticket: { label: 'Chamados', link: 'Abrir chamado', icon: 'laptop' },
+  company: { label: 'Empresas', link: 'Abrir empresa', icon: 'buildings' },
+  module: { label: 'Setores', link: 'Abrir setor', icon: 'grid' },
+};
+
+const EMOJIS = [
+  ['👍', 'Positivo'], ['✅', 'Concluído'], ['👀', 'Estou olhando'], ['🙏', 'Obrigado'],
+  ['🙂', 'Sorriso'], ['🎉', 'Comemoração'], ['❤️', 'Coração'], ['👏', 'Palmas'],
+  ['👌', 'Tudo certo'], ['📌', 'Importante'], ['⏳', 'Aguardando'], ['💡', 'Ideia'],
+];
+
+function referenceHref(ref) {
+  if (typeof ref.href !== 'string' || !ref.href.startsWith('/') || ref.href.startsWith('//')) return null;
+  let url;
+  try { url = new URL(ref.href, location.origin); } catch { return null; }
+  if (url.origin !== location.origin) return null;
+  if (ref.type === 'task' || ref.type === 'module') {
+    if (!/^\/setor\/[a-z]+(?:-[a-z]+)*$/.test(url.pathname) || url.pathname !== '/setor/' + ref.module) return null;
+    if (ref.type === 'task' && url.searchParams.get('atividade') !== ref.id) return null;
+  } else if (ref.type === 'ticket') {
+    if (url.pathname !== '/chamados' || url.searchParams.get('chamado') !== String(ref.id)) return null;
+  } else if (ref.type === 'company') {
+    if (url.pathname !== '/home' || !(url.hash === '#client-' + ref.id || /^#company-\d{14}$/.test(url.hash))) return null;
+  } else return null;
+  return url.href;
 }
 
-function openLinkChooser(state) {
-  const { linkChooser, modulePicker, taskPicker } = state.refs;
-  if (!state.modules.length) return;
-  modulePicker.replaceChildren(...state.modules.map(module => option(module.id, module.label)));
-  const prior = draftFor(state).reference;
-  if (prior?.module) modulePicker.value = prior.module;
-  taskPicker.replaceChildren(option('', 'Compartilhar o setor inteiro'));
-  linkChooser.hidden = false;
-  modulePicker.focus();
-  void loadTasks(state, prior?.type === 'task' ? prior.id : null);
+function closeTools(state, focus = false) {
+  const r = state.refs;
+  state.lookupSeq++;
+  clearTimeout(state.lookupTimer);
+  r.addMenu.hidden = r.linkChooser.hidden = r.emojiPanel.hidden = true;
+  r.addReference.setAttribute('aria-expanded', 'false');
+  if (focus) r.addReference.focus();
 }
 
-async function loadTasks(state, selected) {
-  const { modulePicker, taskPicker } = state.refs;
-  const module = modulePicker.value;
-  const seq = ++state.taskSeq;
-  taskPicker.replaceChildren(option('', 'Compartilhar o setor inteiro'));
-  taskPicker.disabled = true;
+function insertEmoji(state, value) {
+  const input = state.refs.text;
+  if (draftFor(state).sending) return;
+  const start = input.selectionStart;
+  const end = input.selectionEnd;
+  if (input.value.length - (end - start) + value.length > input.maxLength) return setNotice(state, 'A mensagem pode ter até 4.000 caracteres.');
+  input.setRangeText(value, start, end, 'end');
+  input.dispatchEvent(new Event('input'));
+  closeTools(state);
+  input.focus();
+}
+
+function openLookup(state, type) {
+  const r = state.refs;
+  closeTools(state);
+  state.lookupType = type;
+  r.addReference.setAttribute('aria-expanded', 'true');
+  r.linkChooser.hidden = false;
+  r.lookupTitle.textContent = SHARE_TYPES[type].label;
+  r.lookupSearch.value = '';
+  r.lookupSearch.placeholder = ({ task: 'Buscar tarefa', ticket: 'Buscar chamado', company: 'Buscar empresa', module: 'Buscar setor' })[type];
+  r.lookupSearch.setAttribute('aria-label', r.lookupSearch.placeholder);
+  r.lookupSearch.focus();
+  void loadReferences(state);
+}
+
+async function loadReferences(state, page = 1) {
+  const r = state.refs;
+  const type = state.lookupType;
+  const seq = ++state.lookupSeq;
+  const query = new URLSearchParams({ type, q: r.lookupSearch.value.trim(), page, room: state.room.id });
+  r.lookupResults.replaceChildren();
+  r.lookupPaging.hidden = true;
+  r.lookupStatus.textContent = 'Buscando…';
   try {
-    const params = new URLSearchParams({ module });
-    const { tasks } = await api(state, `/tasks?${params}`);
-    if (state !== currentChat || seq !== state.taskSeq) return;
-    for (const task of tasks || []) taskPicker.append(option(task.id, task.title));
-    if (selected && Array.from(taskPicker.options).some(entry => entry.value === selected)) taskPicker.value = selected;
-  } catch {
-    // A user can share a sector even when it has no accessible activities.
-  } finally {
-    if (seq === state.taskSeq) taskPicker.disabled = false;
+    const data = await api(state, '/references?' + query);
+    if (state !== currentChat || seq !== state.lookupSeq) return;
+    const results = data.references.filter(ref => ref.type === type);
+    r.lookupStatus.textContent = results.length ? '' : 'Nenhum resultado disponível para este acesso.';
+    for (const reference of results) {
+      const button = el('button', 'chat-lookup-result');
+      button.type = 'button';
+      const copy = el('span', 'chat-link-copy');
+      copy.append(el('strong', '', reference.label));
+      if (reference.detail) copy.append(el('small', '', reference.detail));
+      else if (type === 'task' && reference.module) {
+        const module = state.modules.find(entry => entry.id === reference.module);
+        if (module) copy.append(el('small', '', module.label));
+      }
+      button.append(icon(SHARE_TYPES[type].icon), copy);
+      button.addEventListener('click', () => {
+        const draft = draftFor(state);
+        if (draft.sending) return;
+        draft.reference = reference;
+        draft.clientId = null;
+        closeTools(state);
+        renderDraftParts(state);
+        r.text.focus();
+      });
+      r.lookupResults.append(button);
+    }
+    state.lookupPage = page;
+    r.lookupPaging.hidden = page === 1 && !data.hasMore;
+    r.lookupPageLabel.textContent = 'Página ' + page;
+    r.lookupPrev.disabled = page <= 1;
+    r.lookupNext.disabled = !data.hasMore;
+  } catch (error) {
+    if (state !== currentChat || seq !== state.lookupSeq) return;
+    r.lookupStatus.textContent = error.message;
+    const retry = el('button', 'chat-control', 'Tentar novamente');
+    retry.type = 'button';
+    retry.onclick = () => void loadReferences(state, page);
+    r.lookupResults.append(retry);
   }
 }
 
@@ -730,6 +830,7 @@ async function sendMessage(state, event) {
   const draft = draftFor(state);
   const { reference } = draft;
   draft.sending = true;
+  closeTools(state);
   setNotice(state);
   renderDraftParts(state);
   try {
@@ -751,7 +852,7 @@ async function sendMessage(state, event) {
     state.drafts.delete(room);
     if (state.room?.id === room) {
       renderDraft(state);
-      state.refs.linkChooser.hidden = true;
+      closeTools(state);
       state.refs.text.focus();
     }
     receiveMessage(state, result.message);
@@ -849,21 +950,36 @@ function renderShell() {
             </div>
           </form>
           <form class="chat-composer" data-chat="composer">
-            <div class="chat-link-chooser" data-chat="linkChooser" hidden>
-              <label>Setor<select data-chat="modulePicker" aria-label="Setor"></select></label>
-              <label>Atividade<select data-chat="taskPicker" aria-label="Atividade"></select></label>
-              <div class="chat-chooser-actions">
-                <button type="button" data-chat="cancelLink" class="chat-control">Cancelar</button>
-                <button type="button" data-chat="useLink" class="chat-control chat-control-primary">Inserir vínculo</button>
+            <div id="chatComposerTools" data-chat="tools">
+              <div data-chat="addMenu" class="chat-add-menu" aria-label="Adicionar à mensagem" role="group" hidden>
+                <button type="button" data-share="task"><i class="bi bi-list-task" aria-hidden="true"></i>Tarefas</button>
+                <button type="button" data-share="ticket"><i class="bi bi-laptop" aria-hidden="true"></i>Chamados</button>
+                <button type="button" data-share="company"><i class="bi bi-buildings" aria-hidden="true"></i>Empresas</button>
+                <button type="button" data-share="emoji"><span aria-hidden="true">☺</span>Emojis</button>
+                <button type="button" data-share="module"><i class="bi bi-grid" aria-hidden="true"></i>Setores</button>
               </div>
+              <section class="chat-link-chooser" data-chat="linkChooser" aria-labelledby="chatLookupTitle" hidden>
+                <div class="chat-lookup-heading"><strong data-chat="lookupTitle" id="chatLookupTitle"></strong>
+                  <button type="button" class="chat-icon-button" data-chat="cancelLink" aria-label="Fechar busca"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                </div>
+                <label class="chat-search"><i class="bi bi-search" aria-hidden="true"></i><input type="search" data-chat="lookupSearch" maxlength="100" autocomplete="off"></label>
+                <span data-chat="lookupStatus" class="chat-lookup-status" role="status"></span>
+                <div data-chat="lookupResults" class="chat-lookup-results"></div>
+                <div class="chat-chooser-actions" data-chat="lookupPaging" hidden>
+                  <button type="button" class="chat-control" data-chat="lookupPrev">Anterior</button>
+                  <span data-chat="lookupPageLabel"></span>
+                  <button type="button" class="chat-control" data-chat="lookupNext">Próxima</button>
+                </div>
+              </section>
+              <div class="chat-emoji-panel" data-chat="emojiPanel" role="group" aria-label="Emojis rápidos" hidden></div>
             </div>
             <div class="chat-draft-parts" data-chat="draftParts"></div>
-            <label class="chat-compose-label"><span class="sr-only">Mensagem</span><textarea data-chat="text" rows="2" maxlength="4000" placeholder="Escreva sua mensagem"></textarea></label>
             <div class="chat-composer-actions">
               <input type="file" data-chat="files" accept="${ACCEPTED_FILES}" multiple hidden>
+              <button type="button" class="chat-icon-button chat-add" data-chat="addReference" aria-expanded="false" aria-controls="chatComposerTools" aria-label="Adicionar à mensagem" title="Adicionar à mensagem"><span aria-hidden="true">+</span></button>
               <button type="button" class="chat-icon-button" data-chat="attach" aria-label="Anexar arquivos" title="Anexar arquivos"><i class="bi bi-paperclip" aria-hidden="true"></i></button>
-              <button type="button" class="chat-icon-button" data-chat="addReference" aria-label="Compartilhar setor ou atividade" title="Compartilhar setor ou atividade"><i class="bi bi-link-45deg" aria-hidden="true"></i></button>
-              <button type="submit" class="chat-send" data-chat="send" disabled>Enviar <i class="bi bi-send" aria-hidden="true"></i></button>
+              <label class="chat-compose-label"><span class="sr-only">Mensagem</span><textarea data-chat="text" rows="1" maxlength="4000" placeholder="Escreva sua mensagem"></textarea></label>
+              <button type="submit" class="chat-send" data-chat="send" aria-label="Enviar mensagem" title="Enviar mensagem" disabled><i class="bi bi-send" aria-hidden="true"></i></button>
             </div>
           </form>
         </section>
@@ -880,13 +996,14 @@ function bindChat(state) {
   refs.close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
+    closeTools(state);
     launcher.setAttribute('aria-expanded', 'false');
     remember(state, false);
   });
   dialog.addEventListener('click', event => {
     if (event.target !== dialog) return;
     const bounds = dialog.getBoundingClientRect();
-    if (event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+    if (event.clientX > bounds.right || event.clientX < bounds.left || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
   });
   refs.back.addEventListener('click', () => {
     dialog.dataset.mobileView = 'list';
@@ -911,35 +1028,61 @@ function bindChat(state) {
     event.preventDefault();
     refs.composer.requestSubmit();
   });
-  refs.attach.addEventListener('click', () => refs.files.click());
+  refs.attach.addEventListener('click', () => { closeTools(state); refs.files.click(); });
   refs.files.addEventListener('change', () => {
     addFiles(state, Array.from(refs.files.files));
     refs.files.value = '';
   });
   refs.addReference.addEventListener('click', () => {
-    if (refs.linkChooser.hidden) openLinkChooser(state);
-    else refs.linkChooser.hidden = true;
+    const wasOpen = refs.addReference.getAttribute('aria-expanded') === 'true';
+    closeTools(state);
+    if (wasOpen) return;
+    refs.addMenu.hidden = false;
+    refs.addReference.setAttribute('aria-expanded', 'true');
+    refs.addMenu.querySelector('button').focus();
   });
-  refs.modulePicker.addEventListener('change', () => void loadTasks(state));
-  refs.cancelLink.addEventListener('click', () => {
-    refs.linkChooser.hidden = true;
-    refs.addReference.focus();
+  for (const button of refs.addMenu.querySelectorAll('[data-share]')) {
+    button.addEventListener('click', () => {
+      const type = button.dataset.share;
+      if (type === 'emoji') {
+        refs.addMenu.hidden = true;
+        refs.emojiPanel.hidden = false;
+        refs.emojiPanel.querySelector('button').focus();
+      } else openLookup(state, type);
+    });
+  }
+  for (const [value, label] of EMOJIS) {
+    const button = el('button', '', value);
+    button.type = 'button';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.onclick = () => insertEmoji(state, value);
+    refs.emojiPanel.append(button);
+  }
+  refs.cancelLink.addEventListener('click', () => closeTools(state, true));
+  refs.lookupSearch.addEventListener('input', () => {
+    state.lookupSeq++;
+    clearTimeout(state.lookupTimer);
+    refs.lookupResults.replaceChildren();
+    refs.lookupPaging.hidden = true;
+    refs.lookupStatus.textContent = 'Buscando…';
+    state.lookupTimer = setTimeout(() => void loadReferences(state), 180);
   });
-  refs.useLink.addEventListener('click', () => {
-    const module = refs.modulePicker.value;
-    if (!module) return;
-    const task = refs.taskPicker.value;
-    const draft = draftFor(state);
-    draft.reference = {
-      type: task ? 'task' : 'module',
-      id: task || module,
-      module,
-      label: task ? refs.taskPicker.selectedOptions[0].textContent : refs.modulePicker.selectedOptions[0].textContent
-    };
-    draft.clientId = null;
-    refs.linkChooser.hidden = true;
-    renderDraftParts(state);
-    refs.text.focus();
+  refs.lookupSearch.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    refs.lookupResults.querySelector('button')?.focus();
+  });
+  refs.lookupPrev.addEventListener('click', () => void loadReferences(state, state.lookupPage - 1));
+  refs.lookupNext.addEventListener('click', () => void loadReferences(state, state.lookupPage + 1));
+  dialog.addEventListener('cancel', event => {
+    if (refs.addReference.getAttribute('aria-expanded') === 'true') {
+      event.preventDefault();
+      closeTools(state, true);
+    }
+  });
+  dialog.addEventListener('click', event => {
+    if (!refs.composer.contains(event.target) && refs.addReference.getAttribute('aria-expanded') === 'true') closeTools(state);
   });
   refs.composer.addEventListener('submit', event => void sendMessage(state, event));
   refs.mutation.addEventListener('submit', event => void submitMutation(state, event));
@@ -960,7 +1103,8 @@ export function initChat(session, { notify } = {}) {
     connected: false, wasConnected: false, historyReady: false, hasSummary: false, hasMore: false,
     rooms: [], people: [], modules: [], roomLookup: new Map(),
     abort: new AbortController(), drafts: new Map(), messages: new Map(), marked: new Map(), recent: new Set(), pendingUpdates: new Map(),
-    unread: 0, roomSeq: 0, summarySeq: 0, taskSeq: 0
+    unread: 0, roomSeq: 0, summarySeq: 0, lookupSeq: 0,
+    collapsedGroups: new Set(), searchCollapsed: new Set()
   };
   currentChat = state;
   bindChat(state);
@@ -974,6 +1118,7 @@ export function initChat(session, { notify } = {}) {
     connectSocket(state);
   }
   const saved = restore(session.user.id);
+  state.collapsedGroups = new Set(Array.isArray(saved.collapsedGroups) ? saved.collapsedGroups : []);
   state.pendingRoom = saved.room;
   if (saved.open) open(state, saved.room);
   else if (!state.dialog.open) void refreshSummary(state).catch(() => reportSummaryFailure(state));
@@ -989,6 +1134,7 @@ export function destroyChat() {
   currentChat = null;
   state.socket?.disconnect();
   state.abort.abort();
+  clearTimeout(state.lookupTimer);
   clearTimeout(state.summaryTimer);
   remember(state, false);
   state.dialog.remove();
