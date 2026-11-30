@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { ApiError } from '../api/validation.mjs';
 import { completedTenureYears } from './employment.mjs';
 import { INTERNAL_WORK_ITEM_MODULES, MODULES, canPerform } from './policy.mjs';
 import { writeTaskFiles } from '../marketing/task-files.mjs';
@@ -65,6 +66,10 @@ function workItem(row) {
 const WORK_ITEM_SELECT = `SELECT task.*, details.details_json, details.completed_at
   FROM platform_work_items task LEFT JOIN platform_marketing_task_details details ON details.work_item_id = task.id`;
 const MARKETING_DETAIL_FIELDS = ['memberIds', 'mentionIds', 'attachments', 'prospectName', 'priority', 'tags', 'checklist', 'campaign', 'referenceUrl', 'socialChannel', 'desiredReach', 'estimatedReach'];
+
+function taskComment(row) {
+  return { id: String(row.id), text: row.comment_text, authorId: row.author_id, authorName: row.author_name, createdAt: sqlDate(row.created_at) };
+}
 
 function marketingDetails(item) {
   return Object.fromEntries(MARKETING_DETAIL_FIELDS.filter(key => item[key] !== undefined).map(key => [key, item[key]]));
@@ -170,6 +175,13 @@ const TABLES = [
     work_item_id CHAR(36) NOT NULL PRIMARY KEY,
     details_json LONGTEXT NOT NULL,
     completed_at DATETIME(3) NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS platform_marketing_task_comments (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, task_id CHAR(36) NOT NULL,
+    author_id CHAR(36) NOT NULL, author_name VARCHAR(100) NOT NULL, request_id CHAR(36) NOT NULL,
+    comment_text TEXT NOT NULL, created_at DATETIME(3) NOT NULL,
+    UNIQUE KEY uq_task_comment_request (task_id, author_id, request_id),
+    KEY idx_task_comments (task_id, id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS platform_marketing_task_file_parts (
     task_id CHAR(36) NOT NULL, file_id CHAR(36) NOT NULL, part_no SMALLINT UNSIGNED NOT NULL,
@@ -502,6 +514,37 @@ export class PlatformMySqlStore {
   }
 
   async getWorkItem(id) { return workItem(await this.one(`${WORK_ITEM_SELECT} WHERE task.id = ? AND task.status <> 'deleted'`, [id])); }
+  async listMarketingComments(item, before, limit) {
+    const args = [item._id, item.companyCnpj ?? ''];
+    if (before !== null) args.push(before);
+    const rows = await this.rows(`SELECT c.id,c.author_id,c.author_name,c.comment_text,c.created_at
+      FROM platform_marketing_task_comments c JOIN platform_work_items t ON t.id=c.task_id
+      WHERE t.id=? AND t.company_cnpj=? AND t.module='marketing' AND t.status<>'deleted'
+      ${before !== null ? 'AND c.id < CAST(? AS UNSIGNED)' : ''} ORDER BY c.id DESC LIMIT ?`, [...args, limit]);
+    return rows.map(taskComment);
+  }
+
+  async addMarketingComment(item, author, { requestId, text }) {
+    return this.transaction(async connection => {
+      // Serialize against reassignment and soft deletion, without changing the task edit version.
+      const [[task]] = await connection.execute(`SELECT id FROM platform_work_items WHERE id=? AND company_cnpj=?
+        AND module='marketing' AND status<>'deleted' FOR UPDATE`, [item._id, item.companyCnpj ?? '']);
+      if (!task) return null;
+      const [[existing]] = await connection.execute(`SELECT id,author_id,author_name,comment_text,created_at
+        FROM platform_marketing_task_comments WHERE task_id=? AND author_id=? AND request_id=?`,
+      [item._id, author._id, requestId]);
+      if (existing) {
+        if (existing.comment_text !== text) throw new ApiError(409, 'COMMENT_CONFLICT', 'Este envio já foi confirmado com outro texto.');
+        return { comment: taskComment(existing), created: false };
+      }
+      const createdAt = new Date();
+      const [insert] = await connection.execute(`INSERT INTO platform_marketing_task_comments
+        (task_id,author_id,author_name,request_id,comment_text,created_at) VALUES (?,?,?,?,?,?)`,
+      [item._id, author._id, author.name, requestId, text, createdAt]);
+      return { comment: { id: String(insert.insertId), authorId: author._id, authorName: author.name, text, createdAt: createdAt.toISOString() }, created: true };
+    });
+  }
+
   async readMarketingFile(item, fileId) {
     const meta = item.attachments?.find(file => file.id === fileId);
     if (!meta) return null;

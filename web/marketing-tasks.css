@@ -204,9 +204,9 @@
   text-align: center;
 }
 .mt-column[data-status="archived"] { grid-column: 1 / -1; min-height: 0; }
-.mt-column[data-status="archived"] summary { cursor: pointer; }
-.mt-column[data-status="archived"]:not([open]) summary { margin-bottom: 0; }
-.mt-column[data-status="archived"] summary::after {
+.mt-column[data-status="archived"] > summary { cursor: pointer; }
+.mt-column[data-status="archived"]:not([open]) > summary { margin-bottom: 0; }
+.mt-column[data-status="archived"] > summary::after {
   content: "";
   width: 7px;
   height: 7px;
@@ -214,7 +214,7 @@
   border-bottom: 2px solid currentColor;
   transform: rotate(-45deg);
 }
-.mt-column[data-status="archived"][open] summary::after { transform: rotate(45deg); }
+.mt-column[data-status="archived"][open] > summary::after { transform: rotate(45deg); }
 .mt-column-content { display: grid; gap: 9px; }
 
 .mt-card {
@@ -536,10 +536,12 @@
 .mt-card:has(.mt-card-actions[open]) { z-index: 2; }
 .mt-card-actions > summary {
   display: grid; place-items: center; min-width: 34px; min-height: 34px; border-radius: 8px;
-  list-style: none; cursor: pointer; color: var(--muted);
+  list-style: none; cursor: pointer; color: var(--ink);
+  background: var(--mt-neutral-bg); border: 1px solid var(--mt-edge);
 }
+.mt-action-dots { font: 700 12px/1 system-ui, sans-serif; letter-spacing: 1px; padding-inline-start: 1px; }
 .mt-card-actions > summary::-webkit-details-marker { display: none; }
-.mt-card-actions[open] > summary, .mt-card-actions > summary:hover { background: var(--mt-floor); color: var(--ink); }
+.mt-card-actions[open] > summary, .mt-card-actions > summary:hover { background: var(--mt-rose); color: var(--mt-accent); border-color: currentColor; }
 .mt-action-list {
   position: absolute; z-index: 3; inset-inline-end: 0; top: calc(100% + 2px); min-width: 150px; padding: 4px;
   border: 1px solid var(--mt-edge); border-radius: 11px; background: var(--mt-surface); box-shadow: 0 8px 24px rgb(36 17 23 / 16%);
@@ -549,6 +551,9 @@
   padding: 7px 10px; text-align: start; background: transparent; color: var(--ink); font: inherit; font-size: 12px; cursor: pointer;
 }
 .mt-action-list button:hover, .mt-person-option:hover, .mt-person-option[aria-selected="true"] { background: var(--mt-rose); }
+.mt-action-list .bi-pencil::before { content: "\f4cb"; }
+.mt-action-list .bi-trash::before { content: "\f5de"; }
+.mt-action-list .bi-eye::before { content: "\f341"; }
 .mt-action-list .mt-delete-action { color: var(--mt-late); }
 .mt-card-footer { margin-top: auto; padding-top: 10px; }
 .mt-avatar-stack, .mt-deadline { display: inline-flex; align-items: center; min-height: 26px; gap: 4px; }
@@ -557,7 +562,6 @@
 .mt-person-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .mt-deadline { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mt-deadline .bi { margin: 0; }
-.mt-extra-tags { font-size: 10px; color: var(--muted); }
 .mt-collaboration { display: grid; gap: 12px; }
 .mt-members, .mt-files { display: grid; min-inline-size: 0; gap: 8px; padding: 10px 12px; margin: 0; border: 1px solid var(--mt-edge); border-radius: 10px; background: var(--mt-surface); }
 .mt-members legend, .mt-files legend { padding-inline: 3px; font-size: 12px; color: var(--ink); font-weight: 650; }

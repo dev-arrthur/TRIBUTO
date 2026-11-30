@@ -6,7 +6,7 @@ import { createPlatformRouter } from '../src/platform/routes.mjs';
 import { PlatformMySqlStore } from '../src/platform/mysql-store.mjs';
 import { INTERNAL_WORK_ITEM_MODULES, canPerform, canAccessWorkItemCompany, hasLoginCredentials } from '../src/platform/policy.mjs';
 import { completedTenureYears } from '../src/platform/employment.mjs';
-import { sha256 } from '../src/api/validation.mjs';
+import { ApiError, sha256 } from '../src/api/validation.mjs';
 
 const CNPJ_A = '12345678000195';
 const CNPJ_B = '98765432000198';
@@ -114,6 +114,21 @@ class MemoryPlatformStore {
   async getWorkItem(id) {
     const item = this.items.get(id);
     return item?.status === 'deleted' ? null : item;
+  }
+  comments = [];
+  async listMarketingComments(item, before, limit) {
+    return this.comments.filter(entry => entry.taskId === item._id && (!before || BigInt(entry.comment.id) < BigInt(before)))
+      .reverse().slice(0, limit).map(entry => entry.comment);
+  }
+  async addMarketingComment(item, author, { text, requestId }) {
+    const previous = this.comments.find(entry => entry.taskId === item._id && entry.requestId === requestId && entry.comment.authorId === author._id);
+    if (previous) {
+      if (previous.comment.text !== text) throw new ApiError(409, 'COMMENT_CONFLICT', 'Reenvio conflitante');
+      return { comment: previous.comment, created: false };
+    }
+    const comment = { id: String(this.comments.length + 1), text, authorId: author._id, authorName: author.name, createdAt: new Date().toISOString() };
+    this.comments.push({ taskId: item._id, requestId, comment });
+    return { comment, created: true };
   }
   async deleteMarketingTask(item) { this.items.set(item._id, { ...item, status: 'deleted' }); return true; }
   saveFiles(item, files) {
@@ -745,6 +760,50 @@ test('tarefas de Marketing mantêm checklist, histórico, conclusão e escopo da
 
 }));
 
+test('comentários isolam o setor e a carteira, paginam e aceitam reenvios sem alterar a versão da tarefa', async () => fixture(async ({ store, url }) => {
+  const admin = await setup(url);
+  const path = '/v1/platform/work-items';
+  const task = (await request(url, path, { ...admin, method: 'POST', data: { module: 'marketing', title: 'Preparar material' } })).body.item;
+  const endpoint = path + '/' + task.id + '/comments';
+  const post = (access, data) => request(url, endpoint, { ...access, method: 'POST', data });
+  const input = { text: '  Comentário com acento.  ', requestId: randomUUID(), authorName: 'Outro autor' };
+  const result = await post(admin, input);
+  assert.equal(result.status, 201);
+  assert.equal(result.body.comment.text, input.text.trim());
+  assert.equal(result.body.comment.authorName, admin.user.name);
+  assert.deepEqual(Object.keys(result.body.comment).sort(), ['authorId','authorName','createdAt','id','text']);
+  const replay = await post(admin, input);
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.body.comment, result.body.comment);
+  assert.equal((await post(admin, { ...input, text: 'Outro texto' })).status, 409);
+  assert.equal((await post(admin, { text: '', requestId: randomUUID() })).status, 400);
+  assert.equal((await post({ cookie: admin.cookie }, input)).status, 403);
+  assert.equal((await request(url, endpoint + '?before=99999999999999999999', admin)).status, 400);
+  assert.equal((await request(url, path + '/' + task.id, admin)).body.item.updatedAt, task.updatedAt);
+  for (let i = 0; i < 30; i++) await post(admin, { text: 'Retorno ' + i, requestId: randomUUID() });
+  const latest = (await request(url, endpoint, admin)).body;
+  assert.equal(latest.comments.length, 30);
+  const older = (await request(url, endpoint + '?before=' + latest.nextBefore, admin)).body;
+  assert.deepEqual(older, { comments: [result.body.comment], nextBefore: null });
+
+  const credentials = { email: 'leitura@exemplo.test', password: 'senha-de-teste-123' };
+  const created = await request(url, '/v1/platform/users', { ...admin, method: 'POST', data: {
+    ...credentials, name: 'Leitora', role: 'member', moduleGrants: { marketing: 'view' }, companyCnpjs: []
+  } });
+  assert.equal(created.status, 201);
+  const login = await request(url, '/v1/platform/login', { method: 'POST', data: credentials });
+  const reader = { cookie: login.cookie, csrf: login.body.csrfToken };
+  assert.equal((await request(url, endpoint, reader)).status, 200);
+  assert.equal((await post(reader, { ...input, requestId: randomUUID() })).status, 403);
+  store.items.get(task.id).companyCnpj = CNPJ_A;
+  assert.equal((await request(url, endpoint, reader)).status, 404);
+  assert.equal((await post(reader, input)).status, 404);
+  store.items.get(task.id).module = 'tecnologia';
+  assert.equal((await request(url, endpoint, admin)).status, 404);
+  store.items.get(task.id).module = 'marketing';
+  store.items.get(task.id).status = 'deleted';
+  assert.equal((await request(url, endpoint, admin)).status, 404);
+}));
 test('token do agente é exibido uma vez e documentos não expõem XML', async () => fixture(async ({ store, url }) => {
   const admin = await setup(url);
   for (const cnpj of [CNPJ_A, CNPJ_B]) await request(url, '/v1/platform/companies', { method: 'POST', cookie: admin.cookie, csrf: admin.csrf, data: { cnpj, name: cnpj } });

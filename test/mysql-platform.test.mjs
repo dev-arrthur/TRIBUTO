@@ -49,3 +49,38 @@ test('esquema MySQL aceita cadastro inicial quando a contagem zero vem como text
   await assert.rejects(store.createFirstAdmin(admin), { message: 'SETUP_COMPLETE' });
   assert.deepEqual(events, ['begin', 'rollback', 'release']);
 });
+
+test('comentários só são gravados depois de travar a tarefa no escopo atual e reutilizam o envio já confirmado', async () => {
+  const item = { _id: 'example-task', companyCnpj: '11222333000181' };
+  const author = { _id: 'example-member', name: 'Pessoa' };
+  const input = { text: 'Material aprovado', requestId: 'example-request' };
+  const store = new PlatformMySqlStore({});
+  let visible = true, row, inserts = 0;
+  store.transaction = async work => {
+    let locked = false;
+    return work({ execute: async (sql, args) => {
+      if (sql.startsWith('SELECT id FROM platform_work_items')) {
+        assert.match(sql, /company_cnpj=\?/);
+        assert.match(sql, /status<>'deleted' FOR UPDATE/);
+        assert.deepEqual(args, [item._id, item.companyCnpj]);
+        locked = visible;
+        return [visible ? [{ id: item._id }] : []];
+      }
+      assert.ok(locked);
+      if (sql.startsWith('SELECT id,author_id')) return [row ? [row] : []];
+      assert.match(sql, /INSERT INTO platform_marketing_task_comments/);
+      const [, author_id, author_name, , comment_text, created_at] = args;
+      row = { id: '9007199254740993', author_id, author_name, comment_text, created_at };
+      inserts++;
+      return [{ insertId: row.id }];
+    } });
+  };
+  const created = await store.addMarketingComment(item, author, input);
+  assert.ok(created.created);
+  assert.equal(created.comment.id, '9007199254740993');
+  assert.deepEqual(await store.addMarketingComment(item, author, input), { created: false, comment: created.comment });
+  await assert.rejects(store.addMarketingComment(item, author, { ...input, text: 'Outra versão' }), { status: 409 });
+  visible = false;
+  assert.equal(await store.addMarketingComment(item, author, input), null);
+  assert.equal(inserts, 1);
+});

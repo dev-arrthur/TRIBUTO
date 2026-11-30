@@ -1,0 +1,32 @@
+.mt-member-options {
+  border: 1px solid var(--mt-edge);
+  border-radius: 9px;
+  padding: 4px;
+}
+
+.mt-member-options .mt-person-option > span:nth-child(2) {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.mt-member-options .mt-person-option::after {
+  content: '';
+  display: grid;
+  place-items: center;
+  flex: 0 0 18px;
+  height: 18px;
+  border: 1px solid var(--mt-edge);
+  border-radius: 5px;
+}
+
+.mt-member-options .mt-person-option[aria-pressed="true"]::after {
+  content: '✓';
+  color: white;
+  border-color: var(--mt-primary-bg);
+  background: var(--mt-primary-bg);
+}
+
+.mt-member-options > small {
+  display: block;
+  padding: 7px 10px;
+}

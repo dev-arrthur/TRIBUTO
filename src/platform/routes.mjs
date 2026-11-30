@@ -20,6 +20,7 @@ const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const WORK_ITEM_STATUSES = ['open', 'in_progress', 'done'];
 const MARKETING_PAGE_SIZE = 100;
+const COMMENTS_PAGE_SIZE = 30;
 const CALENDAR_DAY_PAGE_SIZE = 50;
 
 function validWorkItemStatus(module, status) {
@@ -686,6 +687,25 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         return send(res, 201, { item: publicWorkItem(item) });
       }
       const itemMatch = /^\/work-items\/([a-f0-9-]{36})$/.exec(route);
+      const commentMatch = /^\/work-items\/([a-f0-9-]{36})\/comments$/.exec(route);
+      if (commentMatch && ['GET', 'POST'].includes(req.method)) {
+        const item = await store.getWorkItem(commentMatch[1]);
+        if (!item || item.module !== 'marketing' || !canPerform(user, 'marketing', 'workItemRead')
+          || !canAccessWorkItemCompany(user, 'marketing', item.companyCnpj)) fail(404, 'NOT_FOUND', 'Tarefa não encontrada');
+        if (req.method === 'GET') {
+          const before = new URL(req.url, 'http://localhost').searchParams.get('before');
+          check(before === null || (/^[1-9]\d{0,19}$/.test(before) && BigInt(before) <= 18446744073709551615n), 'cursor');
+          const rows = await store.listMarketingComments(item, before, COMMENTS_PAGE_SIZE + 1);
+          const comments = rows.slice(0, COMMENTS_PAGE_SIZE);
+          return send(res, 200, { comments, nextBefore: rows.length > COMMENTS_PAGE_SIZE ? comments.at(-1).id : null });
+        }
+        if (!canPerform(user, 'marketing', 'workItemUpdate')) fail(403, 'FORBIDDEN', 'Sem permissão para comentar nesta tarefa.');
+        const input = await body(req, 24_000);
+        check(typeof input.requestId === 'string' && UUID.test(input.requestId), 'identificador do envio');
+        const result = await store.addMarketingComment(item, user, { requestId: input.requestId.toLowerCase(), text: field(input.text, 'comentário', 1, 2000) });
+        if (!result) fail(404, 'NOT_FOUND', 'Tarefa não encontrada');
+        return send(res, result.created ? 201 : 200, { comment: result.comment });
+      }
       const fileMatch = /^\/work-items\/([a-f0-9-]{36})\/attachments\/([a-f0-9-]{36})$/.exec(route);
       if ((req.method === 'GET' || req.method === 'HEAD') && fileMatch) {
         const item = await store.getWorkItem(fileMatch[1]);

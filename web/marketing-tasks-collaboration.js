@@ -62,10 +62,10 @@ function formatSize(bytes) {
 export function mountTaskCollaboration({ host, description, suggestions, people, availablePeople, reportError }) {
   host.innerHTML = `
     <div class="mt-mentions-selected" data-col="mentions" hidden></div>
-    <fieldset class="mt-members"><legend>Participantes</legend>
+    <fieldset class="mt-members" data-col="participantField"><legend>Participantes</legend>
       <div class="mt-member-chips" data-col="selected"></div>
-      <input type="search" data-col="search" aria-label="Buscar participantes" placeholder="Adicionar participante por nome" autocomplete="off" aria-controls="marketingTaskPeople">
-      <div class="mt-member-options" id="marketingTaskPeople" data-col="members" hidden></div>
+      <input type="search" id="marketingTaskParticipants" data-col="search" aria-label="Buscar participantes" placeholder="Buscar pessoas para a tarefa" autocomplete="off" aria-controls="marketingTaskPeople">
+      <div class="mt-member-options" id="marketingTaskPeople" data-col="members" role="group" aria-label="Pessoas disponíveis" hidden></div>
     </fieldset>
     <fieldset class="mt-files"><legend>Anexos</legend>
       <ul class="mt-file-list" data-col="files"></ul>
@@ -77,11 +77,12 @@ export function mountTaskCollaboration({ host, description, suggestions, people,
   let item = null, editable = false;
   let selected = new Set(), mentioned = new Set(), existing = [], added = [], removed = new Set();
   let active = 0, matches = [], token = null;
-  const selectedPerson = id => people().find(person => person.id === id);
+  const selectedPerson = id => people().find(person => person.id === id) || availablePeople().find(person => person.id === id);
+  const originalParticipants = () => new Set([item?.assigneeId, ...(item?.memberIds || [])].filter(Boolean));
 
-  function renderMembers() {
+  function renderChips() {
     ui.selected.replaceChildren();
-    if (!selected.size) ui.selected.append(element('small', '', 'Nenhum participante adicional.'));
+    if (!selected.size) ui.selected.append(element('small', '', 'Nenhum participante selecionado.'));
     for (const id of selected) {
       const person = selectedPerson(id);
       const name = person?.name || 'Participante indisponível';
@@ -91,28 +92,35 @@ export function mountTaskCollaboration({ host, description, suggestions, people,
         const remove = element('button', '', '×');
         remove.type = 'button';
         remove.setAttribute('aria-label', 'Remover participante ' + name);
-        remove.addEventListener('click', () => { selected.delete(id); renderMembers(); ui.search.focus(); });
+        remove.addEventListener('click', () => { selected.delete(id); ui.search.focus(); renderMembers(); });
         chip.append(remove);
       }
       ui.selected.append(chip);
     }
-    const query = normalize(ui.search.value.trim());
-    const options = availablePeople().filter(person => !selected.has(person.id) && normalize(person.name).includes(query));
+  }
+
+  function renderMembers() {
+    renderChips();
     ui.members.replaceChildren();
     if (ui.members.hidden || !editable) return;
-    for (const person of options.slice(0, 12)) {
-      const add = element('button', 'mt-person-option');
-      add.type = 'button';
-      add.append(taskAvatar(person), element('span', '', person.name));
-      add.setAttribute('aria-label', 'Adicionar ' + person.name);
-      add.addEventListener('click', () => {
-        if (selected.size >= 30) { reportError('Selecione até 30 participantes.'); return; }
-        selected.add(person.id);
-        ui.search.value = '';
-        renderMembers();
-        ui.search.focus();
+    const query = normalize(ui.search.value.trim());
+    const options = availablePeople().filter(person => normalize(person.name).includes(query));
+    for (const person of options) {
+      const option = element('button', 'mt-person-option');
+      option.type = 'button';
+      option.setAttribute('aria-label', person.name);
+      option.setAttribute('aria-pressed', String(selected.has(person.id)));
+      option.append(taskAvatar(person), element('span', '', person.name));
+      option.addEventListener('click', () => {
+        if (selected.has(person.id)) selected.delete(person.id);
+        else {
+          if (selected.size >= 31) { reportError('Selecione até 31 participantes.'); return; }
+          selected.add(person.id);
+        }
+        option.setAttribute('aria-pressed', String(selected.has(person.id)));
+        renderChips();
       });
-      ui.members.append(add);
+      ui.members.append(option);
     }
     if (!options.length) ui.members.append(element('small', '', 'Nenhuma pessoa encontrada.'));
   }
@@ -197,13 +205,20 @@ export function mountTaskCollaboration({ host, description, suggestions, people,
   ui.search.addEventListener('keydown', event => {
     if (event.key === 'Enter' || event.key === 'ArrowDown') {
       event.preventDefault();
+      if (ui.members.hidden) { ui.members.hidden = false; renderMembers(); }
       ui.members.querySelector('button')?.focus();
-    } else if (event.key === 'Escape' && !ui.members.hidden) {
-      event.preventDefault(); ui.members.hidden = true;
     }
   });
-  host.addEventListener('focusout', event => {
-    if (!event.currentTarget.querySelector('.mt-members').contains(event.relatedTarget)) ui.members.hidden = true;
+  ui.participantField.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !ui.members.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      ui.search.focus();
+      ui.members.hidden = true;
+    }
+  });
+  ui.participantField.addEventListener('focusout', event => {
+    if (!ui.participantField.contains(event.relatedTarget)) ui.members.hidden = true;
   });
 
   function hideSuggestions() {
@@ -273,10 +288,22 @@ export function mountTaskCollaboration({ host, description, suggestions, people,
     if (['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) refreshSuggestions();
   });
 
+  function participantChanges() {
+    const original = originalParticipants();
+    if (selected.size === original.size && [...selected].every(id => original.has(id))) return {};
+    const assigneeId = selected.has(item?.assigneeId) ? item.assigneeId : [...selected][0] ?? null;
+    const memberIds = [...selected].filter(id => id !== assigneeId);
+    const changes = {};
+    if (assigneeId !== (item?.assigneeId ?? null)) changes.assigneeId = assigneeId;
+    const previousMembers = new Set(item?.memberIds || []);
+    if (memberIds.length !== previousMembers.size || memberIds.some(id => !previousMembers.has(id))) changes.memberIds = memberIds;
+    return changes;
+  }
+
   return {
     reset(current, allowEdit) {
       item = current; editable = allowEdit;
-      selected = new Set(item?.memberIds || []);
+      selected = originalParticipants();
       mentioned = new Set(item?.mentionIds || []);
       existing = item?.attachments || []; added = []; removed = new Set();
       ui.search.value = ui.input.value = '';
@@ -287,25 +314,26 @@ export function mountTaskCollaboration({ host, description, suggestions, people,
       renderMembers();
       renderFiles();
     },
-    refreshPeople() {
+    refreshPeople(loading = false) {
+      ui.search.disabled = !editable || loading;
+      if (ui.search.disabled) ui.members.hidden = true;
       hideSuggestions();
       renderMembers();
     },
     invalidPeople(companyChanged) {
       const eligible = new Set(availablePeople().map(person => person.id));
-      for (const [ids, original, type] of [[selected, item?.memberIds, 'participante'], [mentionIds(), item?.mentionIds, 'pessoa mencionada']]) {
+      const promoted = participantChanges().assigneeId;
+      for (const [ids, original, type, control] of [[selected, originalParticipants(), 'participante', 'marketingTaskParticipants'], [mentionIds(), new Set(item?.mentionIds), 'pessoa mencionada', 'description']]) {
         for (const id of ids) {
-          if (!eligible.has(id) && (companyChanged || !original?.includes(id))) {
-            return 'A empresa selecionada não está na carteira de ' + (selectedPerson(id)?.name || 'uma pessoa indisponível') + '. Remova essa pessoa como ' + type + ' ou altere a empresa.';
+          if (!eligible.has(id) && (companyChanged || !original.has(id) || (ids === selected && id === promoted))) {
+            return [control, (selectedPerson(id)?.name || 'Uma pessoa selecionada') + ' está sem acesso a esta tarefa. Remova essa pessoa como ' + type + ' ou altere a empresa.'];
           }
         }
       }
       return '';
     },
     async changes() {
-      const changes = {};
-      const originalMembers = new Set(item?.memberIds || []);
-      if (selected.size !== originalMembers.size || [...selected].some(id => !originalMembers.has(id))) changes.memberIds = [...selected];
+      const changes = participantChanges();
       const originalMentions = new Set(item?.mentionIds || []);
       const ids = mentionIds();
       if (ids.length !== originalMentions.size || ids.some(id => !originalMentions.has(id))) changes.mentionIds = ids;
