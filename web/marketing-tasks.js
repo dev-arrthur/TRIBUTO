@@ -1,7 +1,8 @@
 import { appendPersonName, personOptionLabel } from './person-name.js';
 
 const MARKETING = 'marketing';
-const STATUSES = { open: 'A fazer', in_progress: 'Em andamento', done: 'Concluída' };
+const STATUSES = { open: 'A fazer', in_progress: 'Em andamento', done: 'Concluída', archived: 'Arquivada' };
+export { STATUSES as MARKETING_TASK_STATUSES };
 const PRIORITIES = { low: 'Baixa', normal: 'Normal', high: 'Alta', urgent: 'Urgente' };
 const PRIORITY_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
 const WIZARD_STEPS = ['Dados da tarefa', 'Dados de métricas', 'Checklist e link do post'];
@@ -147,6 +148,10 @@ function metric(label, value, note, tone) {
   return card;
 }
 
+function isPending(status) {
+  return status === 'open' || status === 'in_progress';
+}
+
 function makeTaskCard(item, { assignees, companies, today, openDetails }) {
   const card = node('button', 'mt-card');
   card.type = 'button';
@@ -191,7 +196,7 @@ function makeTaskCard(item, { assignees, companies, today, openDetails }) {
   footer.append(person);
   if (item.dueAt) {
     const due = labelIcon('clock-history', formatDate(item.dueAt));
-    if (item.status !== 'done' && item.dueAt < today) due.classList.add('mt-overdue');
+    if (isPending(item.status) && item.dueAt < today) due.classList.add('mt-overdue');
     footer.append(due);
   }
   card.append(footer);
@@ -385,7 +390,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     const compare = (a, b) => (PRIORITY_RANK[a.priority || 'normal'] - PRIORITY_RANK[b.priority || 'normal'])
       || (a.dueAt || '9999').localeCompare(b.dueAt || '9999') || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
     const groups = Object.fromEntries(Object.keys(STATUSES).map(status => [status, visible.filter(item => item.status === status).sort(compare)]));
-    const late = visible.filter(item => item.status !== 'done' && item.dueAt && item.dueAt < today).length;
+    const late = visible.filter(item => isPending(item.status) && item.dueAt && item.dueAt < today).length;
     const completed = groups.done.filter(item => onOrAfter(item.completedAt, dateAgo(today, 30))).length;
     ui.metrics.replaceChildren(
       metric('A fazer', groups.open.length, 'Aguardando início', 'open'),
@@ -395,15 +400,18 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     );
     ui.result.textContent = loading && !page ? 'Carregando tarefas…'
       : `${visible.length} ${visible.length === 1 ? 'tarefa' : 'tarefas'}${more ? ' nas páginas carregadas' : ''}`;
+    const archiveOpen = Boolean(ui.board.querySelector('details[open]'));
     ui.board.replaceChildren(...Object.entries(groups).map(([status, entries]) => {
-      const column = node('section', 'mt-column');
+      const archive = status === 'archived';
+      const column = node(archive ? 'details' : 'section', 'mt-column');
+      if (archive) column.open = archiveOpen || ui.status.value === 'archived' || Boolean(filter);
       column.dataset.status = status;
-      const head = node('header', 'mt-column-header');
-      const title = node('h3', '', status === 'done' ? 'Concluídas' : STATUSES[status]);
+      const head = node(archive ? 'summary' : 'header', 'mt-column-header');
+      const title = node('h3', '', { archived: 'Arquivadas', done: 'Concluídas' }[status] || STATUSES[status]);
       title.id = `marketingColumn-${status}`;
       column.setAttribute('aria-labelledby', title.id);
       head.append(title, node('span', 'mt-column-count', String(entries.length)));
-      if (canCreate) {
+      if (canCreate && !archive) {
         const add = node('button', 'mt-column-add', '+');
         add.type = 'button';
         add.setAttribute('aria-label', 'Nova tarefa em ' + STATUSES[status]);

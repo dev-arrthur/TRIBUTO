@@ -4,7 +4,7 @@ import { mountPortal, setChatNotification } from './portal.js';
 import { crmSectionFromQuery, mountSectorNavigation } from './sectors.js';
 import { latestAdmissionDate, mountUserWizard, showRoleGrantOptions } from './user-wizard.js';
 import { mountSuccessOverview, mountSuccessTasks } from './customer-success.js';
-import { mountMarketingTasks } from './marketing-tasks.js';
+import { MARKETING_TASK_STATUSES, mountMarketingTasks } from './marketing-tasks.js';
 import { mountMarketingMetrics } from './marketing-metrics.js';
 import { mountMarketingCrm } from './marketing-crm.js';
 import { mountCrmPageBuilder } from './crm-page-builder.js';
@@ -201,7 +201,8 @@ function showSectorSummary(sector, panel) {
     const open = items.filter(x => x.status === 'open').length;
     const progress = items.filter(x => x.status === 'in_progress').length;
     const done = items.filter(x => x.status === 'done').length;
-    const late = items.filter(x => x.status !== 'done' && summaryDate(x.dueAt) && summaryDate(x.dueAt) < today).length;
+    const pending = items.filter(x => x.status === 'open' || x.status === 'in_progress');
+    const late = pending.filter(x => summaryDate(x.dueAt) && summaryDate(x.dueAt) < today).length;
     const note = partial ? 'Amostra: limite de 20 páginas' : 'Atividades retornadas pela API';
     cards.prepend(summaryCard('A fazer', open, note), summaryCard('Em andamento', progress, note),
       summaryCard('Concluídas', done, note), summaryCard('Em atraso', late, 'Prazo vencido • ' + note));
@@ -209,7 +210,7 @@ function showSectorSummary(sector, panel) {
     const days = Array.from({length: 7}, (_, i) => summaryDay(new Date(Date.now() - (6-i)*86400000)));
     const rows = days.map(day => [day.slice(8) + '/' + day.slice(5,7), items.filter(x => summaryDate(x.createdAt) === day).length, 'primary']);
     charts.append(summaryChart('Novas atividades · 7 dias', rows, note));
-    const upcoming = items.filter(x => x.status !== 'done').sort((a,b) => (a.dueAt || '9999').localeCompare(b.dueAt || '9999')).slice(0,5);
+    const upcoming = pending.sort((a,b) => (a.dueAt || '9999').localeCompare(b.dueAt || '9999')).slice(0,5);
     const recent = node('article','so-card so-recent');
     recent.append(node('h3','','Próximos prazos'));
     if (!upcoming.length) recent.append(node('p','so-note','Nenhuma pendência retornada.'));
@@ -1073,7 +1074,7 @@ async function loadMarketingRecent(sequence) {
       row.href = `/setor/marketing?painel=tasks&atividade=${encodeURIComponent(item.id)}`;
       const labels = node('div');
       labels.append(node('strong', '', item.title), node('span', '', dateLabel(item.dueAt)));
-      row.append(labels, node('span', 'marketing-task-state', taskStatusLabels[item.status] || item.status));
+      row.append(labels, node('span', 'marketing-task-state', MARKETING_TASK_STATUSES[item.status] || item.status));
       return row;
     }));
   } catch (error) {

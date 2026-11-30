@@ -203,6 +203,18 @@
   font-weight: 700;
   text-align: center;
 }
+.mt-column[data-status="archived"] { grid-column: 1 / -1; min-height: 0; }
+.mt-column[data-status="archived"] summary { cursor: pointer; }
+.mt-column[data-status="archived"]:not([open]) summary { margin-bottom: 0; }
+.mt-column[data-status="archived"] summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+.mt-column[data-status="archived"][open] summary::after { transform: rotate(45deg); }
 .mt-column-content { display: grid; gap: 9px; }
 
 .mt-card {

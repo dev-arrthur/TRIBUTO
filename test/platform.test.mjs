@@ -93,7 +93,7 @@ class MemoryPlatformStore {
     const documents = canPerform(user, 'fiscal', 'fiscalDocumentsRead')
       ? [...this.documents.values()].filter(x => companyScope === null || companyScope.includes(x.companyCnpj)).length
       : null;
-    const workItemsOpen = [...this.items.values()].filter(item => item.status !== 'done' &&
+    const workItemsOpen = [...this.items.values()].filter(item => ['open', 'in_progress'].includes(item.status) &&
       canPerform(user, item.module, 'workItemRead') && canAccessWorkItemCompany(user, item.module, item.companyCnpj)).length;
     return { companies: (await this.listCompanies(companyScope)).length, users: user.role === 'admin' ? this.users.size : null, documents, workItemsOpen, agentsOnline: 0 };
   }
@@ -607,6 +607,15 @@ test('tarefas de Marketing mantêm checklist, histórico, conclusão e escopo da
 
   const imported = await create(editor, { title: 'Tarefa concluída cadastrada', status: 'done' });
   assert.ok(imported.body.item.completedAt);
+  const archived = await edit(editor, imported.body.item.id, { status: 'archived' });
+  assert.equal(archived.status, 200);
+  assert.equal(archived.body.item.completedAt, null);
+  assert.equal((await details(reader, archived.body.item.id)).body.history[0].status, 'archived');
+  const dashboard = () => request(url, platform + '/dashboard', reader);
+  assert.equal((await dashboard()).body.metrics.workItemsOpen, 0);
+  assert.equal((await edit(editor, archived.body.item.id, { status: 'open' })).status, 200);
+  assert.equal((await dashboard()).body.metrics.workItemsOpen, 1);
+  assert.equal((await create(admin, { module: 'sucesso-do-cliente', title: 'Atividade arquivada', status: 'archived' })).status, 400);
   const oldTimestamp = new Date('2025-01-01T12:00:00.000Z');
   for (let i = 0; i < 100; i++) {
     const id = randomUUID();
@@ -626,6 +635,11 @@ test('tarefas de Marketing mantêm checklist, histórico, conclusão e escopo da
   assert.equal(second.items[0].desiredReach, null);
   assert.equal(second.assignees, undefined);
   assert.equal(new Set([...first.items, ...second.items].map(item => item.id)).size, 102);
+  const archivedAtCreation = await create(editor, { title: 'Tarefa já arquivada', status: 'archived' });
+  assert.equal(archivedAtCreation.status, 201);
+  assert.equal(archivedAtCreation.body.item.status, 'archived');
+  assert.equal(archivedAtCreation.body.item.completedAt, null);
+  assert.equal((await dashboard()).body.metrics.workItemsOpen, 1);
 }));
 
 test('token do agente é exibido uma vez e documentos não expõem XML', async () => fixture(async ({ store, url }) => {

@@ -1,4 +1,4 @@
-import { MARKETING_CHANNELS, marketingChannelBadge, mountMarketingChannelSelect } from './marketing-tasks.js';
+import { MARKETING_CHANNELS, MARKETING_TASK_STATUSES, marketingChannelBadge, mountMarketingChannelSelect } from './marketing-tasks.js';
 
 const PATH = '/marketing/metrics';
 const STATUSES = { open: 'A fazer', in_progress: 'Em andamento', done: 'Concluída' };
@@ -104,7 +104,7 @@ function makeTaskCard(item, showDetails) {
   const head = node('div', 'mm-card-head');
   const title = button(item.title, 'mm-card-title');
   title.addEventListener('click', () => showDetails(item));
-  head.append(title, node('span', 'mm-status', STATUSES[item.status] || STATUSES.open));
+  head.append(title, node('span', 'mm-status', MARKETING_TASK_STATUSES[item.status] || STATUSES.open));
   card.dataset.status = item.status;
   const context = node('div', 'mm-context');
   const channel = marketingChannelBadge(item.socialChannel);
@@ -465,7 +465,7 @@ export function mountMarketingMetrics(root, { request, canCreate = false, canUpd
   function renderDetails(item) {
     ui.detailTitle.textContent = item.title;
     ui.detailBody.replaceChildren();
-    const status = node('p', 'mm-detail-context', `${STATUSES[item.status] || STATUSES.open} · Prioridade ${PRIORITIES[item.priority]?.toLocaleLowerCase('pt-BR') || 'normal'}${item.dueAt ? ` · Prazo ${dateLabel(item.dueAt)}` : ''}`);
+    const status = node('p', 'mm-detail-context', `${MARKETING_TASK_STATUSES[item.status] || STATUSES.open} · Prioridade ${PRIORITIES[item.priority]?.toLocaleLowerCase('pt-BR') || 'normal'}${item.dueAt ? ` · Prazo ${dateLabel(item.dueAt)}` : ''}`);
     ui.detailBody.append(status);
     const channel = marketingChannelBadge(item.socialChannel);
     if (channel) ui.detailBody.append(channel);

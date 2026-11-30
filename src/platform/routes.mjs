@@ -19,6 +19,10 @@ const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const WORK_ITEM_STATUSES = ['open', 'in_progress', 'done'];
 const MARKETING_PAGE_SIZE = 100;
 
+function validWorkItemStatus(module, status) {
+  return WORK_ITEM_STATUSES.includes(status) || (module === 'marketing' && status === 'archived');
+}
+
 function fail(status, code, message) { throw new ApiError(status, code, message); }
 function check(condition, field) { if (!condition) fail(400, 'INVALID_INPUT', `Campo inválido: ${field}`); }
 function send(res, status, value) {
@@ -606,7 +610,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         const now = new Date();
         const marketing = hasTaskBoard(input.module);
         const status = marketing && input.status !== undefined ? input.status : 'open';
-        check(WORK_ITEM_STATUSES.includes(status), 'status');
+        check(validWorkItemStatus(input.module, status), 'status');
         const item = { _id: randomUUID(), module: input.module, companyCnpj, title: field(input.title, 'title', 3, 200), description: input.description === undefined ? '' : field(input.description, 'description', 0, 2000), status, dueAt: input.dueAt === undefined ? null : dueAt(input.dueAt), assigneeId: input.assigneeId ?? null, createdBy: user._id, createdAt: now, updatedAt: now,
           ...(marketing ? { ...marketingAttributes(input), completedAt: status === 'done' ? now : null } : {}) };
         if (item.assigneeId) {
@@ -648,7 +652,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         if (item.module === 'sucesso-do-cliente') Object.assign(changes, await successFields(store, input, changes.companyCnpj ?? item.companyCnpj));
         if (input.title !== undefined) changes.title = field(input.title, 'title', 3, 200);
         if (input.description !== undefined) changes.description = field(input.description, 'description', 0, 2000);
-        if (input.status !== undefined) { check(WORK_ITEM_STATUSES.includes(input.status), 'status'); changes.status = input.status; }
+        if (input.status !== undefined) { check(validWorkItemStatus(item.module, input.status), 'status'); changes.status = input.status; }
         if (input.dueAt !== undefined) changes.dueAt = dueAt(input.dueAt);
         if (input.assigneeId !== undefined) changes.assigneeId = input.assigneeId;
         const companyChanged = Object.hasOwn(changes, 'companyCnpj') && changes.companyCnpj !== item.companyCnpj;

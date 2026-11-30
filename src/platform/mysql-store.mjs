@@ -506,7 +506,7 @@ export class PlatformMySqlStore {
       person.role === 'admin' ? this.count('SELECT COUNT(*) AS n FROM platform_users WHERE active = 1') : null,
       fiscalAllowed ? this.count(`SELECT COUNT(*) AS n FROM documents WHERE ${scope('company_cnpj', allowed, docParams)}
         AND issued_at IS NOT NULL`, docParams) : null,
-      this.count(`SELECT COUNT(*) AS n FROM platform_work_items WHERE ${scope('module', workModules, workParams)} AND status <> 'done' AND ${workItemCompanyScope(allowed, workModules, workParams)}`, workParams),
+      this.count(`SELECT COUNT(*) AS n FROM platform_work_items WHERE ${scope('module', workModules, workParams)} AND status IN ('open','in_progress') AND ${workItemCompanyScope(allowed, workModules, workParams)}`, workParams),
       person.role === 'admin' ? this.count(`SELECT COUNT(*) AS n FROM platform_agents a JOIN agents_health h ON a.id = h.agent_id
         WHERE a.active = 1 AND h.server_time >= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 10 MINUTE)`) : null
     ]);
