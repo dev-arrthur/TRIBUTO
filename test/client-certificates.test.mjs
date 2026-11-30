@@ -177,7 +177,7 @@ test('writes certificate changes through the caller transaction and selects meta
   });
   assert.match(calls[2].sql, /INSERT INTO .*platform_client_a1_secrets/);
   assert.doesNotMatch(calls[2].sql, /UPDATE sealed_pfx|UPDATE sealed_password/);
-  assert.match(calls[3].sql, /UPDATE .*platform_client_a1_links/);
+  assert.match(calls[3].sql, /INSERT INTO .*platform_client_a1_links/);
   assert.match(calls[4].sql, /INSERT INTO .*platform_client_certificates/);
   assert.equal(calls[4].params[0], firstClient);
   assert.deepEqual(await store.status(firstClient), {

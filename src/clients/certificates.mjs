@@ -19,9 +19,12 @@ const OBJECT_SCHEMA = `CREATE TABLE IF NOT EXISTS platform_client_a1_secrets (
   sealed_pfx MEDIUMBLOB NOT NULL,
   sealed_password BLOB NOT NULL
 ) ENGINE=InnoDB`;
+const WRITE_LOCK_SCHEMA = `CREATE TABLE IF NOT EXISTS platform_client_a1_write_lock (
+  id TINYINT UNSIGNED NOT NULL PRIMARY KEY
+) ENGINE=InnoDB`;
 const LINK_SCHEMA = `CREATE TABLE IF NOT EXISTS platform_client_a1_links (
   client_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
-  object_id BINARY(32) NULL,
+  object_id BINARY(32) NOT NULL,
   INDEX idx_a1_object_client (object_id,client_id),
   FOREIGN KEY (object_id) REFERENCES platform_client_a1_secrets(object_id)
 ) ENGINE=InnoDB`;
@@ -105,7 +108,7 @@ export class ClientCertificateStore {
   get configured() { return this.#key !== null; }
 
   async initialize() {
-    for (const schema of [SCHEMA, OBJECT_SCHEMA, LINK_SCHEMA]) await this.pool.query(schema);
+    for (const schema of [SCHEMA, OBJECT_SCHEMA, LINK_SCHEMA, WRITE_LOCK_SCHEMA]) await this.pool.query(schema);
   }
 
   verify(input) {
@@ -130,12 +133,17 @@ export class ClientCertificateStore {
     });
   }
 
+  async #lockWrites(connection) {
+    // Only installations, removals and one-time upgrades take this transaction lock.
+    // A shared certificate can be rotated/unlinked by several clients at once.
+    // Serializing those short mutations makes reference cleanup atomic even when
+    // two companies exchange their certificates. Normal worker reads do not lock.
+    await connection.execute('INSERT INTO platform_client_a1_write_lock (id) VALUES (1) ON DUPLICATE KEY UPDATE id=1');
+  }
+
   async save(connection, clientId, prepared, { preserveDate = false } = {}) {
     if (prepared === undefined) return;
-    // Lock an actual per-client row. Locking a missing link with SELECT FOR UPDATE
-    // would take a gap lock and deadlock independent uploads on the same index.
-    await connection.execute(`INSERT INTO platform_client_a1_links (client_id,object_id) VALUES (?,NULL)
-      ON DUPLICATE KEY UPDATE client_id=VALUES(client_id)`, [clientId]);
+    await this.#lockWrites(connection);
     const [[previous]] = await connection.execute(
       'SELECT object_id FROM platform_client_a1_links WHERE client_id = ? FOR UPDATE', [clientId]);
     if (prepared === null) {
@@ -146,7 +154,8 @@ export class ClientCertificateStore {
       await connection.execute(`INSERT INTO platform_client_a1_secrets (object_id,sealed_pfx,sealed_password) VALUES (?,?,?)
         ON DUPLICATE KEY UPDATE object_id=VALUES(object_id)`,
         [objectId, sealedPfx, sealedPassword]);
-      await connection.execute('UPDATE platform_client_a1_links SET object_id=? WHERE client_id=?', [objectId, clientId]);
+      await connection.execute(`INSERT INTO platform_client_a1_links (client_id,object_id) VALUES (?,?)
+        ON DUPLICATE KEY UPDATE object_id=VALUES(object_id)`, [clientId, objectId]);
       await connection.execute(`INSERT INTO platform_client_certificates
         (client_id,file_name,encrypted,expires_at,created_at) VALUES (?,?,?,?,UTC_TIMESTAMP(3))
         ON DUPLICATE KEY UPDATE file_name=VALUES(file_name), encrypted=VALUES(encrypted),
@@ -165,11 +174,15 @@ export class ClientCertificateStore {
     const connection = await this.pool.getConnection();
     try {
       await connection.beginTransaction();
+      await this.#lockWrites(connection);
       const [[current]] = await connection.execute(
         'SELECT encrypted FROM platform_client_certificates WHERE client_id = ? FOR UPDATE', [clientId]);
       // A concurrent administrator may have replaced or revoked the certificate.
-      if (!current?.encrypted.equals(row.encrypted)) throw new ApiError(409, 'CLIENT_CERTIFICATE_CHANGED', 'O certificado foi alterado. Repita a consulta.');
-      await this.save(connection, clientId, prepared, { preserveDate: true });
+      if (current?.encrypted.equals(row.encrypted)) {
+        await this.save(connection, clientId, prepared, { preserveDate: true });
+      } else if (!current?.encrypted.equals(prepared.encrypted)) {
+        throw new ApiError(409, 'CLIENT_CERTIFICATE_CHANGED', 'O certificado foi alterado. Repita a consulta.');
+      }
       await connection.commit();
     } catch (error) {
       await connection.rollback();
