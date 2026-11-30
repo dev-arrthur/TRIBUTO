@@ -61,7 +61,10 @@ test('documento recebido ignora status forjado, verifica o arquivo e registra o 
   let values;
   const audits = [];
   const store = new ClientWorkspaceStore({
-    transaction: work => work({ execute: async (_sql, params) => { values = params; } }),
+    transaction: work => work({ execute: async (sql, params) => {
+      if (sql.startsWith('SELECT 1 AS denied')) return [[]];
+      values = params;
+    } }),
     insertAudit: (_connection, ...args) => audits.push(args),
   });
   await assert.rejects(store.upload('empresa', { title: 'Arquivo sem anexo' }), ApiError);

@@ -207,3 +207,23 @@
 }
 .fiscal-company-period { margin: 0 0 14px; }
 .fiscal-company-period label { flex: 0 1 174px; }
+.visibility-content, .visibility-field, .fiscal-certificate-form label { display: grid; gap: 8px; min-width: 0; }
+.visibility-content { gap: 12px; }
+.visibility-content[hidden] { display: none; }
+.visibility-content h3 { margin: 3px 0 0; }
+.visibility-content p:empty, .fiscal-company-feedback:empty { display: none; }
+.visibility-lookup, .fiscal-certificate-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.visibility-lookup label, .fiscal-certificate-form label { flex: 1 1 180px; }
+.visibility-field > span, .fiscal-certificate-form label > span { font-weight: 600; font-size: 13px; }
+.visibility-field :is(input, select), .fiscal-certificate-form input {
+  width: 100%; min-width: 0; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--portal-edge);
+  border-radius: 8px; color: var(--ink); background: var(--portal-surface); font: inherit;
+}
+.visibility-list { list-style: none; margin: 0; padding: 0; max-height: 34vh; overflow: auto; }
+.visibility-list li { padding: 5px 0; overflow-wrap: anywhere; }
+.visibility-member { display: flex; align-items: center; gap: 9px; padding: 7px 0; cursor: pointer; }
+.visibility-member input { width: 18px; height: 18px; accent-color: var(--blue); }
+.visibility-list button { text-align: left; overflow-wrap: anywhere; max-width: 100%; }
+.visibility-dialog .dialog-header { margin: 0 0 15px; }
+.visibility-identity { display: grid; gap: 3px; min-width: 0; }
+.visibility-identity small { color: var(--ink-soft); overflow-wrap: anywhere; }

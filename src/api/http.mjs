@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { ApiError, CONSULTATION_CATEGORIES, sha256, validateBatch, validateHeartbeat, validateConfig, validateConsultationSnapshot } from './validation.mjs';
+import { createCertificateDecoys } from './certificate-decoys.mjs';
 import { serveStatic } from './static.mjs';
 import { scheduleAgentJob } from '../clients/agent-schedule.mjs';
 
@@ -47,13 +48,15 @@ function permitted(agent, companyCnpj, source) {
   if (!agent.companies.includes(companyCnpj) || !agent.sources.includes(source)) throw new ApiError(403, 'FORBIDDEN_SCOPE', 'CNPJ ou fonte fora do escopo do agente');
 }
 
-export function createApiServer({ store, agents, jobs = [], agentRegistry, platformRouter, whatsapp, publicCrm, clientPortal, publicDossier, bioStore, clientSchedules, consultationStore, logger = console }) {
+export function createApiServer({ store, agents, jobs = [], agentRegistry, platformRouter, whatsapp, publicCrm, clientPortal, publicDossier, bioStore, clientSchedules, centralAdnCompanies, consultationStore, logger = console }) {
   if (agentRegistry) {
     if (agents) throw new Error('Escolha agentRegistry ou agents estáticos');
   } else validateConfig(agents, jobs);
+  const certificateDecoys = createCertificateDecoys(logger);
   return http.createServer(async (req, res) => {
     try {
       const pathname = new URL(req.url, 'http://localhost').pathname;
+      if (certificateDecoys(req, res, pathname, send)) return;
       if (req.method === 'GET' && pathname === '/healthz') return send(res, 200, { ok: true, service: 'tributo-api' });
       if (whatsapp && await whatsapp.handleWebhook(req, res, pathname)) return;
       const bio = /^\/v1\/bio\/([a-f0-9-]{36})$/i.exec(pathname);
@@ -76,10 +79,17 @@ export function createApiServer({ store, agents, jobs = [], agentRegistry, platf
       if (req.method === 'GET' && pathname === '/v1/agent/jobs') {
         const allowed = assignedJobs.filter(job => job.enabled && (!agents || (agent.companies.includes(job.companyCnpj) && agent.sources.includes(job.source))));
         const result = agentRegistry ? allowed : await Promise.all(allowed.map(async job => ({ ...job, lastCommittedNsu: await store.getCheckpoint(job.companyCnpj, job.source) ?? job.startNsu })));
-        if (!clientSchedules || !result.length) return send(res, 200, { jobs: result });
-        const schedules = await clientSchedules([...new Set(result.map(({ companyCnpj }) => companyCnpj))]);
+        if (!result.length) return send(res, 200, { jobs: result });
+        const cnpjs = [...new Set(result.map(job => job.companyCnpj))];
+        const nfseCnpjs = [...new Set(result.filter(job => job.source === 'NFSE').map(job => job.companyCnpj))];
+        const [schedules, central] = await Promise.all([
+          clientSchedules?.(cnpjs), centralAdnCompanies?.(nfseCnpjs),
+        ]);
         const now = new Date();
-        return send(res, 200, { jobs: result.map(job => scheduleAgentJob(job, schedules.get(job.companyCnpj), now)) });
+        return send(res, 200, { jobs: result.map(job => {
+          if (job.source === 'NFSE' && central?.has(job.companyCnpj)) return { ...job, inCollectionWindow: false, centralAdnManaged: true };
+          return scheduleAgentJob(job, schedules?.get(job.companyCnpj), now);
+        }) });
       }
       if (req.method === 'POST' && pathname === '/v1/agent/heartbeat') {
         const heartbeat = validateHeartbeat(await readJson(req));
@@ -108,7 +118,7 @@ export function createApiServer({ store, agents, jobs = [], agentRegistry, platf
       return send(res, 404, { error: 'NOT_FOUND', message: 'Rota inexistente' });
     } catch (error) {
       if (error instanceof ApiError) return send(res, error.status, { error: error.code, message: error.message });
-      logger.error('API failure', { error: error?.message ?? String(error) });
+      logger.error('API failure', { code: /^[A-Z][A-Z0-9_]{0,63}$/.test(error?.code || '') ? error.code : 'UNEXPECTED' });
       return send(res, 500, { error: 'INTERNAL_ERROR', message: 'Falha interna' });
     }
   });

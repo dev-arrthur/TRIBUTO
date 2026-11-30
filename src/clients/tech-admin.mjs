@@ -17,7 +17,7 @@ export async function handleTechClientApp({ req, res, route, user, send, readBod
   requireClientAppManager(user);
   const { method } = req;
   if (route === '/clients/app' && method === 'GET') {
-    return send(res, 200, { clients: await clients.list() });
+    return send(res, 200, { clients: await clients.list(user) });
   }
   const match = workspacePath.exec(route);
   if (!match) throw new ApiError(404, 'NOT_FOUND', 'Rota inexistente.');

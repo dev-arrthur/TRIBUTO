@@ -447,7 +447,7 @@
         </section>
 
         <section class="view" id="view-companies" aria-labelledby="companiesTitle" hidden>
-          <div class="page-heading"><div><h1 id="companiesTitle">Empresas &amp; Clientes</h1><p>Cadastros e acessos da carteira da Maximum.</p></div><button id="newCompanyButton" class="button button-primary" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> Adicionar Cliente</button></div>
+          <div class="page-heading"><div><h1 id="companiesTitle">Empresas &amp; Clientes</h1><p>Cadastros e acessos da carteira da Maximum.</p></div><div class="fiscal-company-actions"><button id="companyVisibilityButton" class="button button-quiet" type="button" aria-haspopup="dialog" hidden><i class="bi bi-shield-lock" aria-hidden="true"></i> Visibilidade</button><button id="newCompanyButton" class="button button-primary" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> Adicionar Cliente</button></div></div>
           <article class="surface company-directory" aria-labelledby="companiesTitle">
             <div class="list-toolbar"><label class="search-field"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Buscar cliente</span><input id="companySearch" type="search" placeholder="Buscar por código, nome ou documento"></label><select id="companyOrder" aria-label="Ordenar empresas"><option value="asc">A – Z</option><option value="desc">Z – A</option></select><span id="companiesCount" class="list-count">— clientes</span></div>
             <p id="clientListError" class="form-message" role="alert" hidden></p><button id="clientListRetry" class="button button-quiet" type="button" hidden>Tentar novamente</button>

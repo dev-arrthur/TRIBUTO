@@ -1,3 +1,4 @@
+import { assertVisibilityMember } from './visibility.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { normalizeAttachments } from '../chat/attachments.mjs';
@@ -108,6 +109,7 @@ export class ClientWorkspaceStore {
     const status = origin === 'cliente' ? 'recebido' : validateStatus(module, input.status || (isDocument ? 'disponivel' : 'aberto'));
     const id = randomUUID();
     return this.platformStore.transaction(async connection => {
+      await assertVisibilityMember(connection, clientId, origin === 'cliente' ? null : actorId);
       await connection.execute(`INSERT INTO platform_client_workspace_items
         (id,client_id,module,origin,title,description,competence,due_date,amount_cents,status,created_at,filename,file_size,file_content)
         VALUES (?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),?,?,?)`,
@@ -121,6 +123,7 @@ export class ClientWorkspaceStore {
   async updateStatus(clientId, module, id, status, actorId) {
     validateStatus(module, status);
     return this.platformStore.transaction(async connection => {
+      await assertVisibilityMember(connection, clientId, actorId);
       const [[item]] = await connection.execute('SELECT id FROM platform_client_workspace_items WHERE id=? AND client_id=? AND module=? FOR UPDATE', [id, clientId, module]);
       if (!item) throw new ApiError(404, 'CLIENT_WORKSPACE_ITEM', 'Registro não encontrado.');
       await connection.execute('UPDATE platform_client_workspace_items SET status=? WHERE id=? AND client_id=? AND module=?', [status, id, clientId, module]);

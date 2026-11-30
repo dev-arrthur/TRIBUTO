@@ -253,8 +253,12 @@ async function oneCycle(config, agentId) {
     onFailure: (scope, error) => log('error', 'Exportação fiscal não sincronizada', { scope, error })
   });
   if (inbox.added) ({ entries: pending, quarantinedCount } = await listQueue());
+  // A server-managed company can still have unacknowledged local exports.
+  // Keep those files for a future reassignment without resubmitting every poll.
+  const pausedCompanies = new Set(jobs.filter(job => job.source === 'NFSE' && job.centralAdnManaged).map(job => job.companyCnpj));
   const failedPairs = new Set();
   for (const entry of pending) {
+    if (entry.source === 'NFSE' && pausedCompanies.has(entry.companyCnpj)) continue;
     const pair = `${entry.source}:${entry.companyCnpj}`;
     if (failedPairs.has(pair)) continue;
     try {

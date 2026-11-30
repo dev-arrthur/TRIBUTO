@@ -1,6 +1,7 @@
 // Read-only NFS-e distribution adapter. The CLI/Windows service must persist
 // and acknowledge its batch before it advances the CNPJ's distribution NSU.
 // This adapter intentionally never publishes the original XML to the panel.
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import https from 'node:https';
 import { gunzipSync } from 'node:zlib';
@@ -53,22 +54,37 @@ function unpackXml(encoded) {
 
 // The registered event wraps the original request. A request on its own does
 // not prove that the tax authority registered a cancellation.
-function registeredEvent(parsed, documentKey, nsu) {
+function eventIdMismatch(info, documentKey, code) {
+  const id = text(info['@_Id']);
+  if (!id) return 'O XML do evento não trouxe o atributo Id esperado.';
+  const parts = /^EVT([0-9]{50})([0-9]{6})([0-9]{3})$/.exec(id);
+  if (!parts) return 'O formato do identificador do evento não foi reconhecido.';
+  if (parts[1] !== documentKey) return 'A chave no identificador do evento difere da chave da NFS-e.';
+  if (parts[2] !== code) return 'O tipo no identificador do evento difere do tipo no pedido de registro.';
+  const sequence = text(info.nSeqEvento);
+  if (!sequence || !/^\d{1,3}$/.test(sequence) || Number(sequence) < 1) return 'O campo nSeqEvento está ausente ou não pôde ser validado.';
+  if (parts[3] !== sequence.padStart(3, '0')) return 'A sequência no identificador do evento difere do campo nSeqEvento.';
+  return null;
+}
+
+function registeredEvent(parsed, documentKey, nsu, reviewEvents) {
   const info = parsed.evento?.infEvento;
   const request = info?.pedRegEvento?.infPedReg;
   ensure(request?.chNFSe === documentKey, 'Evento registrado não referencia a chave informada');
   const tags = Object.keys(request).filter(name => /^e\d{6}$/.test(name));
   ensure(tags.length === 1 && !Array.isArray(request[tags[0]]), 'Tipo de evento ADN ambíguo');
   const code = tags[0].slice(1);
-  const sequence = text(info.nSeqEvento);
-  ensure(sequence && /^\d{1,3}$/.test(sequence) && Number(sequence) > 0
-    && info['@_Id'] === 'EVT' + documentKey + code + sequence.padStart(3, '0'),
-  'Identificador de evento não confere com a NFS-e, tipo ou sequência');
+  const reviewReason = eventIdMismatch(info, documentKey, code);
+  if (reviewReason) {
+    if (!reviewEvents) throw new AdnFormatError('Identificador de evento não confere. ' + reviewReason);
+    return { nsu, documentKey, eventType: 'unverified', status: 'unknown', reviewReason };
+  }
   let eventType;
   if (['101101', '105104', '305101'].includes(code)) eventType = 'cancelled';
   else if (code === '105102') eventType = 'substituted';
   else if (['101103', '105105', '202201', '203202', '204203', '205204', '202205',
     '203206', '204207', '205208', '305102', '305103'].includes(code)) eventType = 'other';
+  else if (reviewEvents) return { nsu, documentKey, eventType: 'unverified', status: 'unknown', reviewReason: 'Tipo de evento ainda sem mapeamento (' + code + ').' };
   else throw new AdnFormatError('Tipo de DF-e sem mapeamento para este evento; NSU preservado');
   return { nsu, documentKey, eventType, status: eventType === 'other' ? 'unknown' : eventType };
 }
@@ -77,7 +93,7 @@ function registeredEvent(parsed, documentKey, nsu) {
  * Parse only the standard national NFS-e layout. If a source changes its
  * envelope or XML, stop at that NSU and investigate instead of skipping it.
  */
-export function metadataFromAdnItem(item, companyCnpj) {
+export function metadataFromAdnItem(item, companyCnpj, { reviewEvents = false } = {}) {
   ensure(CNPJ.test(companyCnpj), 'CNPJ consultado inválido');
   ensure(item && typeof item === 'object' && !Array.isArray(item), 'Item ADN inválido');
   const nsu = text(item.NSU);
@@ -92,7 +108,11 @@ export function metadataFromAdnItem(item, companyCnpj) {
     parseTagValue: false, parseAttributeValue: false, processEntities: false,
     numberParseOptions: { leadingZeros: false },
   }).parse(xml);
-  if (type === 'EVENTO') return registeredEvent(parsed, documentKey, nsu);
+  if (type === 'EVENTO') {
+    const event = registeredEvent(parsed, documentKey, nsu, reviewEvents);
+    if (event.reviewReason) event.reviewHash = createHash('sha256').update(xml).digest('hex');
+    return event;
+  }
   const info = parsed?.NFSe?.infNFSe;
   ensure(info && typeof info === 'object', 'infNFSe não encontrado no XML');
   const id = text(info['@_Id']);
@@ -131,7 +151,7 @@ function errorCodes(body) {
   });
 }
 
-export function interpretAdnResponse(statusCode, body, companyCnpj) {
+export function interpretAdnResponse(statusCode, body, companyCnpj, { reviewEvents = false } = {}) {
   ensure(body && typeof body === 'object' && !Array.isArray(body), 'Resposta JSON do ADN desconhecida');
   const errors = errorCodes(body);
   const noDocuments = text(body.StatusProcessamento)?.replace(/_/g, '').toLowerCase() === 'nenhumdocumentolocalizado';
@@ -145,20 +165,21 @@ export function interpretAdnResponse(statusCode, body, companyCnpj) {
   ensure(['Procuracao', 'CnpjBase', 'InscricaoCertificado'].includes(body.TipoConsulta), 'TipoConsulta ausente ou inesperado');
   const items = Array.isArray(body.LoteDFe) ? body.LoteDFe : body.DFe && typeof body.DFe === 'object' ? [body.DFe] : null;
   ensure(items && items.length > 0 && items.length <= 50, 'Documento ausente ou formato de resposta desconhecido');
-  const documents = items.map((item) => metadataFromAdnItem(item, companyCnpj));
+  const documents = items.map((item) => metadataFromAdnItem(item, companyCnpj, { reviewEvents }));
   for (let i = 1; i < documents.length; i++) ensure(BigInt(documents[i].nsu) === BigInt(documents[i - 1].nsu) + 1n, 'Lote ADN com intervalo de NSU não contínuo; NSU preservado');
   return { kind: 'documents', companyCnpj, authorization: body.TipoConsulta, documents };
 }
 
 /** Build a stable, retryable transport batch without forwarding the XML. */
-export function batchFromAdn(companyCnpj, expectedNsu, result) {
+export function batchFromAdn(companyCnpj, expectedNsu, result, { reviewEvents = false } = {}) {
   ensure(CNPJ.test(companyCnpj || '') && NSU.test(expectedNsu || ''), 'CNPJ ou cursor inválido');
-  ensure(result?.kind === 'documents' && Array.isArray(result.documents) && result.documents.length >= 1 && result.documents.length <= 20, 'Lote ADN incompatível com transporte');
+  ensure(result?.kind === 'documents' && Array.isArray(result.documents) && result.documents.length >= 1 && result.documents.length <= (reviewEvents ? 50 : 20), 'Lote ADN incompatível com transporte');
   const firstNsu = result.documents[0].nsu;
   const lastNsu = result.documents.at(-1).nsu;
   ensure(BigInt(firstNsu) === BigInt(expectedNsu), 'Resposta ADN não iniciou no NSU esperado; cursor preservado');
   for (let i = 0; i < result.documents.length; i++) {
     const doc = result.documents[i];
+    ensure(reviewEvents || doc.eventType !== 'unverified', 'O lote contém evento a conferir; cursor preservado');
     ensure(BigInt(doc.nsu) === BigInt(firstNsu) + BigInt(i), 'Resposta ADN contém lacuna; cursor preservado');
     // Event XML identifies the note and its author, who may be a municipality
     // or proxy. Scope comes from the authenticated distribution for this CNPJ.
@@ -176,27 +197,32 @@ export function batchFromAdn(companyCnpj, expectedNsu, result) {
 }
 
 /** Read the next distribution page, with an exact-NSU fallback for oversized pages. */
-export async function queryAdnDfe({ environment = 'restricted', pfxPath, passphrase, companyCnpj, nsu }, request = https.request) {
+export async function queryAdnDfe({ environment = 'restricted', pfxPath, pfxBuffer, passphrase, companyCnpj, nsu, reviewEvents = false }, request = https.request) {
   ensure(Object.hasOwn(ORIGINS, environment), 'Ambiente ADN não permitido');
-  ensure(CNPJ.test(companyCnpj || '') && NSU.test(nsu || '') && typeof pfxPath === 'string' && pfxPath.length > 0, 'Parâmetros de consulta inválidos');
+  ensure(CNPJ.test(companyCnpj || '') && NSU.test(nsu || ''), 'Parâmetros de consulta inválidos');
   ensure(typeof passphrase === 'string' && passphrase.length > 0, 'Senha do A1 ausente');
-  const pfx = await readFile(pfxPath);
-  ensure(pfx.length > 0 && pfx.length <= 256_000, 'A1 inválido ou excessivamente grande');
-  const params = { origin: ORIGINS[environment], request, companyCnpj, pfx, passphrase };
-  try { return await readAdnPage(params, nsu, true); }
+  if (pfxBuffer === undefined) ensure(typeof pfxPath === 'string' && pfxPath.length > 0, 'Arquivo A1 ausente');
+  else ensure(Buffer.isBuffer(pfxBuffer), 'Arquivo A1 inválido');
+  const pfx = pfxBuffer ?? await readFile(pfxPath);
+  ensure(pfx.length > 0 && pfx.length <= (pfxBuffer ? 512 * 1024 : 256_000), 'A1 inválido ou excessivamente grande');
+  const params = { origin: ORIGINS[environment], request, companyCnpj, pfx, passphrase, reviewEvents };
+  return readDistributionPage(nsu, (cursor, lote) => readAdnPage(params, cursor, lote));
+}
+
+async function readDistributionPage(nsu, readPage) {
+  ensure(NSU.test(nsu), 'NSU inválido');
+  try { return await readPage(nsu, true); }
   catch (error) {
     if (error.code !== 'ADN_LARGE_PAGE') throw error;
     const next = String(BigInt(nsu) + 1n);
     ensure(NSU.test(next), 'Limite da sequência ADN alcançado');
-    const result = await readAdnPage(params, next, false);
-    if (result.kind === 'documents') {
-      ensure(result.documents.length === 1 && result.documents[0].nsu === next, 'ADN não devolveu o NSU individual solicitado');
-    }
+    const result = await readPage(next, false);
+    ensure(result.kind === 'documents' && result.documents.length === 1 && result.documents[0].nsu === next, 'ADN não devolveu o NSU individual solicitado');
     return result;
   }
 }
 
-function readAdnPage({ origin, request: send, companyCnpj, pfx, passphrase }, nsu, batch) {
+function readAdnPage({ origin, request: send, companyCnpj, pfx, passphrase, reviewEvents }, nsu, batch) {
   const url = new URL(`/contribuintes/DFe/${nsu}?cnpjConsulta=${companyCnpj}&lote=${batch}`, origin);
   return new Promise((resolve, reject) => {
     const request = send(url, {
@@ -231,7 +257,7 @@ function readAdnPage({ origin, request: send, companyCnpj, pfx, passphrase }, ns
       response.on('end', () => {
         try {
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          resolve(interpretAdnResponse(response.statusCode, body, companyCnpj));
+          resolve(interpretAdnResponse(response.statusCode, body, companyCnpj, { reviewEvents }));
         } catch (error) { reject(error instanceof AdnFormatError ? error : new AdnFormatError('Resposta ADN não é JSON válido')); }
       });
     });

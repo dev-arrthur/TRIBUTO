@@ -1,3 +1,4 @@
+import { assertClientVisible, assertVisibilityMember, visibilitySchemas, visibleIdentity } from './visibility.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApiError, sha256 } from '../api/validation.mjs';
 import { responsibilitySchema } from './directory-admin.mjs';
@@ -76,6 +77,7 @@ export class ClientMySqlStore {
 
   async initialize() {
     await this.pool.query(clientSchema);
+    for (const schema of visibilitySchemas) await this.pool.query(schema);
     await this.pool.query(responsibilitySchema);
     await this.pool.query(`CREATE TABLE IF NOT EXISTS platform_client_collected_consultations (
       company_cnpj CHAR(14) NOT NULL, category VARCHAR(24) NOT NULL,
@@ -104,14 +106,23 @@ export class ClientMySqlStore {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
   }
 
-  async list() {
+  assertVisible(id, user, connection) {
+    return assertClientVisible(this, id, user, connection);
+  }
+
+  async isRestricted(id) {
+    const [[row]] = await this.pool.execute('SELECT 1 FROM platform_client_restrictions WHERE client_id=?', [id]);
+    return Boolean(row);
+  }
+
+  async list(user) {
     const [rows] = await this.pool.execute(
       'SELECT ' + linkedColumns + ' ' + linkedTables + ' UNION ALL SELECT ' + separateColumns + ' ' + separateTable + ' ORDER BY client_name, id',
     );
-    return rows.map(clientSummary);
+    return rows.filter(row => visibleIdentity(user, row.id)).map(clientSummary);
   }
 
-  async shareTargets({ id, query, allowedCnpjs, limit, offset }) {
+  async shareTargets({ id, query, allowedCnpjs, hiddenCompanyIds = [], limit, offset }) {
     const params = [];
     const linked = 'SELECT company.id, company.name, company.cnpj, profile.nickname, profile.trade_name, company.cnpj AS document FROM platform_companies company LEFT JOIN platform_client_profiles profile ON profile.fiscal_cnpj=company.cnpj';
     const standalone = 'SELECT id, COALESCE(legal_name,trade_name,nickname) AS name, NULL AS cnpj, nickname, trade_name, document_number AS document FROM platform_client_profiles WHERE fiscal_cnpj IS NULL';
@@ -123,6 +134,10 @@ export class ClientMySqlStore {
       params.push(...allowedCnpjs);
     }
     const filters = [];
+    if (hiddenCompanyIds.length) {
+      filters.push('id NOT IN (' + hiddenCompanyIds.map(() => '?').join(',') + ')');
+      params.push(...hiddenCompanyIds);
+    }
     if (id) {
       filters.push('id = ?');
       params.push(id);
@@ -190,20 +205,22 @@ export class ClientMySqlStore {
     return this.platformStore.getCompanyDocumentCoverage(cnpj, source);
   }
 
-  async listGroups() {
+  async listGroups(user) {
+    const hiddenIds = user?.hiddenCompanyIds ?? [];
+    const exclusion = hiddenIds.length ? ' AND COALESCE(c.id,p.id) NOT IN (' + hiddenIds.map(() => '?').join(',') + ')' : '';
     const [rows] = await this.pool.execute("SELECT CONVERT(name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS name FROM platform_client_groups UNION " +
-      "SELECT CONVERT(JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.groupName')) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS name FROM platform_client_profiles " +
-      "WHERE JSON_TYPE(JSON_EXTRACT(detail_json, '$.groupName')) = 'STRING' ORDER BY name");
+      "SELECT CONVERT(JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.groupName')) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS name FROM platform_client_profiles p LEFT JOIN platform_companies c ON c.cnpj=p.fiscal_cnpj " +
+      "WHERE JSON_TYPE(JSON_EXTRACT(detail_json, '$.groupName')) = 'STRING'" + exclusion + ' ORDER BY name', hiddenIds);
     return rows.map(row => row.name);
   }
 
-  async saveGroups(groups, actorId) {
+  async saveGroups(groups, actorId, user) {
     await this.platformStore.transaction(async connection => {
       await connection.execute('INSERT INTO platform_client_groups (name) VALUES ' +
         groups.map(() => '(?)').join(',') + ' ON DUPLICATE KEY UPDATE name = VALUES(name)', groups);
       await this.platformStore.insertAudit(connection, 'client.groups.import', actorId, 'client-groups', { count: groups.length });
     });
-    return this.listGroups();
+    return this.listGroups(user);
   }
 
   listPortalDocuments(cnpj, source, page, limit) {
@@ -248,6 +265,7 @@ export class ClientMySqlStore {
     return this.platformStore.transaction(async connection => {
       const client = await this.find(connection, id, true, true);
       if (!client) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
+      await assertVisibilityMember(connection, id, actorId);
       if (client.profileComplete) {
         const [[profile]] = await connection.execute('SELECT detail_json FROM platform_client_profiles WHERE id=? FOR UPDATE', [client.id]);
         const details = detailsOf(profile);
@@ -294,6 +312,7 @@ export class ClientMySqlStore {
     return this.platformStore.transaction(async connection => {
       const previous = await this.find(connection, target.document, false, true);
       if (!previous || previous.id !== target.id) return null;
+      await assertVisibilityMember(connection, previous.id, actorId);
       if ((fields.type !== undefined && fields.type !== previous.type) || (fields.document !== undefined && fields.document !== previous.document)) {
         throw new ApiError(409, 'CLIENT_DOCUMENT_FIXED', 'O tipo e o documento do cliente são fixos após o cadastro.');
       }
@@ -325,6 +344,7 @@ export class ClientMySqlStore {
     return this.platformStore.transaction(async connection => {
       const current = await this.find(connection, id, true, true);
       if (!current) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
+      await assertVisibilityMember(connection, id, actorId);
       if (current.active !== active) {
         // Legacy PJ records need no completed profile or newly generated profile fields.
         if (current.cnpj) await connection.execute('UPDATE platform_companies SET active=? WHERE id=?', [Number(active), id]);

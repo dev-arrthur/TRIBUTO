@@ -135,3 +135,28 @@ test('persistência omite inclusive o status de honorários e dispensa leituras 
     await assert.rejects(store.sendFees(user, record.id, 1), { status: 403 });
   }
 });
+
+test('dossiês e links públicos respeitam empresa restrita inclusive em vínculos de filiais', async () => {
+  const other = '12345678000195';
+  const viewer = { ...admin, hiddenCompanyDocuments: [companyCnpj], hiddenCompanyCnpjs: [companyCnpj] };
+  const detail = { company_cnpj: other, dossier_json: JSON.stringify({ filiais: [{ cnpj: companyCnpj }] }) };
+  const statements = [];
+  const pool = {
+    async execute(sql, values) {
+      statements.push({ sql, values });
+      if (sql.includes('SELECT link.*')) return [[{ created_by: 'issuer', company_cnpj: companyCnpj }]];
+      if (sql.includes('FROM platform_users WHERE')) return [[{ id: 'issuer', role: 'admin', active: 1 }]];
+      if (sql.includes('FROM platform_companies c')) return [[{ active: 1, restricted: 'protected' }]];
+      if (sql.includes('WHERE id = ?')) return [[detail]];
+      return [sql.includes('COUNT(*)') ? [{ total: 0 }] : []];
+    },
+  };
+  const store = createDossierStore({ platformStore: { pool, transaction: fn => fn(pool) } });
+  await store.list(viewer);
+  assert.ok(statements.filter(({ sql }) => sql.includes('FROM platform_dossiers')).every(({ sql, values }) =>
+    sql.includes('company_cnpj NOT IN (?)') && values.includes(companyCnpj)));
+  await assert.rejects(store.read(viewer, 'sample'), { status: 404 });
+  await assert.rejects(store.importHistorical(viewer, [{ protocolo: 'historical', dossier: { empresa: { cnpj: companyCnpj } } }]), { status: 403 });
+  await assert.rejects(store.publicLink('sample'), { status: 410 });
+  await assert.rejects(store.createLink(admin, { companyCnpj, label: 'Restrita', expiresInHours: 1 }), { status: 403 });
+});

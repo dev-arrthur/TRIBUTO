@@ -162,7 +162,7 @@ export function createClientPortalRouter({ accessStore, clientStore, workspaceSt
     const session = await accessStore.getSession(sha256(token), new Date(clock()));
     if (!session) return null;
     const [client, account] = await Promise.all([clientStore.get(session.clientId), accessStore.getAccount(session.clientId)]);
-    if (!client?.active || !account || account.status !== (session.purpose === 'activation' ? 'activation_pending' : 'active')) {
+    if (!client?.active || await clientStore.isRestricted?.(client.id) || !account || account.status !== (session.purpose === 'activation' ? 'activation_pending' : 'active')) {
       return null;
     }
     return { client, account, session };
@@ -189,7 +189,7 @@ export function createClientPortalRouter({ accessStore, clientStore, workspaceSt
     const firstAccess = account?.status === 'activation_pending';
     const activationMatch = firstAccess && !account.activationUsedAt && Date.parse(account.activationExpiresAt) > now.getTime()
       && safeEqualHex(sha256(password), account.activationHash);
-    if (!client?.active || !(activationMatch || (account?.status === 'active' && passwordMatch))) invalidLogin();
+    if (!client?.active || await clientStore.isRestricted?.(client.id) || !(activationMatch || (account?.status === 'active' && passwordMatch))) invalidLogin();
     const expiresAt = new Date(firstAccess
       ? Math.min(Date.parse(account.activationExpiresAt), now.getTime() + SHORT_SESSION_MS)
       : now.getTime() + FULL_SESSION_MS);

@@ -1,3 +1,5 @@
+import { visibleIdentity } from '../clients/visibility.mjs';
+import { companyScope as permittedCompanyScope } from './policy.mjs';
 import { randomUUID } from 'node:crypto';
 import { CONSULTATION_CATEGORIES, ApiError, sha256 } from '../api/validation.mjs';
 import { hashPassword, verifyPassword, newSecret, safeEqualHex } from './auth.mjs';
@@ -159,7 +161,7 @@ export async function authenticatePlatformRequest(store, req) {
   const session = await store.findSession(sha256(token));
   if (!session) return null;
   const user = await store.findUserById(session.userId);
-  return user?.active ? { user, session } : null;
+  return user?.active ? { user: store.scopeUser ? await store.scopeUser(user) : user, session } : null;
 }
 function requireAdmin(user) { if (user.role !== 'admin') fail(403, 'FORBIDDEN', 'Acesso restrito a administradores'); }
 export function matchesPlatformCsrf(session, value) {
@@ -171,12 +173,13 @@ function requireCsrf(req, session) {
 function sessionView(user, session, setupRequired = false) {
   return { user: publicUser(user), permissions: permissionsFor(user), capabilities: capabilitiesFor(user), csrfToken: session?.csrfToken ?? null, setupRequired };
 }
-function managedUser(user) {
-  return { ...publicUser(user), admissionDate: user.admissionDate ?? null };
+function managedUser(user, viewer) {
+  const profile = publicUser(user);
+  return { ...profile, companyCnpjs: profile.companyCnpjs.filter(cnpj => canAccessCompany(viewer, cnpj)), admissionDate: user.admissionDate ?? null };
 }
-async function validateCompanyGrants(store, companies) {
+async function validateCompanyGrants(store, companies, viewer) {
   check(Array.isArray(companies) && companies.length <= 1000 && companies.every(validCnpj) && new Set(companies).size === companies.length, 'companyCnpjs');
-  for (const cnpj of companies) if (!await store.companyExists(cnpj)) fail(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
+  for (const cnpj of companies) if (!canAccessCompany(viewer, cnpj) || !await store.companyExists(cnpj)) fail(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
   return companies;
 }
 function validateModuleGrants(grants) {
@@ -288,7 +291,7 @@ async function marketingPeople(store, input, current, companyChanged, companyCnp
     }
   }
   if (toValidate.size) {
-    const users = await store.listUsers();
+    const users = await store.listUsers({ companyCnpj });
     const eligible = new Set(users.filter(person => canPerform(person, 'marketing', 'workItemRead')
       && canAccessWorkItemCompany(person, 'marketing', companyCnpj)).map(person => person._id));
     if ([...toValidate].some(id => !eligible.has(id))) fail(400, 'UNKNOWN_TASK_MEMBER', 'Participante ou pessoa mencionada sem acesso à tarefa.');
@@ -298,7 +301,8 @@ async function marketingPeople(store, input, current, companyChanged, companyCnp
 
 async function validateTaskAssignee(store, assigneeId, module, companyCnpj) {
   check(typeof assigneeId === 'string' && UUID.test(assigneeId), 'responsável');
-  const assignee = await store.findUserById(assigneeId);
+  const person = await store.findUserById(assigneeId);
+  const assignee = person && companyCnpj && store.scopeUser ? await store.scopeUser(person) : person;
   if (!canPerform(assignee, module, 'workItemRead') || !canAccessWorkItemCompany(assignee, module, companyCnpj)) {
     fail(400, 'UNKNOWN_ASSIGNEE', 'Responsável sem acesso à empresa e módulo');
   }
@@ -313,7 +317,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
     const session = { _id: sha256(token), userId: user._id, csrfToken: newSecret(), expiresAt: new Date(createdAt.getTime() + lifetime), createdAt };
     await store.createSession(session);
     res.setHeader('set-cookie', cookieHeader(token, secureCookies, rememberMe ? lifetime : undefined));
-    return sessionView(user, session);
+    return sessionView(store.scopeUser ? await store.scopeUser(user) : user, session);
   }
   return async function handlePlatform(req, res, pathname) {
     if (pathname !== '/v1/platform' && !pathname.startsWith('/v1/platform/')) return false;
@@ -370,7 +374,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         return await smtpNotifications.handleHttp({ req, res, route, user, send, readBody: body, logger });
       }
       if (fiscalReader && (route === '/fiscal/portfolio' || route.startsWith('/fiscal/companies/'))) {
-        return await fiscalReader({ req, res, route, user, send });
+        return await fiscalReader({ req, res, route, user, send, readBody: body });
       }
       if (clientAdmin && (route === '/clients' || route.startsWith('/clients/'))) {
         return await clientAdmin.handleHttp({ req, res, route, user, send, readBody: body, requireAdmin, logger });
@@ -417,7 +421,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       }
       if (req.method === 'GET' && route === '/sucesso-do-cliente/crescimento') {
         if (!canAccess(user, 'sucesso-do-cliente')) fail(403, 'FORBIDDEN', 'Sem acesso ao módulo');
-        return send(res, 200, { months: await store.companyRegistrationsByMonth() });
+        return send(res, 200, { months: await store.companyRegistrationsByMonth(user.hiddenCompanyIds) });
       }
       if (req.method === 'GET' && route === '/modules') return send(res, 200, { modules: MODULES.filter(x => canAccess(user, x.id)) });
       if (req.method === 'GET' && route === '/dashboard') {
@@ -430,6 +434,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       const nfsePath = /^\/companies\/(\d{14})\/nfse(?:\/(summary|coverage))?$/.exec(route);
       if (req.method === 'GET' && nfsePath) {
         const companyCnpj = cnpj(nfsePath[1]);
+        if (!visibleIdentity(user, companyCnpj)) fail(404, 'NOT_FOUND', 'Empresa não encontrada');
         if (!canPerform(user, 'fiscal', 'fiscalDocumentsRead') || !canAccessCompany(user, companyCnpj)) fail(403, 'FORBIDDEN', 'Sem acesso ao Fiscal desta empresa');
         if (!await store.companyExists(companyCnpj)) fail(404, 'NOT_FOUND', 'Empresa não encontrada');
         const query = new URL(req.url, 'http://localhost').searchParams;
@@ -453,6 +458,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         if (!canPerform(user, 'fiscal', 'fiscalDocumentsRead')) fail(403, 'FORBIDDEN', 'Sem acesso aos documentos fiscais');
         const query = new URL(req.url, 'http://localhost').searchParams;
         const companyCnpj = query.get('companyCnpj');
+        if (companyCnpj && !visibleIdentity(user, companyCnpj)) fail(404, 'NOT_FOUND', 'Empresa não encontrada');
         if (companyCnpj && !canAccessCompany(user, companyCnpj)) fail(403, 'FORBIDDEN', 'Sem acesso à empresa');
         const page = Number(query.get('page') || '1');
         const limit = Number(query.get('limit') || '50');
@@ -460,10 +466,10 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         check(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'limit');
         const source = query.get('source');
         check(source === null || ['NFE', 'NFCE', 'CTE', 'NFSE'].includes(source), 'source');
-        return send(res, 200, await store.listFiscalDocuments(user.role === 'admin' ? null : user.companyCnpjs, companyCnpj, page, limit, { source }));
+        return send(res, 200, await store.listFiscalDocuments(permittedCompanyScope(user), companyCnpj, page, limit, { source }));
       }
       if (req.method === 'GET' && route === '/companies') {
-        const companies = await store.listCompanies(user.role === 'admin' ? null : user.companyCnpjs);
+        const companies = await store.listCompanies(permittedCompanyScope(user));
         return send(res, 200, { companies: companies.map(companyView) });
       }
       if (req.method === 'POST' && route === '/companies') {
@@ -477,6 +483,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       if (managedCompany && ['GET', 'PATCH'].includes(req.method)) {
         requireAdmin(user);
         const key = cnpj(managedCompany[1]);
+        if (!visibleIdentity(user, key)) fail(404, 'NOT_FOUND', 'Empresa não cadastrada');
         if (req.method === 'GET') {
           const company = await store.getCompany(key);
           if (!company) fail(404, 'NOT_FOUND', 'Empresa não cadastrada');
@@ -501,6 +508,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       if (companyAccess && req.method === 'PATCH') {
         requireAdmin(user);
         const key = cnpj(companyAccess[1]);
+        if (!visibleIdentity(user, key)) fail(404, 'NOT_FOUND', 'Empresa não cadastrada');
         const input = await body(req);
         check(typeof input.hasAccess === 'boolean', 'hasAccess');
         if (!await store.companyExists(key)) fail(404, 'NOT_FOUND', 'Empresa não cadastrada');
@@ -513,7 +521,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       }
       if (req.method === 'GET' && route === '/users') {
         requireAdmin(user);
-        return send(res, 200, { users: (await store.listUsers()).map(managedUser) });
+        return send(res, 200, { users: (await store.listUsers()).map(person => managedUser(person, user)) });
       }
       if (req.method === 'POST' && route === '/users') {
         requireAdmin(user);
@@ -526,20 +534,20 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         const username = profile ? usernameFor(profile) : null;
         const address = optional(input.email, email);
         const moduleGrants = validateModuleGrants(optional(input.moduleGrants) ?? {});
-        const companyCnpjs = await validateCompanyGrants(store, optional(input.companyCnpjs) ?? []);
+        const companyCnpjs = await validateCompanyGrants(store, optional(input.companyCnpjs) ?? [], user);
         const password = optional(input.password, accessPassword);
         const passwordHash = password === null ? null : await hashPassword(password);
         const member = { _id: randomUUID(), name, email: address, username, profile, moduleGrants, companyCnpjs,
           passwordHash, role, active: hasLoginCredentials({ email: address, username, passwordHash }), createdAt: new Date() };
         const savedUsername = await store.createUser(member, user._id);
-        return send(res, 201, { user: managedUser({ ...member, username: savedUsername, admissionDate: profile?.admissionDate }) });
+        return send(res, 201, { user: managedUser({ ...member, username: savedUsername, admissionDate: profile?.admissionDate }, user) });
       }
       const userMatch = /^\/users\/([a-f0-9-]{36})$/.exec(route);
       if (req.method === 'GET' && userMatch) {
         requireAdmin(user);
         const target = await store.findUserById(userMatch[1]);
         if (!target) fail(404, 'NOT_FOUND', 'Usuário não encontrado');
-        return send(res, 200, { user: managedUser(target), profile: await store.getUserProfile(target._id) });
+        return send(res, 200, { user: managedUser(target, user), profile: await store.getUserProfile(target._id) });
       }
       if (req.method === 'PATCH' && userMatch) {
         requireAdmin(user);
@@ -550,7 +558,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         if (input.name !== undefined) changes.name = field(input.name, 'name', 1, 100);
         if (input.active !== undefined) { check(typeof input.active === 'boolean', 'active'); changes.active = input.active; }
         if (input.role !== undefined) { check(['admin', 'member'].includes(input.role), 'role'); changes.role = input.role; }
-        if (input.companyCnpjs !== undefined) changes.companyCnpjs = await validateCompanyGrants(store, input.companyCnpjs);
+        if (input.companyCnpjs !== undefined) changes.companyCnpjs = await validateCompanyGrants(store, input.companyCnpjs, user);
         if (input.moduleGrants !== undefined) changes.moduleGrants = validateModuleGrants(input.moduleGrants);
         if (input.admissionDate !== undefined) changes.admissionDate = optional(input.admissionDate, hireDate);
         const address = optional(input.email, email);
@@ -566,16 +574,17 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
           fail(409, 'USER_ACCESS_PENDING', 'Informe uma senha e um e-mail ou usuário antes de ativar o acesso.');
         }
         if (target._id === user._id && (changes.role && changes.role !== 'admin' || changes.active === false)) fail(409, 'SELF_LOCKOUT', 'Não é possível retirar o próprio acesso de administrador');
-        const updated = await store.updateUser(target._id, changes);
+        const updated = await store.updateUser(target._id, changes, user);
         await store.audit('user.update', user._id, target._id, { fields: Object.keys(changes) });
         return send(res, 200, {
-          user: managedUser(updated),
+          user: managedUser(updated, user),
           ...(target._id === user._id ? { permissions: permissionsFor(updated), capabilities: capabilitiesFor(updated) } : {}),
         });
       }
       if (req.method === 'GET' && route === '/agents') {
         requireAdmin(user);
-        return send(res, 200, { agents: await store.listAgents() });
+        const agents = (await store.listAgents()).filter(agent => agent.assignments.every(item => canAccessCompany(user, item.companyCnpj)));
+        return send(res, 200, { agents });
       }
       if (req.method === 'POST' && route === '/agents') {
         requireAdmin(user);
@@ -587,7 +596,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
           const companyCnpj = cnpj(entry?.companyCnpj);
           check(['NFE', 'NFSE', 'NFCE', 'CTE'].includes(entry?.source) || Object.hasOwn(CONSULTATION_CATEGORIES, entry?.source), 'assignments.source');
           check(NSU.test(entry?.startNsu), 'assignments.startNsu');
-          if (!await store.companyExists(companyCnpj)) fail(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
+          if (!canAccessCompany(user, companyCnpj) || !await store.companyExists(companyCnpj)) fail(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
           const key = `${companyCnpj}:${entry.source}`;
           check(!seen.has(key), 'assignments duplicados'); seen.add(key);
           assignments.push({ companyCnpj, source: entry.source, startNsu: entry.startNsu });
@@ -600,6 +609,10 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       const agentMatch = /^\/agents\/([a-f0-9-]{36})\/revoke$/.exec(route);
       if (req.method === 'POST' && agentMatch) {
         requireAdmin(user);
+        if (user.hiddenCompanyCnpjs?.length) {
+          const target = await store.findAgentById(agentMatch[1]);
+          if (!target || !target.assignments.every(item => canAccessCompany(user, item.companyCnpj))) fail(404, 'NOT_FOUND', 'Agente não encontrado ou já revogado');
+        }
         const agent = await store.revokeAgent(agentMatch[1]);
         if (!agent) fail(404, 'NOT_FOUND', 'Agente não encontrado ou já revogado');
         await store.audit('agent.revoke', user._id, agentMatch[1]);
@@ -613,7 +626,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         const companyCnpj = query.has('companyCnpj') ? cnpj(query.get('companyCnpj')) : null;
         if (companyCnpj && !canAccessCompany(user, companyCnpj)) fail(403, 'FORBIDDEN', 'Sem acesso à empresa');
         const access = { modules: module === null ? permitted : [module],
-          companyCnpjs: user.role === 'admin' ? null : user.companyCnpjs || [], companyCnpj };
+          companyCnpjs: permittedCompanyScope(user), companyCnpj };
         check(query.has('month') !== query.has('date'), 'mês ou dia');
         if (query.has('month')) {
           const selected = month(query.get('month'), 'month');
@@ -635,7 +648,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
         if (module && !canPerform(user, module, 'workItemRead')) fail(403, 'FORBIDDEN', 'Sem acesso às tarefas do módulo');
         if (companyCnpj && !canAccessCompany(user, companyCnpj)) fail(403, 'FORBIDDEN', 'Sem acesso à empresa');
         const modules = MODULES.filter(x => canPerform(user, x.id, 'workItemRead')).map(x => x.id);
-        const scope = { modules, companyCnpjs: user.role === 'admin' ? null : user.companyCnpjs, module, companyCnpj };
+        const scope = { modules, companyCnpjs: permittedCompanyScope(user), module, companyCnpj };
         if (module === 'fiscal' && (url.searchParams.has('lista') || url.searchParams.has('page'))) {
           const list = url.searchParams.get('lista');
           check(list === null || ['obrigacoes', 'entregas'].includes(list), 'lista');
@@ -649,7 +662,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
           const page = pageNumber(url.searchParams, 'page', 1, 10_000);
           const [items, people] = await Promise.all([
             store.listWorkItems({ ...scope, limit: MARKETING_PAGE_SIZE + 1, offset: (page - 1) * MARKETING_PAGE_SIZE }),
-            page === 1 ? store.listUsers({ includeAvatars: module === 'marketing' }) : [],
+            page === 1 ? store.listUsers({ includeAvatars: module === 'marketing', companyCnpj }) : [],
           ]);
           const assignees = people.filter(person => canPerform(person, module, 'workItemRead')
             && (!companyCnpj || canAccessCompany(person, companyCnpj))).map(({ _id: id, name, tenureYears = 0, hasAvatar }) =>
@@ -748,7 +761,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
           const destination = workItemCompany(item.module, input.companyCnpj);
           if (destination !== item.companyCnpj) {
             requireAdmin(user);
-            if (destination && !await store.companyExists(destination)) fail(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
+            if (destination && (!canAccessCompany(user, destination) || !await store.companyExists(destination))) fail(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
             changes.companyCnpj = destination;
           }
         }
@@ -792,7 +805,7 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       if (error?.code === 'USER_ACCESS_ALREADY_READY') return send(res, 409, { error: error.code, message: 'Este usuário já possui dados de acesso. Reabra a edição para ver o cadastro atualizado.' });
       if (error?.code === 'USERNAME_UNAVAILABLE') return send(res, 409, { error: error.code, message: 'Não foi possível gerar um nome de usuário disponível' });
       if (error?.code === 11000) return send(res, 409, { error: 'DUPLICATE', message: 'Registro já existente' });
-      logger.error('Platform API failure', { error: error?.message ?? String(error) });
+      logger.error('Platform API failure', { code: /^[A-Z][A-Z0-9_]{0,63}$/.test(error?.code || '') ? error.code : 'UNEXPECTED' });
       return send(res, 500, { error: 'INTERNAL_ERROR', message: 'Falha interna' });
     }
   };

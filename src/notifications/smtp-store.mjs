@@ -1,3 +1,4 @@
+import { hydrateCompanyVisibility, visibleIdentity } from '../clients/visibility.mjs';
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { canAccessCompany, canPerformDossier } from '../platform/policy.mjs';
@@ -100,14 +101,18 @@ function summary(states) {
   return null;
 }
 
+function canReceiveHonorarium(user, document) {
+  return canAccessCompany(user, document) && visibleIdentity(user, document);
+}
+
 async function directorRecipients(executor) {
-  const [rows] = await executor.execute(`SELECT email, active, role, company_cnpjs, module_grants
+  const [rows] = await executor.execute(`SELECT id, email, active, role, company_cnpjs, module_grants
     FROM platform_users WHERE active = 1 AND email IN (${HONORARIUM_RECIPIENTS.map(() => '?').join(', ')})`,
   HONORARIUM_RECIPIENTS.map(({ email }) => email));
-  const users = new Map(rows.map(row => [row.email.toLowerCase(), {
-    active: Boolean(row.active), role: row.role,
+  const users = new Map(await Promise.all(rows.map(async row => [row.email.toLowerCase(), await hydrateCompanyVisibility(executor, {
+    _id: row.id, active: Boolean(row.active), role: row.role,
     companyCnpjs: JSON.parse(row.company_cnpjs || '[]'), moduleGrants: JSON.parse(row.module_grants || '{}'),
-  }]));
+  })])));
   return HONORARIUM_RECIPIENTS.flatMap(person => {
     const user = users.get(person.email);
     return canPerformDossier(user, 'dossierFeesRead') ? [{ person, user }] : [];
@@ -178,7 +183,7 @@ export class SmtpMySqlStore {
   }
 
   async queueHonorarium(connection, { id, version, message, companyCnpj }) {
-    const recipients = (await directorRecipients(connection)).filter(({ user }) => canAccessCompany(user, companyCnpj));
+    const recipients = (await directorRecipients(connection)).filter(({ user }) => canReceiveHonorarium(user, companyCnpj));
     if (!recipients.length) {
       throw new ApiError(409, 'HONORARIUM_NO_RECIPIENTS', 'Nenhum endereço da lista de envio tem acesso aos honorários desta empresa na Diretoria.');
     }
@@ -231,7 +236,7 @@ export class SmtpMySqlStore {
         WHERE dossier_id = ? AND fee_version = ?`, [id, version]) : [[]],
     ]);
     const byEmail = new Map(rows.map(row => [row.recipient, row]));
-    const recipients = directors.filter(({ user }) => canAccessCompany(user, companyCnpj)).map(({ person }) => {
+    const recipients = directors.filter(({ user }) => canReceiveHonorarium(user, companyCnpj)).map(({ person }) => {
       const row = byEmail.get(person.email);
       return { ...person, status: row?.status ?? 'not_queued', sentAt: databaseDate(row?.sent_at) };
     });
@@ -251,16 +256,20 @@ export class SmtpMySqlStore {
     const companiesById = new Map(active.map(({ id, companyCnpj }) => [id, companyCnpj]));
     const byId = new Map();
     for (const { dossier_id: id, recipient, status } of rows) {
-      if (!canAccessCompany(directorsByEmail.get(recipient), companiesById.get(id))) continue;
+      if (!canReceiveHonorarium(directorsByEmail.get(recipient), companiesById.get(id))) continue;
       if (!byId.has(id)) byId.set(id, []);
       byId.get(id).push(status);
     }
     return new Map([...byId].map(([id, states]) => [id, summary(states)]));
   }
 
-  async queueCounts() {
-    const [rows] = await this.pool.execute(`SELECT status, COUNT(*) AS total FROM platform_honorarium_deliveries
-      WHERE status <> 'superseded' GROUP BY status`);
+  async queueCounts(viewer) {
+    const hidden = viewer.hiddenCompanyDocuments || [];
+    const allowed = hidden.length
+      ? `AND NOT EXISTS (SELECT 1 FROM platform_dossiers d WHERE d.id=delivery.dossier_id AND d.company_cnpj IN (${hidden.map(() => '?').join(',')}))`
+      : '';
+    const [rows] = await this.pool.execute(`SELECT status, COUNT(*) AS total FROM platform_honorarium_deliveries delivery
+      WHERE status <> 'superseded' ${allowed} GROUP BY status`, hidden);
     return Object.fromEntries(rows.map(row => [row.status, Number(row.total)]));
   }
 
@@ -278,7 +287,7 @@ export class SmtpMySqlStore {
       const [[dossier]] = await connection.execute('SELECT company_cnpj FROM platform_dossiers WHERE id = ?', [delivery.dossier_id]);
       const directors = await directorRecipients(connection);
       const allowed = Boolean(dossier) && directors.some(({ person, user }) =>
-        person.email === delivery.recipient && canAccessCompany(user, dossier.company_cnpj));
+        person.email === delivery.recipient && canReceiveHonorarium(user, dossier.company_cnpj));
       const [[message]] = allowed ? await connection.execute(`SELECT subject, text_body, html_body FROM platform_honorarium_messages
         WHERE dossier_id = ? AND fee_version = ?`, [delivery.dossier_id, delivery.fee_version]) : [[]];
       const claim = randomUUID();
