@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mountQuestorStatus } from '../web/questor-status.js';
+import { mountFiscalCompanyWorkspace } from '../web/fiscal-company-workspace.js';
 import { mountCompanyFiscal } from '../web/company-fiscal.js';
 import { fiscalCompanyTabUrl } from '../web/fiscal-navigation.js';
 
@@ -115,4 +116,67 @@ test('CT-e exibe os participantes documentados e filtra pelo tomador do frete', 
   assert.ok(fields.some(n => n.tag === 'dd' && n.textContent === '12.345.678/0001-20'));
   assert.ok(fields.some(n => n.tag === 'dt' && n.textContent === 'Remetente'));
   assert.ok(!fields.some(n => n.tag === 'dt' && n.textContent === 'Expedidor'));
+});
+
+test('nova entrega ZEN na ficha preenche a lista aberta e abre a nota municipal solicitada', async t => {
+  const { root, restore } = setup();
+  const reference = 'QNFSE_' + 'd'.repeat(64);
+  const item = { source: 'NFSE', number: '219', localReference: reference, role: 'issued',
+    integrations: [{ provider: 'zen_legacy', providerDocumentId: '219' }] };
+  let documents = [];
+  const paths = [];
+  const close = mountFiscalCompanyWorkspace(root, { key: cnpj, panel: 'notas-nfse', tab: 'nfse', noteKey: reference,
+    request: async path => {
+      paths.push(path);
+      if (path.endsWith('/summary')) return { company: { name: 'Empresa', cnpj }, sources: [] };
+      if (path.endsWith('/status')) return { selected: true, streams: documents.length
+        ? [{ source: 'NFSE', provider: 'zen_legacy', totalDocuments: 1, receivedBatches: '1' }] : [] };
+      if (path.includes('/events?')) return { events: [] };
+      assert.ok(path.includes('/documents?'));
+      const query = new URL(path, 'https://tributo.example').searchParams;
+      assert.deepEqual([query.get('source'), query.get('q'), query.get('page')], ['NFSE', reference, '1']);
+      return { documents, total: documents.length };
+    } });
+  t.after(() => { try { close(); } finally { restore(); } });
+  await settled();
+  const nodes = () => [...root.walk()];
+  assert.ok(nodes().some(n => n.textContent.includes('Ainda não há documentos')));
+  documents = [item];
+  nodes().find(n => n.textContent === 'Verificar sincronização').dispatchEvent(new Event('click'));
+  await settled();
+  assert.ok(nodes().some(n => n.tag === 'dialog' && n.open));
+  assert.ok(paths.some(path => path.endsWith('/documents/NFSE/' + reference + '/events?page=1')));
+  assert.equal(paths.filter(path => path.endsWith('/summary')).length, 1);
+  assert.equal(paths.filter(path => path.includes('/documents?')).length, 2);
+  nodes().find(n => n.textContent === 'Verificar sincronização').dispatchEvent(new Event('click'));
+  await settled();
+  assert.equal(paths.filter(path => path.includes('/documents?')).length, 2);
+  assert.ok(paths.every(path => !path.includes('/gob/')));
+});
+
+test('a ficha solicita nova consulta no ZEN por modelo e notifica a lista quando chega um recibo', async t => {
+  const { root, restore } = setup();
+  let queued = false;
+  const calls = [], receipts = [];
+  const stream = {provider:'zen_legacy',source:'NFE',receivedBatches:'2',totalDocuments:1};
+  const close = mountQuestorStatus(root, {key:cnpj, onReceived: rows => receipts.push(rows),
+    request:async (path, init) => {
+      calls.push({path, method:init.method || 'GET'});
+      if (init.method === 'POST') { queued=true; return {expiresAt:"2026-12-01T14:06:00Z"}; }
+      return {selected:true, streams:[stream], canRequestSync:true, zen:{hasAssignment:true,models:[
+        {source:'NFE',state:'outside_window',version:'python-1.4',lastSignalAt:'2026-12-01T14:00:00Z',
+          schedule:{period:'night',time:'19:00'}, manual:queued ? {state:'waiting',pages:0,expiresAt:'2026-12-01T14:06:00Z'} : null,canRequest:!queued},
+      ]}};
+    },
+  });
+  t.after(() => { try { close(); } finally { restore(); } });
+  await settled();
+  const nodes=()=>[...root.walk()];
+  assert.ok(nodes().some(node=>node.textContent==='python-1.4'));
+  nodes().find(node=>node.attributes['aria-label']==='Consultar agora NF-e').dispatchEvent(new Event('click'));
+  await settled();
+  assert.deepEqual(calls.map(call=>call.method),['GET','POST','GET']);
+  assert.equal(calls[1].path,'/fiscal/questor/companies/'+cnpj+'/sync/NFE');
+  assert.ok(nodes().some(node=>node.textContent.includes?.('Janela avulsa até')));
+  assert.deepEqual(receipts,[[stream],[stream]]);
 });

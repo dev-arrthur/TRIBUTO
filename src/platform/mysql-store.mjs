@@ -727,14 +727,28 @@ export class PlatformMySqlStore {
     return { companies, users, documents, workItemsOpen, agentsOnline };
   }
 
-  async listFiscalDocuments(allowedCnpjs, companyCnpj, page, limit, { source } = {}) {
+  async listFiscalDocuments(allowedCnpjs, companyCnpj, page, limit, { source, search } = {}) {
     if (companyCnpj && allowedCnpjs !== null && !allowedCnpjs.includes(companyCnpj)) return { documents: [], page, hasMore: false };
     const params = [];
-    const predicate = companyCnpj ? (params.push(companyCnpj), 'company_cnpj = ?') : scope('company_cnpj', allowedCnpjs, params);
-    if (source) params.push(source);
-    const rows = await this.rows(`SELECT * FROM documents WHERE ${predicate} AND issued_at IS NOT NULL${source ? ' AND source = ?' : ''}
-      ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`, [...params, limit + 1, (page - 1) * limit]);
-    return { documents: rows.slice(0, limit).map((row) => this.mapFiscalDocument(row)), page, hasMore: rows.length > limit };
+    const companies = companyCnpj ? [companyCnpj] : allowedCnpjs;
+    const predicates = [scope('d.company_cnpj', companies, params), 'd.issued_at IS NOT NULL'];
+    if (source) { predicates.push('d.source = ?'); params.push(source); }
+    if (search) {
+      const compact = search.replace(/[\s./-]/g, '') || search;
+      predicates.push('(LOCATE(?, c.name)>0 OR LOCATE(?, d.company_cnpj)>0 OR LOCATE(?, d.number)>0 OR LOCATE(?, d.document_key)>0)');
+      params.push(search, compact, search, compact);
+    }
+    const rows = await this.rows(`SELECT d.*, c.name AS company_name,
+      (SELECT GROUP_CONCAT(DISTINCT q.provider ORDER BY q.provider)
+       FROM platform_questor_documents q WHERE q.company_cnpj=d.company_cnpj AND q.source=d.source
+         AND q.document_key=d.document_key) AS questor_providers
+      FROM documents d LEFT JOIN platform_companies c ON c.cnpj=d.company_cnpj
+      WHERE ${predicates.join(' AND ')} ORDER BY d.updated_at DESC, d.id DESC LIMIT ? OFFSET ?`,
+    [...params, String(limit + 1), String((page - 1) * limit)]);
+    return { documents: rows.slice(0, limit).map(row => ({
+      ...this.mapFiscalDocument(row), companyName: row.company_name || null,
+      integrations: (row.questor_providers || '').split(',').filter(Boolean).map(provider => ({ provider })),
+    })), page, hasMore: rows.length > limit };
   }
   mapFiscalDocument(row) {
     const localIdentity = /^QNFSE_[a-f\d]{64}$/.test(row.document_key || '');

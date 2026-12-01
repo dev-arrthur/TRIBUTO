@@ -4,6 +4,7 @@ import { normalizeGobSchedule } from '../clients/profile-fields.mjs';
 import { saoPauloDate } from '../platform/employment.mjs';
 import { createGobService } from './gob-service.mjs';
 import { GobCollectionStore } from './gob-store.mjs';
+import { readGobFileIndex } from './gob-file-index.mjs';
 import { gobCatalog } from './gob-catalog.mjs';
 
 const HOUR = 3_600_000;
@@ -75,6 +76,9 @@ export class GobCollectionService {
           status: section.errorCode ? (section.complete ? 'stale' : 'failed') : section.complete ? 'completed' : 'pending',
           collectedAt: section.collectedAt || section.lastSuccessAt || null, lastError: section.errorCode || null };
       }) };
+  }
+  listFiles(client, options) {
+    return readGobFileIndex(this.store.platform, client, options);
   }
   async read(client, panel, options) {
     const snapshot = await this.store.read(client, panel, options);

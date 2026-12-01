@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import ssl
 import sys
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
@@ -184,6 +185,67 @@ class CollectorTests(unittest.TestCase):
         with self.assertLogs("tributo", level="WARNING") as log:
             self.assertEqual(len(self.zen.read_page(job())["documents"]), 1)
         self.assertNotIn(COMPANY, str(log.output))
+
+    def test_partial_page_delivers_good_siblings_and_later_periods_before_retry(self):
+        today = date(2001, 2, 5)
+        self.zen.today = lambda: today
+        self.zen.clock = lambda: 123456
+        broken = row("bad", emission="2001-02-01")
+        good = row("good", emission="2001-02-01")
+        old = row("old", emission="2000-10-12")
+        def verify(source, company, item, load):
+            if item["Id"] == "bad":
+                raise q.ZenFiscalDocumentError("ZEN_LEGACY_FISCAL_INVALID_XML")
+            return normalize(source, company, item, load)
+        self.norm.side_effect = verify
+        self.post.side_effect = [listed([broken, good]), listed([old]), listed([good]), listed([broken])]
+        first = self.zen.read_page(job())
+        self.assertEqual([d["integrationRecordId"] for d in first["documents"]], ["good"])
+        self.assertEqual(first["reviewCode"], "ZEN_LEGACY_FISCAL_INVALID_XML")
+        self.assertTrue(first["cursorAfter"].startswith("zf2."))
+        self.assertFalse(first["complete"])
+        second = self.zen.read_page(job(cursor=first["cursorAfter"]))
+        self.assertEqual([d["integrationRecordId"] for d in second["documents"]], ["old"])
+        self.assertFalse(second["complete"])
+        with self.assertRaises(q.ReviewDelay):
+            self.zen.read_page(job(cursor=second["cursorAfter"]))
+        self.zen.clock = lambda: 123760
+        absent = self.zen.read_page(job(cursor=second["cursorAfter"]))
+        self.assertFalse(absent["complete"])
+        self.assertEqual(len(position(absent)["pending"]), 1)
+        self.norm.side_effect = normalize
+        self.zen.clock = lambda: 124065
+        fixed = self.zen.read_page(job(cursor=absent["cursorAfter"]))
+        self.assertTrue(fixed["complete"])
+        self.assertNotIn("pending", position(fixed))
+        self.assertEqual(fixed["documents"][0]["integrationRecordId"], "bad")
+
+    def test_zero_page_count_without_last_page_flag_advances_only_an_empty_window(self):
+        self.post.return_value = listed([])
+        self.post.return_value["metaData"].update(PageCount=0, IsLastPage=False)
+        p = self.zen.read_page(job())
+        self.assertEqual(position(p)["end"], "2025-12-31")
+        self.post.return_value["metaData"]["TotalItemCount"] = 4
+        with self.assertRaisesRegex(ZenLegacyError, "INCOMPLETE_PAGE"):
+            self.zen.read_page(job())
+
+    def test_large_pending_set_survives_new_instance_and_is_bound_to_exact_cursor(self):
+        self.norm.side_effect = q.ZenFiscalDocumentError("ZEN_LEGACY_FISCAL_INVALID_XML")
+        self.post.return_value = listed([row(i) for i in range(q.PAGE)])
+        with tempfile.TemporaryDirectory() as folder:
+            self.zen.state_directory = folder
+            first = self.zen.read_page(job())
+            state = position(first)
+            self.assertLessEqual(len(first["cursorAfter"]), 4096)
+            self.assertIsInstance(state["pending"], str)
+            reopened = q.ZenFiscal("https://office.example", "token", today=lambda: TODAY, state_directory=folder)
+            reopened.transport.post = Mock(return_value=listed([]))
+            p = reopened.read_page(job(cursor=first["cursorAfter"]))
+            self.assertEqual(position(p)["pending"], state["pending"])
+            path = next(Path(folder).rglob(state["pending"] + ".json"))
+            path.unlink()
+            with self.assertRaisesRegex(ZenLegacyError, "REVIEW_STATE"):
+                reopened.read_page(job(cursor=p["cursorAfter"]))
 
     def test_stopping_suppresses_every_subsequent_query_and_archive(self):
         self.post.return_value = listed([row(1)])

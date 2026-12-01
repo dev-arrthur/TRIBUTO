@@ -16,7 +16,7 @@ const setupNotes = {
   zen: 'No Windows, configure a origem da API do Novo ZEN e a credencial de acesso para consultar os cadastros.',
   zen_legacy: 'Selecione a empresa e as fontes desta instalação. Para coletar notas, use o agente python-1.3 ou posterior e ative Questor e os horários dos modelos na ficha da empresa.',
 };
-const eventResults = {
+export const eventResults = {
   ZEN_COMPANY_VERIFIED: 'Cadastro confirmado no ZEN',
   ZEN_COMPANY_NOT_FOUND: 'Empresa não encontrada no ZEN',
   ZEN_COMPANY_AMBIGUOUS: 'Mais de um cadastro encontrado',
@@ -38,6 +38,8 @@ const eventResults = {
   ZEN_LEGACY_API_UNAVAILABLE: 'API do ZEN antigo indisponível',
   ZEN_FISCAL_INVALID_RESPONSE: 'O Q-Drive retornou uma resposta inválida',
   ZEN_FISCAL_INVALID_CURSOR: 'Posição de leitura do Q-Drive inválida',
+  ZEN_FISCAL_PARTIAL_DOCUMENTS: 'Algumas notas aguardam nova tentativa. As notas verificadas estão disponíveis no Fiscal.',
+  ZEN_FISCAL_REVIEW_STATE: 'Abra o agente na conta Windows original e confira a pasta de estado das pendências do Q-Drive.',
   ZEN_FISCAL_INCOMPLETE_PAGE: 'O Q-Drive devolveu uma página incompleta',
   ZEN_FISCAL_SCOPE_MISMATCH: 'A consulta do Q-Drive diverge da empresa ou do modelo',
   ZEN_FISCAL_RANGE_LIMIT: 'Limite do Q-Drive atingido para o período',

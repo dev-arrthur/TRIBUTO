@@ -116,7 +116,164 @@ function pager(onPrevious, onNext) {
   };
 }
 
-function recordCard(record, index, data) {
+const safeRecordId = /^[a-z0-9_-]{1,128}$/i;
+const previewExtensions = new Set(['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp']);
+const attachmentErrors = {
+  GOB_RESPONSE_TOO_LARGE: 'O arquivo excede o limite de download da integração.',
+  GOB_ATTACHMENT_TYPE: 'Este formato não está disponível para download como documento fiscal.',
+  GOB_ATTACHMENT_CHANGED: 'O arquivo mudou durante a consulta. Consulte os anexos novamente.',
+  GOB_ATTACHMENT_INTEGRITY: 'A cópia arquivada precisa de conferência. Entre em contato com o suporte.',
+  GOB_ATTACHMENT_NOT_FOUND: 'O documento não está mais disponível para este registro.',
+};
+
+function attachmentList(items) {
+  return (Array.isArray(items) ? items : []).filter(file => file && typeof file.id === 'string' && safeRecordId.test(file.id)
+    && typeof file.name === 'string' && file.name.trim() && !sensitive.test(file.name));
+}
+
+export function attachmentMessage(error) {
+  if (error.status === 403) return 'Seu acesso não permite consultar este documento.';
+  if (error.status === 404) return 'O documento ou registro não está mais disponível para esta empresa.';
+  return attachmentErrors[error.code] || knownProviderMessage(error.code) || 'Não foi possível obter o documento. Tente novamente.';
+}
+
+export function downloadName(response, fallback) {
+  const header = response.headers.get('Content-Disposition') || '';
+  const encoded = /filename\*=UTF-8''([^;\s]+)/i.exec(header);
+  const quoted = /filename="([^"]+)"/i.exec(header);
+  let name = quoted?.[1] || fallback;
+  if (encoded) {
+    try { name = decodeURIComponent(encoded[1]); } catch { /* Use the regular filename. */ }
+  }
+  return name.replace(/[\\/<>:"|?*]/g, '_').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 180) || 'documento';
+}
+
+// The path belongs to a verified local record. Provider URLs never reach file actions.
+export function gobAttachmentRow(file, { path, request, signal, onUnauthorized, message }) {
+  async function download(action) {
+    action.disabled = true;
+    message.textContent = 'Preparando ' + file.name + '…';
+    try {
+      const response = await request(path + '/' + encodeURIComponent(file.id), { responseType: 'attachment', signal });
+      const bytes = await response.blob();
+      if (signal.aborted) return;
+      const url = URL.createObjectURL(bytes);
+      try {
+        const link = element('a');
+        link.href = url;
+        link.download = downloadName(response, file.name);
+        document.body.append(link);
+        link.click();
+        link.remove();
+      } finally { setTimeout(() => URL.revokeObjectURL(url), 30000).unref?.(); }
+      message.textContent = 'Download solicitado.';
+    } catch (error) {
+      if (!signal.aborted) {
+        if (error.status === 401) onUnauthorized?.(error);
+        message.textContent = attachmentMessage(error);
+      }
+    }
+    finally { if (!signal.aborted) action.disabled = false; }
+  }
+
+  const row = element('li', 'gob-attachment');
+  const label = element('div', 'gob-attachment-label');
+  const extension = /\.([a-z0-9]{1,8})$/i.exec(file.name)?.[1]?.toLowerCase();
+  label.append(glyph('file-earmark-text'), element('strong', '', file.name));
+  if (extension) label.append(element('small', '', extension.toUpperCase()));
+  const actions = element('div', 'gob-attachment-actions');
+  if (file.previewable === true || (file.previewable !== false && (!extension || previewExtensions.has(extension)))) {
+    const label = !extension && file.previewable !== true ? 'Abrir' : 'Visualizar';
+    const view = element('a', 'button button-quiet', label);
+    view.href = '/v1/platform' + path + '/' + encodeURIComponent(file.id) + '?view=1';
+    view.target = '_blank';
+    view.rel = 'noopener noreferrer';
+    view.setAttribute('aria-label', label + ' ' + file.name + ' em outra aba');
+    actions.append(view);
+  }
+  const save = button('Baixar', () => download(save), 'button button-quiet');
+  save.setAttribute('aria-label', 'Baixar ' + file.name);
+  actions.append(save);
+  row.append(label, actions);
+  return row;
+}
+
+function recordAttachments(record, summary, context) {
+  const { base, request, signal, onUnauthorized } = context;
+  if (typeof record.id !== 'string' || !safeRecordId.test(record.id) || ['Account', 'Certificado'].includes(record.entity)) return null;
+  const path = base + '/records/' + encodeURIComponent(record.id) + '/attachments';
+  const section = element('section', 'gob-attachments');
+  const header = element('div', 'gob-attachments-heading');
+  header.append(element('h3', '', 'Documentos anexados'));
+  const items = element('ul', 'gob-attachment-list');
+  const message = element('p', 'gob-attachment-message');
+  message.setAttribute('role', 'status');
+  const count = element('span', 'gob-attachment-count');
+  summary.append(count);
+  section.append(header, items, message);
+
+  function handleError(error) {
+    if (signal.aborted) return;
+    if (error.status === 401) onUnauthorized?.(error);
+    message.textContent = attachmentMessage(error);
+  }
+
+  function display(files) {
+    const list = attachmentList(files);
+    count.hidden = !list.length;
+    count.textContent = list.length ? list.length + (list.length === 1 ? ' anexo' : ' anexos') : '';
+    items.replaceChildren();
+    for (const file of list) {
+      items.append(gobAttachmentRow(file, { path, request, signal, onUnauthorized, message }));
+    }
+    message.textContent = list.length ? '' : 'O GOB não informou anexos para este registro.';
+  }
+
+  const diagnostic = element('details', 'gob-file-diagnostic');
+  section.append(diagnostic);
+  const check = button('Consultar anexos', async () => {
+    check.disabled = true;
+    message.textContent = 'Consultando os documentos deste registro…';
+    const examine = record.attachmentsChecked === true;
+    try {
+      const result = await request(path + (examine ? '?examinar=1' : ''), { signal });
+      if (signal.aborted) return;
+      if (!Array.isArray(result?.attachments)) throw new Error();
+      record.attachments = attachmentList(result.attachments);
+      record.attachmentsChecked = true;
+      record.attachmentFields = result.attachmentFields;
+      update();
+    } catch (error) { handleError(error); }
+    finally { if (!signal.aborted) check.disabled = false; }
+  });
+  header.append(check);
+  function update() {
+    const files = attachmentList(record.attachments);
+    const checked = record.attachmentsChecked === true;
+    if (checked || files.length) display(files);
+    else count.hidden = true;
+    check.textContent = checked ? 'Examinar campos no GOB' : 'Consultar anexos';
+    const hasFields = !files.length && Array.isArray(record.attachmentFields);
+    check.hidden = Boolean(files.length) || hasFields;
+    diagnostic.hidden = !hasFields;
+    diagnostic.replaceChildren();
+    if (hasFields) {
+      diagnostic.append(element('summary', '', 'Campos de arquivo conferidos na origem'));
+      const info = element('ul');
+      const kinds = ['texto', 'número', 'booleano', 'lista', 'objeto', 'nulo'];
+      for (const field of record.attachmentFields) {
+        if (typeof field?.field !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_]{0,99}$/.test(field.field) || sensitive.test(field.field)
+          || !kinds.includes(field.type) || typeof field.populated !== 'boolean') continue;
+        info.append(element('li', '', [field.field, field.type, field.populated ? 'preenchido' : 'vazio'].join(' · ')));
+      }
+      diagnostic.append(info.childElementCount ? info : element('p', '', 'O registro não informou campos de arquivo identificáveis.'));
+    }
+  }
+  update();
+  return section;
+}
+
+function recordCard(record, index, data, attachments) {
   const fields = safeFields(record);
   const card = element('details', 'gob-record');
   const summary = element('summary');
@@ -127,7 +284,6 @@ function recordCard(record, index, data) {
   const status = fields.find(field => /situa[cç][aã]o|^status$/i.test(field.label));
   summaryHeading.append(caption);
   if (status) summaryHeading.append(element('span', 'gob-record-status', valueLabel(status.value)));
-  summaryHeading.append(glyph('chevron-down'));
   const preview = element('div', 'gob-record-preview');
   for (const field of fields.filter(field => field !== titleField && field !== status).slice(0, 3)) {
     const fact = element('div');
@@ -151,11 +307,14 @@ function recordCard(record, index, data) {
   if (!fields.length) details.append(element('p', '', 'Este registro não possui campos disponíveis para exibição.'));
   summary.append(summaryHeading, identity, preview);
   card.append(summary, details);
+  const files = recordAttachments(record, summaryHeading, attachments);
+  if (files) card.append(files);
+  summaryHeading.append(glyph('chevron-down'));
   return card;
 }
 
 export function mountGobFiscal(root, { key, panel = 'overview', request, onUnauthorized, onChangeCompany, onNavigate }) {
-  let closed = false, controller, currentRecords = [], currentData;
+  let closed = false, controller, fileActions, currentRecords = [], currentData;
   let page = 1;
   const id = panelId(panel);
   const workspace = element('section', 'gob-workspace');
@@ -188,13 +347,18 @@ export function mountGobFiscal(root, { key, panel = 'overview', request, onUnaut
   input.addEventListener('input', renderRecords);
 
   function renderRecords() {
+    fileActions?.abort();
+    fileActions = new AbortController();
+    const attachments = { base: '/fiscal/gob/companies/' + encodeURIComponent(key) + '/' + encodeURIComponent(id),
+      request, signal: fileActions.signal, onUnauthorized };
     const q = normalized(input.value.trim());
-    const records = q ? currentRecords.filter(record => safeFields(record).some(field => normalized(field.label + ' ' + valueLabel(field.value)).includes(q))) : currentRecords;
+    const records = q ? currentRecords.filter(record => safeFields(record).some(field => normalized(field.label + ' ' + valueLabel(field.value)).includes(q))
+      || attachmentList(record.attachments).some(file => normalized(file.name).includes(q))) : currentRecords;
     list.replaceChildren();
     if (!records.length) {
       list.append(feedback(q ? 'Nenhum resultado nesta página' : 'Nenhum registro retornado', q
         ? 'Tente outro termo ou consulte outra página.' : 'O GOB não retornou registros para esta consulta. Esse resultado não confirma a regularidade da empresa.'));
-    } else for (const record of records) list.append(recordCard(record, (page - 1) * pageSize + currentRecords.indexOf(record) + 1, currentData));
+    } else for (const record of records) list.append(recordCard(record, (page - 1) * pageSize + currentRecords.indexOf(record) + 1, currentData, attachments));
     const total = typeof currentData?.total === 'number' ? currentData.total : null;
     result.textContent = q ? `${number.format(records.length)} de ${number.format(currentRecords.length)} registros nesta página.`
       : total !== null ? `${number.format(total)} ${total === 1 ? 'registro disponível' : 'registros disponíveis'} nesta consulta.`
@@ -217,7 +381,7 @@ export function mountGobFiscal(root, { key, panel = 'overview', request, onUnaut
   }
 
   async function load() {
-    controller?.abort();
+    controller?.abort(); fileActions?.abort();
     const active = controller = new AbortController();
     refresh.disabled = true;
     source.dataset.configured = 'pending';
@@ -260,7 +424,7 @@ export function mountGobFiscal(root, { key, panel = 'overview', request, onUnaut
           : data.message || stateMessages[status] || stateMessages.unavailable));
         return;
       }
-      currentRecords = Array.isArray(data.records) ? data.records : [];
+      currentRecords = Array.isArray(data.records) ? data.records.map(record => ({ ...record })) : [];
       if (!currentRecords.length && page > 1 && typeof data.total === 'number' && data.total >= 0) {
         page = Math.min(page - 1, Math.max(1, Math.ceil(data.total / pageSize)));
         load();
@@ -290,7 +454,7 @@ export function mountGobFiscal(root, { key, panel = 'overview', request, onUnaut
   document.addEventListener?.('gob:collected', onCollected);
   void load();
   return () => {
-    closed = true; controller?.abort(); document.removeEventListener?.('gob:collected', onCollected); root.replaceChildren();
+    closed = true; controller?.abort(); fileActions?.abort(); document.removeEventListener?.('gob:collected', onCollected); root.replaceChildren();
   };
 }
 

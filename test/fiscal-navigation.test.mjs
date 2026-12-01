@@ -14,7 +14,7 @@ function leaves(items) {
 test('o Fiscal mantém a ordem solicitada e distingue o quadro de obrigações dos menus Federal e Estadual', () => {
   assert.deepEqual(hierarchy(fiscalNavigation()), [
     'Painel Tributário', 'Obrigações', 'Entregas', 'Minha Carteira',
-    { heading: 'Painel Tributário', divider: true }, 'Clientes',
+    { heading: 'Painel Tributário', divider: true }, 'Clientes', 'Documentos do GOB',
     { 'Obrigações': [
       { Federal: ['DCTFWEB', 'DEFIS', 'DMED', 'ECD SPED', 'ECF SPED', 'EFD CONTRIBUIÇÕES', 'ESOCIAL', 'PGDAS', 'REINF (R-2099)', 'REINF (R-4099)'] },
       { Estadual: ['DAPI/MG', 'DESTDA/MG', 'DESTDA/SP', 'DIME/SC', 'EFD ICMS IPI', 'GIA/SP'] },

@@ -189,7 +189,7 @@ test('pacote contém somente instalador, conector e manifesto com ativação ef�
   assert.match(res.headers['cache-control'], /no-store/);
   const entries = unpack(res.body);
   assert.deepEqual([...entries.keys()].sort(), [
-    'agente.py', 'windows_agent.py', 'questor_desktop.py', 'questor_runner.py', 'zen.py', 'zen_legacy.py', 'zen_fiscal.py', 'zen_fiscal_docs.py', 'zen_fiscal_archive.py',
+    'agente.py', 'windows_agent.py', 'questor_desktop.py', 'questor_runner.py', 'zen.py', 'zen_legacy.py', 'zen_fiscal.py', 'zen_fiscal_docs.py', 'zen_fiscal_review.py', 'zen_fiscal_archive.py',
     'local_panel.py', 'painel_config.py', 'zen_panel_test.py', 'panel.html', 'panel.css', 'panel.js',
     'Iniciar.cmd', 'LEIA-ME.txt', 'Guia-de-instalacao.html', 'guia-agentes-questor.css', 'questor.json', 'agent-package.json',
   ].sort());

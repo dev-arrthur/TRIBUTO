@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { assertVisibilityMember } from '../clients/visibility.mjs';
+import { cleanGobAttachmentRefs, gobAllowsAttachments, gobFileLimit } from './gob-attachments.mjs';
 import { gobFieldLabels } from './gob-catalog.mjs';
 import { normalizeGobSchedule } from '../clients/profile-fields.mjs';
 
@@ -50,6 +51,27 @@ const schemas = [
     KEY idx_gob_record_order (client_id,entity_name,generation,ordinal),
     KEY idx_gob_record_obligation (client_id,entity_name,generation,obligation_id,ordinal)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+  `CREATE TABLE IF NOT EXISTS platform_gob_files (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    client_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    document VARCHAR(18) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    account_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    file_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    file_name VARCHAR(255) NOT NULL, mime_type VARCHAR(128) NOT NULL, size_bytes INT UNSIGNED NOT NULL,
+    content_sha256 BINARY(32) NOT NULL, saved_at DATETIME(3) NOT NULL,
+    UNIQUE KEY uq_gob_file (client_id,document,account_id,file_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+  `CREATE TABLE IF NOT EXISTS platform_gob_file_parts (
+    file_key BIGINT UNSIGNED NOT NULL, part_no SMALLINT UNSIGNED NOT NULL, content MEDIUMBLOB NOT NULL,
+    PRIMARY KEY (file_key,part_no),
+    CONSTRAINT fk_gob_file_parts FOREIGN KEY (file_key) REFERENCES platform_gob_files(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+  `CREATE TABLE IF NOT EXISTS platform_gob_file_records (
+    file_key BIGINT UNSIGNED NOT NULL, entity_name VARCHAR(90) NOT NULL, record_id VARCHAR(128) NOT NULL,
+    obligation_id VARCHAR(24) NULL, PRIMARY KEY(file_key,entity_name,record_id),
+    KEY idx_gob_file_parent (entity_name,record_id,file_key),
+    CONSTRAINT fk_gob_file_records FOREIGN KEY (file_key) REFERENCES platform_gob_files(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
 ];
 
 function cleanRecord(record, entity) {
@@ -64,7 +86,8 @@ function cleanRecord(record, entity) {
   });
   const obligation = record.obligation == null ? null : String(record.obligation);
   if (obligation !== null && !/^\d{1,24}$/.test(obligation)) throw new ApiError(502, 'GOB_INVALID_RESPONSE', 'A obrigação coletada não pôde ser conferida.');
-  return { id: record.id, entity, fields, attachments: [], ...(obligation === null ? {} : { obligation }) };
+  return { id: record.id, entity, fields, attachments: gobAllowsAttachments(entity) ? cleanGobAttachmentRefs(record.attachments) : [],
+    ...(record.attachmentsChecked === true ? { attachmentsChecked: true } : {}), ...(obligation === null ? {} : { obligation }) };
 }
 
 export class GobCollectionStore {
@@ -288,6 +311,102 @@ export class GobCollectionStore {
       completedSections: sections.filter(section => section.available).length,
       failedSections: sections.filter(section => section.errorCode).length,
       totalRecords: sections.reduce((total, section) => total + (section.available ? section.total : 0), 0) };
+  }
+
+  // A snapshot binds its record and its attachments to the same company, GOB account and obligation.
+  async recordAttachments(client, panel, recordId) {
+    const values = [client.id, documentOf(client), panel.entity, recordId];
+    const obligation = panel.obligation === undefined ? '' : ' AND r.obligation_id=?';
+    if (obligation) values.push(String(panel.obligation));
+    const [[row]] = await this.pool.execute(`SELECT r.record_json,r.account_id,r.generation
+      FROM platform_gob_snapshots s JOIN platform_gob_records r
+      ON r.client_id=s.client_id AND r.document=s.document AND r.account_id=s.account_id
+        AND r.entity_name=s.entity_name AND r.generation=s.generation
+      WHERE s.client_id=? AND s.document=? AND s.entity_name=? AND r.record_id=?
+        AND NOT EXISTS (SELECT 1 FROM platform_gob_collections q WHERE q.client_id=s.client_id AND q.document=s.document
+          AND q.account_id IS NOT NULL AND q.account_id<>s.account_id)` + obligation, values);
+    if (!row) return null;
+    const record = parse(row.record_json);
+    if (record.id !== recordId || record.entity !== panel.entity) return null;
+    return { accountId: row.account_id, generation: row.generation,
+      checked: record.attachmentsChecked === true, attachments: cleanGobAttachmentRefs(record.attachments) };
+  }
+
+  async rememberAttachmentRefs(client, panel, recordId, previous, verified) {
+    if (!previous || previous.accountId !== verified.accountId) return;
+    const refs = cleanGobAttachmentRefs(verified.attachments);
+    // An in-flight refresh can publish a new generation. Only enrich the record we actually read.
+    await this.pool.execute(`UPDATE platform_gob_records SET record_json=JSON_SET(record_json,
+      '$.attachments',JSON_EXTRACT(?, '$'),'$.attachmentsChecked',JSON_EXTRACT('true','$'))
+      WHERE client_id=? AND document=? AND entity_name=? AND generation=? AND account_id=? AND record_id=?`,
+    [JSON.stringify(refs), client.id, documentOf(client), panel.entity, previous.generation, verified.accountId, recordId]);
+  }
+
+  // With no published snapshot, a verified live read establishes the exact parent of our saved copy.
+  async liveFileRefs(client, panel, recordId) {
+    const values = [client.id, documentOf(client), panel.entity, recordId];
+    const obligation = panel.obligation === undefined ? '' : ' AND r.obligation_id=?';
+    if (obligation) values.push(String(panel.obligation));
+    const [rows] = await this.pool.execute(`SELECT f.file_id,f.file_name,f.account_id FROM platform_gob_files f
+      JOIN platform_gob_file_records r ON r.file_key=f.id
+      WHERE f.client_id=? AND f.document=? AND r.entity_name=? AND r.record_id=?` + obligation + `
+      AND NOT EXISTS (SELECT 1 FROM platform_gob_snapshots s WHERE s.client_id=f.client_id AND s.document=f.document
+        AND s.entity_name=r.entity_name AND s.generation IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM platform_gob_collections q WHERE q.client_id=f.client_id AND q.document=f.document
+        AND q.account_id IS NOT NULL AND q.account_id<>f.account_id)
+      ORDER BY f.file_id`, values);
+    const accounts = new Set(rows.map(row => row.account_id));
+    if (accounts.size !== 1) return null;
+    return { accountId: rows[0].account_id, attachments: cleanGobAttachmentRefs(rows.map(row => ({ id: row.file_id, name: row.file_name }))) };
+  }
+
+  async readAttachedFile(client, accountId, fileId) {
+    const [[file]] = await this.pool.execute(`SELECT id,file_name,mime_type,size_bytes,content_sha256
+      FROM platform_gob_files WHERE client_id=? AND document=? AND account_id=? AND file_id=?`,
+    [client.id, documentOf(client), accountId, fileId]);
+    if (!file) return null;
+    const [parts] = await this.pool.execute('SELECT content FROM platform_gob_file_parts WHERE file_key=? ORDER BY part_no', [file.id]);
+    const data = Buffer.concat(parts.map(part => part.content));
+    if (data.length !== Number(file.size_bytes) || !createHash('sha256').update(data).digest().equals(file.content_sha256)) {
+      throw new ApiError(500, 'GOB_ATTACHMENT_INTEGRITY', 'Não foi possível conferir a cópia do documento.');
+    }
+    return { data, mimeType: file.mime_type, name: file.file_name };
+  }
+
+  async saveAttachedFile(client, accountId, fileId, file, actorId, { entity, recordId, obligation = null }) {
+    if (!safeEntity.test(entity || '') || !gobAllowsAttachments(entity) || !safeId.test(recordId || '') ||
+      (obligation !== null && !/^\d{1,24}$/.test(String(obligation))) ||
+      !safeId.test(accountId) || !safeId.test(fileId) || !Buffer.isBuffer(file.data) ||
+      !file.data.length || file.data.length > gobFileLimit || !file.name || file.name.length > 255) {
+      throw new ApiError(502, 'GOB_INVALID_ATTACHMENT', 'O arquivo retornado pelo GOB não pôde ser conferido.');
+    }
+    return this.platform.transaction(async connection => {
+      const current = await this.current(connection, client.id);
+      if (!eligibility(current) || documentOf(current) !== documentOf(client)) {
+        throw new ApiError(404, 'NOT_FOUND', 'Empresa não encontrada.');
+      }
+      await assertVisibilityMember(connection, current.id, actorId);
+      const scope = [current.id, documentOf(current), accountId, fileId];
+      const digest = createHash('sha256').update(file.data).digest();
+      // Insert first. Two first-time readers of the same file serialize on its unique index.
+      await connection.execute(`INSERT INTO platform_gob_files
+        (client_id,document,account_id,file_id,file_name,mime_type,size_bytes,content_sha256,saved_at)
+        VALUES (?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=platform_gob_files.id`,
+      [...scope, file.name, file.mimeType, file.data.length, digest, this.clock()]);
+      const [[saved]] = await connection.execute(`SELECT f.id,f.content_sha256,p.file_key AS populated
+        FROM platform_gob_files f LEFT JOIN platform_gob_file_parts p ON p.file_key=f.id AND p.part_no=0
+        WHERE f.client_id=? AND f.document=? AND f.account_id=? AND f.file_id=? FOR UPDATE`, scope);
+      if (!digest.equals(saved.content_sha256)) throw new ApiError(409, 'GOB_ATTACHMENT_CHANGED', 'O conteúdo do documento mudou durante a consulta.');
+      await connection.execute(`INSERT INTO platform_gob_file_records(file_key,entity_name,record_id,obligation_id)
+        VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE obligation_id=VALUES(obligation_id)`, [saved.id, entity, recordId, obligation]);
+      if (saved.populated != null) return;
+      // Keep every SQL packet below 1 MiB, including when an attachment exceeds the hosting packet limit.
+      const chunk = 512 * 1024;
+      for (let offset = 0; offset < file.data.length; offset += chunk) {
+        await connection.execute('INSERT INTO platform_gob_file_parts (file_key,part_no,content) VALUES (?,?,?)',
+          [saved.id, offset / chunk, file.data.subarray(offset, offset + chunk)]);
+      }
+    });
   }
 
   async read(client, panel, { page, limit }) {

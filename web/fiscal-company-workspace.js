@@ -1,6 +1,7 @@
 import { mountCompanyFiscal } from './company-fiscal.js';
 import { fiscalPanel, fiscalCompanyTab, fiscalCompanyTabUrl } from './fiscal-navigation.js';
 import { mountGobFiscal, mountGobCollectionStatus } from './gob-fiscal.js';
+import { mountGobFileIndex } from './gob-file-index.js';
 import { mountFiscal360 } from './fiscal-360.js';
 import { mountQuestorStatus } from './questor-status.js';
 
@@ -17,7 +18,7 @@ function link(text, href, cls = 'button button-quiet') {
   return item;
 }
 
-export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab, period, request, admin,
+export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab, period, noteKey, request, admin,
   canReadWork, onSessionExpired, onCompany, onNavigate }) {
   const controller = new AbortController();
   const cleanups = [];
@@ -39,11 +40,13 @@ export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab
   main.append(header, content);
   root.replaceChildren(main);
 
+  let reloadDocuments, lastReceipt, companySnapshot;
   function local(tabName, parent = content) {
     const mount = el('section', null, 'fiscal-local-content');
     parent.append(mount);
     cleanups.push(mountCompanyFiscal(mount, {
-      key, tab: tabName, period, request, admin, embedded: true, onSessionExpired,
+      key, tab: tabName, period, noteKey, request, admin, embedded: true, onSessionExpired, initialSnapshot: companySnapshot,
+      onDocumentsReady: refresh => { reloadDocuments = refresh; },
       tabUrl: value => fiscalCompanyTabUrl(key, value),
       changeUrl: '/setor/fiscal?painel=carteira',
     }));
@@ -129,24 +132,40 @@ export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab
       const snapshot = await request('/fiscal/companies/' + encodeURIComponent(key) + '/summary', { signal: controller.signal });
       if (controller.signal.aborted) return;
       const company = snapshot.company;
+      companySnapshot = snapshot;
       identity.textContent = [company.name, company.document || company.cnpj, company.state].filter(Boolean).join(' · ');
       document.title = (panel === 'overview' ? 'Visão 360°' : metadata?.label || 'Fiscal') + ' · ' + (company.name || 'Empresa') + ' | Central Maximum';
       onCompany?.(company);
       content.replaceChildren();
-      if (panel === 'overview' || panel.startsWith('notas-') || tab === 'documentos') {
+      const invoiceList = panel.startsWith('notas-') || tab === 'documentos';
+      if (invoiceList) local(tab === 'documentos' ? tab : fiscalCompanyTab(panel));
+      if (panel === 'overview' || invoiceList) {
         const questorStatus = el('section');
         content.append(questorStatus);
-        cleanups.push(mountQuestorStatus(questorStatus, { key, request, onUnauthorized: onSessionExpired }));
+        cleanups.push(mountQuestorStatus(questorStatus, { key, request, onUnauthorized: onSessionExpired,
+          onReceived(streams) {
+            if (!reloadDocuments) return;
+            const markers = streams.map(stream =>
+              [stream.source, stream.provider, stream.receivedBatches, stream.lastReceivedAt, stream.totalDocuments]);
+            const receipt = JSON.stringify(markers);
+            if (lastReceipt !== receipt && (lastReceipt !== undefined || markers.length)) reloadDocuments();
+            lastReceipt = receipt;
+          },
+        }));
+      }
+      if (invoiceList) return;
+      if (panel === 'documentos-gob') {
+        const index = el('section', null, 'fiscal-gob-content');
+        content.append(index);
+        cleanups.push(mountGobFileIndex(index, { key, company, request, onUnauthorized: onSessionExpired }));
       }
       if (panel !== 'overview') {
         const collectionStatus = el('section', null, 'fiscal-gob-collection');
         content.append(collectionStatus);
         cleanups.push(mountGobCollectionStatus(collectionStatus, { key, request, onUnauthorized: onSessionExpired }));
       }
-      if (panel.startsWith('notas-') || tab === 'documentos') {
-        local(tab === 'documentos' ? tab : fiscalCompanyTab(panel));
-        content.append(el('p', 'Documentos recebidos pelas integrações do TRIBUTO. Cada nota identifica sua origem; a troca de coletor preserva o histórico.', 'pagination-note'));
-      } else if (panel === 'overview') {
+      if (panel === 'documentos-gob') return;
+      if (panel === 'overview') {
         const mount = el('section', null, 'fiscal-360-content');
         content.append(mount);
         cleanups.push(mountFiscal360(mount, { key, snapshot, request, canReadWork, onNavigate,

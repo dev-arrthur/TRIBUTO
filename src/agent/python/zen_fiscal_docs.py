@@ -6,6 +6,8 @@ from decimal import Decimal, InvalidOperation
 from itertools import cycle
 from xml.etree import ElementTree as ET
 
+from zen_legacy import ZenLegacyError
+
 
 MODELS = {"NFE": "55", "NFCE": "65", "CTE": "57"}
 INVALID = "ZEN_LEGACY_FISCAL_INVALID_DOCUMENT"
@@ -69,7 +71,10 @@ def _number(raw):
 def _money(value, allow_single_precision=False):
     _require(type(value) in (str, Decimal, float, int))
     raw = str(value)
-    _require(len(raw) <= 40 and _digits(raw, r"\d+(?:[.,]\d+)?"))
+    _require(len(raw) <= 40)
+    if type(value) is str and _digits(raw, r"\d{1,3}(?:\.\d{3})+,\d{1,2}"):
+        raw = raw.replace(".", "")
+    _require(_digits(raw, r"\d+(?:[.,]\d+)?"))
     try:
         amount = Decimal(raw.replace(",", "."))
         _require(0 <= amount <= Decimal(MAX_CENTS) / 100)
@@ -290,8 +295,8 @@ def _service_identity(row, load_xml):
     _require(_digits(file_id, r"[A-Za-z0-9_-]{1,100}") and callable(load_xml), XML_ERROR)
     try:
         return _nfse_xml(_xml_root(load_xml(file_id)))
-    except ZenFiscalDocumentError as error:
-        if error.code != UNSUPPORTED_XML or not original or not standard or original == standard:
+    except (ZenFiscalDocumentError, ZenLegacyError) as error:
+        if error.code not in (UNSUPPORTED_XML, "ZEN_FISCAL_XML_NOT_FOUND") or not original or not standard or original == standard:
             raise
     _require(_digits(standard, r"[A-Za-z0-9_-]{1,100}"), XML_ERROR)
     return _nfse_xml(_xml_root(load_xml(standard)))

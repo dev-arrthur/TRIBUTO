@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mountFiscalArea } from '../web/fiscal-area.js';
-import { fiscalPanel } from '../web/fiscal-navigation.js';
+import { fiscalPanel, fiscalCompanyRoute } from '../web/fiscal-navigation.js';
 import { clientUrl } from '../web/company-consultations.js';
 
 // Only the element operations used by this isolated panel are needed here.
-class Element {
+class Element extends EventTarget {
   constructor(tagName) {
+    super();
     this.tagName = tagName;
     this.children = [];
     this.attributes = {};
@@ -16,7 +17,6 @@ class Element {
   append(...items) { this.children.push(...items); }
   replaceChildren(...items) { this.children = items; }
   setAttribute(name, value) { this.attributes[name] = value; }
-  addEventListener() {}
   get childElementCount() { return this.children.length; }
 }
 
@@ -80,4 +80,36 @@ test('ao sair do painel, a consulta é cancelada e uma resposta tardia não pree
   await settled();
   assert.equal(root.childElementCount, 0);
   assert.equal(list.childElementCount, 0);
+});
+
+test('cada modelo lista notas recebidas na carteira e abre o documento correspondente da empresa', async t => {
+  const root = documentFor(t);
+  for (const model of ['NFE', 'NFCE', 'CTE', 'NFSE']) {
+    const id = 'notas-' + model.toLowerCase();
+    const reference = model === 'NFSE' ? 'QNFSE_' + 'a'.repeat(64) : '1'.repeat(44);
+    const doc = { companyCnpj: numeric.cnpj, companyName: numeric.name, source: model, number: '18',
+      ...(model === 'NFSE' ? { localReference: reference } : { documentKey: reference }),
+      integrations: [{ provider: 'zen_legacy' }] };
+    const requests = [];
+    const close = mountFiscalArea(root, { ...options(id), request: async path => {
+      requests.push(path); return { documents: [doc], hasMore: true };
+    } });
+    await settled();
+    assert.deepEqual(requests, ['/fiscal/documents?page=1&limit=25&source=' + model]);
+    const nodes = () => descendants(root);
+    assert.ok(nodes().some(node => node.textContent.includes(numeric.name) && node.textContent.includes('Questor ZEN antigo')));
+    const route = fiscalCompanyRoute(nodes().find(node => node.textContent === 'Ver nota').href);
+    assert.deepEqual([route.key, route.panel, route.noteKey], [numeric.cnpj, id, reference]);
+    nodes().find(node => node.textContent === 'Próxima').dispatchEvent(new Event('click'));
+    await settled();
+    assert.equal(new URL(requests.at(-1), 'https://tributo.example').searchParams.get('page'), '2');
+    const input = nodes().find(node => node.tagName === 'input');
+    input.value = numeric.name;
+    input.dispatchEvent(new Event('input'));
+    nodes().find(node => node.textContent === 'Atualizar').dispatchEvent(new Event('click'));
+    await settled();
+    const query = new URL(requests.at(-1), 'https://tributo.example').searchParams;
+    assert.deepEqual([query.get('page'), query.get('source'), query.get('q')], ['1', model, numeric.name]);
+    close();
+  }
 });

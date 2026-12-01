@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { companyRoute, clientUrl } from '../web/company-consultations.js';
-import { fiscalPanels, fiscalCompanyPanel, fiscalCompanyTab, fiscalCompanyUrl, fiscalCompanyRoute } from '../web/fiscal-navigation.js';
+import { fiscalPanels, fiscalCompanyPanel, fiscalCompanyTab, fiscalCompanyTabUrl, fiscalCompanyUrl, fiscalCompanyRoute } from '../web/fiscal-navigation.js';
 
 const companyKeys = ['11222333000181', '12ABC345000167', 'c694f747-2c95-403c-8c38-109a12d23886'];
 const routeFor = (key, tab = '') => `client-${key}/modulos/fiscal${tab ? '/' + tab : ''}`;
@@ -99,5 +99,21 @@ test('grupos e painéis inválidos não abrem consultas fiscais de empresa', () 
   ]) assert.equal(companyRoute(routeFor(key, tab)), null);
   for (const invalid of ['123', '11222333000181/extra', 'not-a-company']) {
     assert.equal(companyRoute(routeFor(invalid, 'painel-federal-defis')), null);
+  }
+});
+
+test('a referência da nota acompanha a navegação e só é aceita para o modelo correspondente', () => {
+  const key = companyKeys[0];
+  for (const [tab, note] of [['nfe', '1'.repeat(44)], ['nfce', '2'.repeat(44)], ['cte', '3'.repeat(44)],
+    ['nfse', '4'.repeat(50)], ['nfse', 'QNFSE_' + 'b'.repeat(64)]]) {
+    const target = fiscalCompanyTabUrl(key, tab, undefined, undefined, note);
+    const parsed = companyRoute(target);
+    assert.equal(parsed.noteKey, note);
+    assert.equal(fiscalCompanyTabUrl(parsed.key, parsed.tab, parsed.period, parsed.area, parsed.noteKey), target);
+  }
+  for (const [panel, query] of [['notas-cte', '?nota=' + '1'.repeat(50)], ['notas-nfe', '?nota=numero'],
+    ['notas-nfse', '?nota=' + '2'.repeat(44)], ['certificados', '?nota=' + '1'.repeat(44)],
+    ['notas-nfe', '?nota=' + '1'.repeat(44) + '&nota=' + '2'.repeat(44)]]) {
+    assert.equal(fiscalCompanyRoute(fiscalCompanyUrl(key, panel), query), null);
   }
 });

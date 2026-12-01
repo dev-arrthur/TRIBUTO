@@ -1,3 +1,4 @@
+import { eventResults } from './technology-agents.js';
 import { fiscalCompanyTabUrl } from './fiscal-navigation.js';
 
 const dates = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
@@ -17,7 +18,23 @@ export function questorProviderName(provider) {
   return ({ desktop: 'Questor Desktop', zen: 'Questor ZEN', zen_legacy: 'Questor ZEN antigo' })[provider] || 'Questor';
 }
 
-export function mountQuestorStatus(root, { key, request, onUnauthorized }) {
+const readinessLabels = {
+  not_selected: 'Selecione Questor como origem no cadastro da empresa.',
+  not_assigned: 'Vincule este modelo e CNPJ ao agente em Tecnologia → Agentes.',
+  schedule_disabled: 'Ative o horário deste modelo no cadastro da empresa.',
+  never_connected: 'O agente vinculado ainda não enviou o primeiro sinal.',
+  update_required: 'Atualize o pacote do agente no Windows para coletar notas.',
+  offline: 'O agente fiscal está sem sinal recente. Confira a execução no Windows.',
+  outside_window: 'Aguardando a janela de consulta.',
+  queued: 'Solicitação aguardando leitura pelo agente.',
+  error: 'Falha na última consulta.',
+  collecting: 'Coleta em andamento.',
+  empty: 'Consulta concluída sem documentos recebidos.',
+  received: 'Documentos recebidos.',
+  awaiting_first_page: 'Agente conectado. Aguardando o primeiro lote fiscal.',
+};
+
+export function mountQuestorStatus(root, { key, request, onUnauthorized, onReceived }) {
   let closed = false, active, timer;
   const card = el('section', null, 'surface fiscal-area-content');
   card.setAttribute('aria-label', 'Sincronização de notas pelo Questor');
@@ -33,9 +50,72 @@ export function mountQuestorStatus(root, { key, request, onUnauthorized }) {
   const state = el('p', 'Verificando a origem das notas…');
   state.setAttribute('role', 'status');
   const details = el('div');
+  const feedback = el('p'); feedback.setAttribute('role', 'status'); feedback.hidden = true;
+  const pending = new Set();
+  const life = new AbortController();
   heading.append(title, actions);
-  card.append(heading, state, details);
+  card.append(heading, state, details, feedback);
   root.replaceChildren(card);
+
+  async function requestSync(source, button) {
+    if (pending.has(source) || closed) return;
+    pending.add(source); button.disabled = true;
+    feedback.hidden = true;
+    try {
+      const result = await request('/fiscal/questor/companies/' + encodeURIComponent(key) + '/sync/' + source,
+        { method: 'POST', body: {}, signal: life.signal });
+      if (closed) return;
+      feedback.textContent = 'Consulta avulsa de ' + modelNames[source] + ' registrada. Janela até ' + when(result.expiresAt) + ' (Brasília).';
+      feedback.hidden = false;
+      await load();
+    } catch (error) {
+      if (closed || life.signal.aborted) return;
+      if (error.status === 401) onUnauthorized?.(error);
+      feedback.textContent = error.message || 'Não foi possível solicitar a sincronização.';
+      feedback.hidden = false; button.disabled = false;
+    } finally { pending.delete(source); }
+  }
+
+  function showReadiness(data, streams) {
+    const zen = data.zen;
+    if (!data.selected || !Array.isArray(zen?.models)) return;
+    if (!zen.hasAssignment && streams.some(stream => stream.provider === 'desktop')) return;
+    details.append(el('h3', 'Coleta pelo ZEN antigo'));
+    if (zen.models.every(model => model.state === 'not_assigned')) {
+      details.append(el('p', 'Vincule este CNPJ e os modelos de notas em Tecnologia → Agentes → Gerenciar → Editar. O vínculo “Cadastro de empresas” permite a consulta ao CRM.'));
+      return;
+    }
+    const wrap = el('div', null, 'fiscal-company-table-wrap');
+    const table = el('table', null, 'fiscal-company-table');
+    const head = el('tr'), thead = el('thead'), body = el('tbody');
+    for (const label of ['Modelo', 'Coleta', 'Último sinal']) { const th = el('th', label); th.scope = 'col'; head.append(th); }
+    thead.append(head); table.append(thead, body);
+    for (const model of zen.models) {
+      if (!modelNames[model.source]) continue;
+      const row = el('tr'), status = el('td'), signal = el('td');
+      status.append(el('span', readinessLabels[model.state] || 'Aguardando agente.'));
+      if (model.state === 'outside_window' && model.schedule?.time) {
+        status.append(el('div', 'Horário configurado: ' + model.schedule.time + ' (Brasília).'));
+      }
+      if (model.manual) {
+        const { state, expiresAt, pages } = model.manual;
+        const label = state === 'completed' ? 'Consulta avulsa concluída' : state === 'expired' ? 'Janela avulsa encerrada' : 'Janela avulsa até ' + when(expiresAt);
+        status.append(el('div', label + ' · ' + pages + (pages === 1 ? ' lote recebido.' : ' lotes recebidos.')));
+      }
+      if (model.lastError) status.append(el('div', (eventResults[model.lastError.code] || 'Ocorrência ' + model.lastError.code) + ' · ' + when(model.lastError.at)));
+      if (data.canRequestSync && model.canRequest) {
+        const button = el('button', 'Consultar agora', 'button button-quiet');
+        button.type = 'button'; button.setAttribute('aria-label', 'Consultar agora ' + modelNames[model.source]);
+        button.disabled = pending.has(model.source); button.addEventListener('click', () => void requestSync(model.source, button)); status.append(button);
+      }
+      if (model.lastSignalAt) {
+        signal.append(el('span', when(model.lastSignalAt)));
+        if (model.version) signal.append(el('div', model.version));
+      } else signal.textContent = '—';
+      row.append(el('td', modelNames[model.source]),status,signal); body.append(row);
+    }
+    wrap.append(table); details.append(wrap);
+  }
 
   async function load() {
     if (closed || document.hidden) return;
@@ -78,6 +158,8 @@ export function mountQuestorStatus(root, { key, request, onUnauthorized }) {
         }
         table.append(thead, body); wrap.append(table); details.append(wrap);
       }
+      showReadiness(data, streams);
+      onReceived?.(streams);
       if (data.selected) timer = setTimeout(load, 30000);
     } catch (error) {
       if (closed || controller.signal.aborted) return;
@@ -89,5 +171,5 @@ export function mountQuestorStatus(root, { key, request, onUnauthorized }) {
   refresh.addEventListener('click', load);
   document.addEventListener('visibilitychange', visibility);
   void load();
-  return () => { closed = true; clearTimeout(timer); active?.abort(); document.removeEventListener('visibilitychange', visibility); root.replaceChildren(); };
+  return () => { closed = true; clearTimeout(timer); active?.abort(); life.abort(); document.removeEventListener('visibilitychange', visibility); root.replaceChildren(); };
 }

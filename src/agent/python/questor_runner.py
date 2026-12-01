@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlencode
 
+from zen_fiscal_review import ReviewDelay
 from questor_desktop import Desktop, MODELS, QuestorError, check, compact, integer, matches, parse_stamp, validate_document
 
 JOBS = "/v1/agent/questor/jobs?provider=desktop"
@@ -248,6 +249,7 @@ def _collect(config, db, request, log, max_pages, clock, adapter_factory, should
             continue
         receipt = db.execute("SELECT * FROM receipts WHERE scope=?", (scope,)).fetchone()
         if (receipt and receipt["cursor"] == job["cursor"] and receipt["last_complete"] is not None
+                and not (provider == "zen_legacy" and job.get("syncRequested") is True)
                 and clock() < receipt["last_complete"] + config.get("pollEveryMs",3600000) / 1000):
             continue
         for page_number in range(max_pages):
@@ -277,6 +279,11 @@ def _collect(config, db, request, log, max_pages, clock, adapter_factory, should
                     break
             try:
                 page = adapter.read_page(job)
+            except ReviewDelay as wait:
+                with db:
+                    db.execute("INSERT OR IGNORE INTO receipts(scope) VALUES(?)", (scope,))
+                    db.execute("UPDATE receipts SET retry_at=? WHERE scope=?", (wait.until, scope))
+                break
             except Exception as exc:
                 if not should_stop():
                     fail(scope, job, exc, "failed")
@@ -292,6 +299,10 @@ def _collect(config, db, request, log, max_pages, clock, adapter_factory, should
                 with db:
                     db.execute("INSERT INTO outbox VALUES(?,?,?)", (scope,batch["batchId"],compact(batch)))
                 stats["added"] += 1
+                if page.get("reviewCode") and provider == "zen_legacy":
+                    log("warning", "Notas do Q-Drive aguardam nova tentativa.", {
+                        "provider": provider, "source": job["source"], "companyCnpj": job["companyCnpj"],
+                        "event": "failed", "code": page["reviewCode"]})
                 if should_stop():
                     break
                 deliver(scope, batch)

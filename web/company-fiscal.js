@@ -125,7 +125,7 @@ function listPager(host, result, page, go) {
   host.append(controls);
 }
 
-export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, request, tabUrl, changeUrl, profileUrl, admin = false, onSessionExpired, embedded = false }) {
+export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, noteKey, initialSnapshot, onDocumentsReady, request, tabUrl, changeUrl, profileUrl, admin = false, onSessionExpired, embedded = false }) {
   const controller = new AbortController();
   const api = '/fiscal/companies/' + encodeURIComponent(key);
   const sourceFilter = Object.hasOwn(sourceNames, tab.toUpperCase()) ? tab.toUpperCase() : '';
@@ -161,7 +161,7 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
 
   function showError(target, error, retry) {
     if (controller.signal.aborted) return;
-    if (error.status === 401) { onSessionExpired(error); return; }
+    if (error.status === 401) { onSessionExpired?.(error); return; }
     if ([403, 404].includes(error.status)) {
       target = body;
       accessController?.abort();
@@ -345,6 +345,8 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
     if (compare) card.append(compare);
     body.replaceChildren(card);
     let filters = new URLSearchParams(startingPeriod);
+    let currentPage = 1, openNote = noteKey;
+    if (noteKey) { search.control.value = noteKey; filters.set('q', noteKey); }
     if (sourceFilter) filters.set('source', sourceFilter);
     form.addEventListener('submit', event => {
       event.preventDefault();
@@ -354,15 +356,18 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
         to.control.setCustomValidity('');
         return;
       }
+      if (search.control.value.trim() !== openNote) openNote = null;
       filters = new URLSearchParams();
       for (const [name, control] of Object.entries({ q: search.control, source: source.control, from: from.control, to: to.control, role: role.control, status: status.control })) {
         if (control.value.trim()) filters.set(name, control.value.trim());
       }
       void load(1);
     });
-    async function load(page) {
+    onDocumentsReady?.(() => load(currentPage, true));
+    async function load(page, background = false) {
+      currentPage = page;
       const generation = ++serial;
-      results.replaceChildren(feedback('Buscando documentos…'));
+      if (!background) results.replaceChildren(feedback('Buscando documentos…'));
       const params = new URLSearchParams(filters);
       params.set('page', page);
       try {
@@ -404,6 +409,10 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
         wrapper.append(table);
         results.replaceChildren(feedback(number.format(result.total) + (result.total === 1 ? ' documento encontrado' : ' documentos encontrados')), wrapper);
         listPager(results, result, page, load);
+        if (openNote) {
+          const match = result.documents.find(doc => (doc.documentKey || doc.localReference) === openNote);
+          if (match) { openNote = null; showDocument(match); }
+        }
       } catch (error) { if (generation === serial) showError(results, error, () => load(page)); }
     }
     void load(1);
@@ -615,7 +624,8 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
   async function open() {
     body.replaceChildren(feedback('Carregando a consulta fiscal da empresa…'));
     try {
-      snapshot = await get('/summary');
+      snapshot = initialSnapshot ?? await get('/summary');
+      initialSnapshot = null;
       if (controller.signal.aborted) return;
       const { company } = snapshot;
       title.textContent = company.name || 'Fiscal da empresa';

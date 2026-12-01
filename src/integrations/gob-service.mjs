@@ -1,3 +1,4 @@
+import { gobAllowsAttachments, gobAttachmentFields, gobRecordAttachments, gobSafeId } from './gob-attachments.mjs';
 import { ApiError } from '../api/validation.mjs';
 import { createGobClient } from './gob-client.mjs';
 import { gobCatalog, gobFieldLabels, gobPanel, gobSensitiveField } from './gob-catalog.mjs';
@@ -8,7 +9,7 @@ export const gobCollectionPlan = Object.freeze([...collectionEntities.values()].
   entity, label: entity === 'ObrigacoesAcessoriasReg' ? 'Obrigações acessórias' : label,
 })));
 
-export const gobSafeId = /^[a-z\d_-]{1,128}$/i;
+export { gobSafeId };
 const fail = (code, message) => { throw new ApiError(502, code, message); };
 const primitive = value => {
   if (typeof value === 'string') return value.slice(0, 2000);
@@ -27,7 +28,7 @@ export function gobRecord(record, entity) {
     const value = primitive(record[name]);
     if (value !== undefined) fields.push({ label, value });
   }
-  return { id: record.id, entity, fields, attachments: [],
+  return { id: record.id, entity, fields, ...gobRecordAttachments(record, entity),
     ...(record.idObrigacao != null && /^\d{1,12}$/.test(String(record.idObrigacao)) ? { obligation: String(record.idObrigacao) } : {}) };
 }
 
@@ -92,5 +93,25 @@ export function createGobService({ requester = createGobClient(), clock = () => 
       ...(panel.account ? { catalog: gobCatalog.filter(item => !item.account).map(({ id, label, supported }) => ({ id, label, supported })) } : {}),
       message: result.total ? 'Dados consultados no GOB para esta empresa.' : 'Nenhum registro foi retornado pelo GOB para esta consulta. Isso não confirma regularidade fiscal.' };
   }
-  return Object.freeze({ configured: Boolean(requester.configured), lookupAccount, readEntity, readPanel, plan: gobCollectionPlan });
+  async function readRecordAttachments(client, panel, recordId, { signal } = {}) {
+    if (typeof panel === 'string') panel = gobPanel(panel);
+    const missing = () => { throw new ApiError(404, 'GOB_ATTACHMENT_NOT_FOUND', 'Documento indisponível para esta empresa.'); };
+    const document = client?.document || client?.cnpj || '';
+    if (!panel?.supported || !gobAllowsAttachments(panel.entity) || client?.active === false ||
+        !/^\d{11}(?:\d{3})?$/.test(document) || typeof recordId !== 'string' || !gobSafeId.test(recordId)) missing();
+    const { account } = await lookupAccount(document, signal);
+    if (!account) missing();
+    signal?.throwIfAborted();
+    const record = await requester.record(panel.entity, recordId, { signal });
+    signal?.throwIfAborted();
+    if (!record || (record.deleted != null && record.deleted !== false && record.deleted !== 0) || record.id !== recordId || record.accountId !== account.id ||
+      (panel.obligation !== undefined && String(record.idObrigacao) !== String(panel.obligation))) missing();
+    const verified = gobRecord(record, panel.entity);
+    return { accountId: account.id, attachments: verified.attachments,
+      ...(verified.attachments.length ? {} : { attachmentFields: gobAttachmentFields(record) }),
+      ...(verified.obligation === undefined ? {} : { obligation: verified.obligation }) };
+  }
+
+  return Object.freeze({ configured: Boolean(requester.configured), lookupAccount, readEntity, readPanel, readRecordAttachments,
+    downloadAttachment: (ref, options) => requester.file(ref, options), plan: gobCollectionPlan });
 }

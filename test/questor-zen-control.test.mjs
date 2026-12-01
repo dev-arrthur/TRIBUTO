@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createQuestorPlatformRouter } from '../src/integrations/questor-routes.mjs';
+import { zenReadiness, requestZenSync } from '../src/integrations/questor-zen-control.mjs';
+
+const cnpj = '11222333000181', other = '11222333000262';
+const now = new Date('2026-12-01T14:00:00Z');
+const client = {id:'company',document:cnpj,cnpj,active:true,notesProvider:'questor',invoiceSchedule:{period:'day',time:'06:00'},
+  consumerSchedule:{period:'disabled',time:null},serviceInvoiceSchedule:{period:'night',time:'19:00'}};
+const member = {_id:'me',active:true,role:'member',moduleGrants:{fiscal:'edit'},companyCnpjs:[cnpj]};
+
+class Storage {
+  rows = [];
+  errors = {};
+  request = null;
+  sequence = 0;
+  records = [];
+  company = {...client};
+  time = now;
+  clock = () => this.time;
+  current = async () => this.company;
+  platform = {transaction: fn => fn(this), insertAudit: async (...args) => { this.records.push(args.slice(1)); }};
+  async execute(sql, params) {
+    assert.equal((sql.match(/\?/g) || []).length, params.length);
+    if (sql.startsWith('SELECT a.id,a.assignments')) return [this.rows];
+    if (sql.startsWith('SELECT r.company_cnpj')) return [this.request ? [{...this.request,pages: this.sequence - this.request.prior_sequence,finished: Number(Boolean(this.finished))}] : []];
+    if (sql.startsWith('SELECT sequence_number')) return [[{ sequence_number:this.sequence,cursor_value:this.sequence ? 'abc' : null }]];
+    if (sql.startsWith('SELECT requested_at,prior_sequence')) return [this.request ? [this.request] : []];
+    if (sql.startsWith('SELECT e.error_code')) return [this.errors[params[params.indexOf(cnpj)+1]] || []];
+    if (sql.startsWith('INSERT INTO platform_questor_zen_sync_requests')) {
+      const [company_cnpj,client_id,source,requested_at,requested_by,prior_sequence] = params;
+      this.request = {company_cnpj,client_id,source,requested_at,requested_by,prior_sequence}; return [{affectedRows:1}];
+    }
+    assert.fail(sql);
+  }
+  install(version, sources) {
+    this.rows = [{id:'zen', server_time:this.time, version,
+      assignments:[...sources.map(source=>({companyCnpj:cnpj,source})),{companyCnpj:other,source:'NFE'}]}];
+  }
+}
+
+test('o diagnóstico diferencia vínculo apenas de CRM, versão antiga, janela e erro por estabelecimento', async () => {
+  const db=new Storage();
+  db.install('python-1.2',['ZEN_EMPRESA','NFSE','NFCE','CTE']);
+  const byModel=async()=>Object.fromEntries((await zenReadiness(db,db.company,[],now)).models.map(row=>[row.source,row]));
+  let models=await byModel();
+  assert.equal(models.NFE.state,'not_assigned');
+  assert.equal(models.NFCE.state,'schedule_disabled');
+  assert.equal(models.CTE.state,'update_required');
+  db.install('python-1.4',['ZEN_EMPRESA','NFSE','NFE']);
+  db.errors.NFE=[{error_code:'ZEN_FISCAL_PARTIAL_DOCUMENTS',observed_at:now}];
+  models=await byModel();
+  assert.equal(models.NFE.state,'error');
+  assert.equal(models.NFE.lastError.code,'ZEN_FISCAL_PARTIAL_DOCUMENTS');
+  assert.equal(models.NFSE.state,'outside_window');
+  assert.equal(models.NFE.canRequest,true);
+  db.rows[0].server_time=new Date(now-180000);
+  assert.equal((await byModel()).NFE.state,'offline');
+  db.company.notesProvider='legacy';
+  assert.equal((await byModel()).NFE.state,'not_selected');
+});
+
+test('a primeira consulta no 1.3 abre uma janela única de cinco minutos e mantém as páginas parciais', async () => {
+  const db = new Storage();
+  db.install('python-1.3',['NFE','NFCE','NFSE']);
+  const status = async () => (await zenReadiness(db,client,db.sequence ? [{source:'NFSE',provider:'zen_legacy',receivedBatches:String(db.sequence)}] : [],db.time))
+    .models.find(model => model.source === 'NFSE');
+  await assert.rejects(requestZenSync(db,client,'CTE',member),{code:'QUESTOR_NOT_ASSIGNED'});
+  await assert.rejects(requestZenSync(db,client,'NFCE',member),{code:'QUESTOR_SCHEDULE_DISABLED'});
+  assert.equal((await status()).canRequest,true);
+  const result = await requestZenSync(db,client,'NFSE',member);
+  assert.equal(result.expiresAt,'2026-12-01T14:05:00.000Z');
+  assert.deepEqual(await requestZenSync(db,client,'NFSE',member),result);
+  assert.equal(db.records.length,1);
+  assert.equal((await status()).manual.state,'waiting');
+  db.sequence++;
+  assert.equal((await status()).manual.state,'reading');
+  assert.deepEqual(await requestZenSync(db,client,'NFSE',member),result);
+  db.sequence++; db.finished = true;
+  assert.equal((await status()).manual.state,'completed');
+  assert.equal((await status()).manual.pages,2);
+  db.time = new Date(result.expiresAt);
+  db.install('python-1.3',['NFSE']);
+  assert.equal((await status()).canRequest,false);
+  await assert.rejects(requestZenSync(db,client,'NFSE',member),{code:'QUESTOR_AGENT_UPDATE'});
+  db.install('python-1.4',['NFSE']);
+  assert.equal((await status()).canRequest,true);
+  assert.notEqual((await requestZenSync(db,client,'NFSE',member)).requestedAt,result.requestedAt);
+});
+
+test('a consulta avulsa expira sem recebimento e rejeita agentes desconectados e empresas desabilitadas', async () => {
+  const db = new Storage();
+  db.install('python-1.4',['NFSE']);
+  await requestZenSync(db,client,'NFSE',member);
+  db.time = new Date(now.getTime()+300000);
+  const model = (await zenReadiness(db,client,[],db.time)).models.find(relation => relation.source === 'NFSE');
+  assert.equal(model.manual.state,'expired');
+  assert.equal(model.manual.pages,0);
+  await assert.rejects(requestZenSync(db,client,'NFSE',member),{code:'QUESTOR_AGENT_OFFLINE'});
+  db.company.notesProvider='legacy';
+  await assert.rejects(requestZenSync(db,client,'NFSE',member),{code:'QUESTOR_COMPANY_DISABLED'});
+});
+
+test('solicitar sincronização exige acesso fiscal de edição e visibilidade da empresa', async () => {
+  let calls=0;
+  const router=createQuestorPlatformRouter({clients:{get:async()=>client},store:{requestSync:async()=>{calls++;return {queued:true};}}});
+  const route='/fiscal/questor/companies/'+cnpj+'/sync/NFE';
+  const arg={route,req:{method:'POST',url:route},user:member,send:(_res,code)=>assert.equal(code,202)};
+  await assert.rejects(router({...arg,user:{...member,moduleGrants:{fiscal:'view'}}}),{status:403});
+  await assert.rejects(router({...arg,user:{...member,companyCnpjs:[]}}),{status:404});
+  await assert.rejects(router({...arg,user:{...member,role:'admin',hiddenCompanyCnpjs:[cnpj]}}),{status:404});
+  await assert.rejects(router({...arg,req:{method:'GET',url:route}}),{status:405});
+  assert.equal(await router(arg),true);
+  assert.equal(calls,1);
+});

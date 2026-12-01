@@ -182,7 +182,7 @@ class PanelRuntimeTests(unittest.TestCase):
         s = self.supervisor
         self.central.call = Mock(return_value={"ok": True})
         s.heartbeat()
-        self.assertEqual(self.central.call.call_args.args[2]["version"], "python-1.3")
+        self.assertEqual(self.central.call.call_args.args[2]["version"], "python-1.4")
         self.assertIsNotNone(s.runtime_status()["lastHeartbeat"])
         first = {"id": "one", "observedAt": "2026-01-12T13:15:00Z", "status": "error"}
         s.queue.record(first)

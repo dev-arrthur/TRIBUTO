@@ -6,7 +6,7 @@ import { acceptsFiscalProvider } from './agent-profiles.mjs';
 import { QUESTOR_MODELS, QUESTOR_PROVIDERS } from './questor-validation.mjs';
 
 const fail = (status, code, message) => { throw new ApiError(status, code, message); };
-const statusPath = /^\/fiscal\/questor\/companies\/(\d{14}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/status$/i;
+const companyPath = /^\/fiscal\/questor\/companies\/(\d{14}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/(status|sync\/(NFE|NFCE|CTE|NFSE))$/i;
 
 /** Authentication is performed by the API's existing resolveAgent boundary. */
 export function createQuestorAgentRouter({ store, clientSchedules } = {}) {
@@ -43,9 +43,10 @@ export function createQuestorAgentRouter({ store, clientSchedules } = {}) {
 
 export function createQuestorPlatformRouter({ store, clients } = {}) {
   return async ({ req, res, route, user, send }) => {
-    const match = statusPath.exec(route);
+    const match = companyPath.exec(route);
     if (!match) return false;
-    if (req.method !== 'GET') fail(405, 'QUESTOR_METHOD', 'O estado da integração é uma consulta.');
+    const source = match[3];
+    if (req.method !== (source ? 'POST' : 'GET')) fail(405, 'QUESTOR_METHOD', 'Método inválido para esta operação Questor.');
     if (new URL(req.url, 'http://localhost').search) fail(400, 'INVALID_QUESTOR_QUERY', 'Consulte a empresa sem filtros adicionais.');
     if (!canPerform(user, 'fiscal', 'fiscalDocumentsRead')) fail(403, 'FORBIDDEN', 'Sem acesso à consulta fiscal.');
     const key = match[1];
@@ -54,7 +55,13 @@ export function createQuestorPlatformRouter({ store, clients } = {}) {
     if (!client || client.active === false || !canReadFiscalClient(user, client)) {
       fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
     }
-    send(res, 200, await store.status(client));
+    const manage = user.role === 'admin' || canPerform(user, 'fiscal', 'workItemUpdate');
+    if (source) {
+      if (!manage) fail(403, 'FORBIDDEN', 'Sem permissão para solicitar coletas fiscais.');
+      send(res, 202, await store.requestSync(client, source.toUpperCase(), user));
+    } else {
+      send(res, 200, {...await store.status(client), canRequestSync: manage});
+    }
     return true;
   };
 }

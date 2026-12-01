@@ -26,10 +26,19 @@ Campos desconhecidos são omitidos. A lista de campos fiscais exibíveis está e
 | --- | --- |
 | `GET /v1/platform/fiscal/gob/status` | Configuração presente ou ausente e catálogo de consultas, sem revelar a chave. |
 | `GET /v1/platform/fiscal/gob/companies/:key/:panel?page=1&limit=25` | Registros da empresa autorizada, campos permitidos, total e paginação. `key` é o UUID local ou seu documento numérico. |
+| `GET /v1/platform/fiscal/gob/companies/:key/documentos-gob` | Índice paginado dos arquivos vinculados à empresa. |
+| `GET /v1/platform/fiscal/gob/companies/:key/:panel/records/:recordId/attachments` | Anexos que o GOB associa ao registro fiscal. |
+| `GET /v1/platform/fiscal/gob/companies/:key/:panel/records/:recordId/attachments/:fileId` | Arquivo original. O parâmetro `view=1` permite abrir PDFs e imagens verificados. |
 | `GET /v1/platform/fiscal/gob/companies/:key/collection` | Programação, estado da fila, progresso por área, vínculo confirmado e datas da coleta. |
 | `POST /v1/platform/fiscal/gob/companies/:key/collect` | Solicitação de coleta com `reason: "manual"` ou `"open"`. Exige proteção CSRF; o modo manual exige permissão de edição fiscal ou administrador. |
 
-Os filtros internos são apenas `page` e `limit`, com tamanho máximo de 100 registros. O cliente não escolhe uma entidade upstream, um `accountId`, filtros arbitrários ou anexos.
+As listas aceitam `page` e `limit`, com até 100 registros por página. O servidor determina a entidade e a conta GOB a partir da empresa e da área fiscal.
+
+## Abrir e baixar documentos
+
+No Fiscal, abra a empresa e selecione **Documentos GOB** para localizar os arquivos por área. Também é possível consultar os anexos diretamente na linha de uma certidão, obrigação ou guia. Em registros coletados antes da inclusão dos anexos, use **Consultar anexos** para verificar o registro na fonte. A quantidade de registros de uma certidão conta as consultas. Uma consulta só oferece download quando o GOB fornece uma referência de arquivo.
+
+Ao obter a primeira cópia, o TRIBUTO confere a inscrição da empresa, a conta GOB, o registro fiscal, a obrigação quando aplicável e a referência do arquivo. O servidor usa `GET /api/v1/Attachment/file/{id}`, confere o formato e preserva os bytes originais no MySQL. O limite por arquivo é de 10 MiB. O acesso ao download requer sessão e visibilidade da empresa. [Documentação da API do GOB](https://docs.gob.com.br/api/endpoints/)
 
 ## Programação e armazenamento
 
@@ -57,7 +66,7 @@ Na Hostinger, adicione `GOB_API_KEY` à configuração existente e aplique a mud
 
 As obrigações federais e estaduais usam `ObrigacoesAcessoriasReg` e o identificador oficial de cada obrigação. Também há consultas de DCTFWeb em andamento e guias; CNDs Federal, Estadual e Trabalhista; FGTS; parcelamentos Simplificado, PGFN, Simples Nacional, Previdenciário e Não Previdenciário; Situação Fiscal Federal; sublimite e recálculo DAS; certificados e procurações e-CAC/SPE.
 
-O catálogo complementar inclui detalhes da ECD, parcelas e tributos dos parcelamentos, informações da Situação Fiscal Federal, composição do sublimite, caixas postais e-CAC/DET, PER/DCOMP crédito e débito, E-Processo e sua situação, regime tributário, inscrições estaduais e serviços contratados. Cada consulta depende de acesso no GOB e do vínculo comprovado por empresa. A consulta de registros de arquivos apresenta apenas metadados permitidos; não há download irrestrito de anexos.
+O catálogo complementar inclui detalhes da ECD, parcelas e tributos dos parcelamentos, informações da Situação Fiscal Federal, composição do sublimite, caixas postais e-CAC/DET, PER/DCOMP crédito e débito, E-Processo e sua situação, regime tributário, inscrições estaduais e serviços contratados. Cada consulta depende de acesso no GOB e do vínculo comprovado por empresa. Os arquivos disponíveis ficam vinculados ao respectivo registro fiscal.
 
 O catálogo oficial não oferece entidades específicas para notas fiscais NF-e/NFC-e/CT-e/NFS-e, parcelamentos MEI, exclusão do Simples Nacional ou credenciais. Esses itens permanecem identificados como indisponíveis pelo GOB. As fontes de notas já existentes no TRIBUTO continuam sendo utilizadas. O controle local de entregas mantém os registros do TRIBUTO, sem inferir transmissão a partir de dados incompletos. Dados bancários do PER/DCOMP e empréstimos consignados não fazem parte desta integração fiscal.
 

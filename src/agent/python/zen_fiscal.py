@@ -13,13 +13,15 @@ import re
 import socket
 import ssl
 import threading
+import time
 import unicodedata
 from urllib.parse import quote, urlsplit
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 from zen_legacy import validate_origin, validate_token, ZenLegacyError
-from zen_fiscal_docs import normalize_qdrive_document
+from zen_fiscal_docs import ZenFiscalDocumentError, normalize_qdrive_document
+from zen_fiscal_review import Review, ReviewDelay
 
 ROUTES = {"NFE": "obternfeporfiltro", "NFCE": "obternfceporfiltro", "CTE": "obtercteporfiltro", "NFSE": "nfse/filter"}
 XML_ROUTE = "obterxmlporids"
@@ -160,19 +162,25 @@ def _scan(scope, office, today, prior=None):
 
 
 def _encode(cursor):
+    # Pacotes 1.3 devem recusar uma posição com pendências que não sabem conservar.
+    prefix = "zf2." if cursor.get("pending") or cursor.get("reviewPass") else "zf1."
     data = json.dumps(cursor, separators=(",", ":")).encode("ascii")
-    return "zf1." + base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+    return prefix + base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
 
 
 def _decode(raw, scope):
     try:
-        _require(isinstance(raw, str) and len(raw) <= 4096 and re.fullmatch(r"zf1\.[A-Za-z0-9_-]+", raw), CURSOR)
+        _require(isinstance(raw, str) and len(raw) <= 4096 and re.fullmatch(r"zf[12]\.[A-Za-z0-9_-]+", raw), CURSOR)
         data = raw[4:] + "=" * (-len(raw[4:]) % 4)
         cursor = json.loads(base64.b64decode(data, altchars=b"-_", validate=True))
         _require(isinstance(cursor, dict) and cursor["v"] == 1 and cursor["scope"] == scope
                  and DIGEST.fullmatch(cursor["office"]) and DIGEST.fullmatch(cursor["scan"]) and type(cursor["history"]) is bool and type(cursor["done"]) is bool, CURSOR)
         low, end, high = (date.fromisoformat(cursor[k]) for k in ("floor", "end", "through"))
-        _require(EARLIEST <= low <= end <= high and (not cursor["history"] or low == EARLIEST), CURSOR)
+        _require(EARLIEST <= low <= end <= high and (not cursor["history"] or low == EARLIEST or cursor.get("reviewPass") is True), CURSOR)
+        _require(type(cursor.get("reviewPass", False)) is bool and type(cursor.get("notBefore", 0)) is int, CURSOR)
+        _require(not cursor["done"] or not (cursor.get("pending") or cursor.get("reviewPass")), CURSOR)
+        if cursor.get("lastReviewSweep"):
+            _require(EARLIEST <= date.fromisoformat(cursor["lastReviewSweep"]), CURSOR)
         if cursor["fullAt"] is not None:
             _require(EARLIEST <= date.fromisoformat(cursor["fullAt"]), CURSOR)
         _require(type(cursor["offset"]) is int and 0 <= cursor["offset"] <= 9007199254740991
@@ -221,7 +229,7 @@ def _read_rows(response, offset):
     _require(type(total) is int and total >= 0 and type(more) is bool)
     after = offset + len(rows)
     if not rows:
-        _require(not more and total <= offset and meta.get("IsLastPage") is True, PARTIAL)
+        _require(not more and total <= offset and (meta.get("IsLastPage") is True or (total == 0 and meta.get("PageCount") == 0)), PARTIAL)
         return rows, ids, True, total
     # Uma resposta oficial de NF-e traz um item e total zero. Confirme o fim
     # com nova consulta na posição seguinte quando a contagem for incoerente.
@@ -256,12 +264,15 @@ def _row_scope(source, company, row, start, end):
         _require(start <= emitted <= end, SCOPE)
     except ValueError:
         raise ZenLegacyError(INVALID) from None
+    return emitted
 
 
 class ZenFiscal:
-    def __init__(self, origin, token, *, archive_xml=None, cached_xml=None, should_stop=None, today=None):
+    def __init__(self, origin, token, *, archive_xml=None, cached_xml=None, should_stop=None, today=None, state_directory=None, clock=time.time):
         origin = validate_origin(origin)
         self.origin = origin
+        self.state_directory = state_directory
+        self.clock = clock
         self.transport = _Transport(origin, validate_token(token))
         self.archive_xml = archive_xml
         self.cached_xml = cached_xml
@@ -332,6 +343,12 @@ class ZenFiscal:
             cursor = _scan(scope, office, today)
         elif cursor["done"]:
             cursor = _scan(scope, office, today, cursor)
+        review = Review(office, scope, self.state_directory)
+        pending = review.read(cursor)
+        review.prune(cursor.get("pending"))
+        not_before = cursor.pop("notBefore", 0)
+        if not_before > self.clock():
+            raise ReviewDelay(not_before)
         while True:
             start, end = _window(cursor)
             try:
@@ -357,12 +374,31 @@ class ZenFiscal:
         digest = _fingerprint(ids)
         if ids:
             _require(digest not in cursor["seen"] and not set(ids).intersection(previous_ids), PARTIAL)
-        for row in rows:
-            _row_scope(source, company, row, start, end)
         docs = []
+        issues = []
         for row in rows:
             self._active()
-            docs.extend(self._documents(company, source, row))
+            bounds = [start.isoformat(), end.isoformat()]
+            key = _fingerprint(row["Id"])
+            try:
+                emitted = _row_scope(source, company, row, start, end)
+            except ZenLegacyError as error:
+                pending[key] = bounds
+                issues.append(error.code)
+                continue
+            try:
+                docs.extend(self._documents(company, source, row))
+            except (ZenLegacyError, ZenFiscalDocumentError) as error:
+                # Interrupção, credencial recusada e falha de rede atingem a consulta
+                # como um todo. Só inconsistências do próprio documento ficam pendentes.
+                if not isinstance(error, ZenFiscalDocumentError) and error.code not in (SCOPE, INVALID, "ZEN_FISCAL_XML_NOT_FOUND"):
+                    raise
+                pending[key] = [emitted.isoformat(), emitted.isoformat()]
+                issues.append(error.code)
+            else:
+                pending.pop(key, None)
+        if rows and len(issues) == len(rows) and all(code in (SCOPE, "ZEN_LEGACY_FISCAL_SCOPE_MISMATCH") for code in issues):
+            raise ZenLegacyError(SCOPE)
         _require(len(docs) <= 100 and len({d["integrationRecordId"] for d in docs}) == len(docs), PARTIAL)
         self._active()
         if not last:
@@ -373,10 +409,33 @@ class ZenFiscal:
         elif start > date.fromisoformat(cursor["floor"]):
             cursor["end"] = (start - timedelta(days=1)).isoformat()
             _reset_page(cursor)
+        elif pending:
+            # A nova leitura inclui as datas pendentes e novas emissões até hoje.
+            # Um ID que a origem deixe de devolver continua pendente até ser confirmado.
+            low = min(bounds[0] for bounds in pending.values())
+            if cursor["floor"] == EARLIEST.isoformat():
+                cursor["lastReviewSweep"] = today.isoformat()
+            full_read = cursor.get("lastReviewSweep") or cursor.get("fullAt")
+            retry_floor = max(EARLIEST.isoformat(), min(low, (today - timedelta(days=30)).isoformat()))
+            if full_read is None or today - date.fromisoformat(full_read) >= timedelta(days=7):
+                retry_floor = EARLIEST.isoformat()
+                cursor["history"] = True
+            cursor.update(reviewPass=True, floor=retry_floor, end=today.isoformat(), through=today.isoformat(),
+                          span=0, notBefore=int(self.clock()) + 300)
+            _reset_page(cursor)
         else:
             cursor["done"] = True
+            cursor.pop("reviewPass", None)
             if cursor["history"]:
                 cursor["fullAt"] = today.isoformat()
+                cursor["floor"] = EARLIEST.isoformat()
             _reset_page(cursor)
-        return {"documents": docs, "cursorAfter": _encode(cursor), "complete": cursor["done"],
-                "observedAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+        if pending:
+            cursor["pending"] = review.write(pending)
+        else:
+            cursor.pop("pending", None)
+        result = {"documents": docs, "cursorAfter": _encode(cursor), "complete": cursor["done"],
+                  "observedAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+        if issues or cursor.get("notBefore"):
+            result["reviewCode"] = issues[0] if issues and len(set(issues)) == 1 else "ZEN_FISCAL_PARTIAL_DOCUMENTS"
+        return result

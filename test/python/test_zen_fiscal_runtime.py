@@ -1,3 +1,4 @@
+from datetime import date
 import json
 from pathlib import Path
 import sqlite3
@@ -13,6 +14,8 @@ from painel_config import PanelController
 from questor_desktop import QuestorError
 from questor_runner import BATCHES, collect_questor_jobs
 from windows_agent import secret_key, write_json
+from zen_fiscal import ZenFiscal
+from zen_fiscal_archive import XmlArchive
 
 JOBS = "/v1/agent/questor/jobs?provider=zen_legacy"
 CNPJ = "11222333000181"
@@ -59,6 +62,15 @@ class ZenFiscalRuntimeTests(unittest.TestCase):
         return collect_questor_jobs({"provider": "zen_legacy"}, self.directory, self.central.call,
                                     clock=lambda: self.clock, log=lambda _level, _message, data: self.log.append(data), **opts)
 
+    def test_operator_request_releases_completed_poll_delay_only_in_enabled_window(self):
+        self.assertEqual(self.cycle(adapter=self.adapter)["delivered"], 1)
+        self.adapter.read_page.return_value["cursorAfter"] = "B"
+        self.assertEqual(self.cycle(adapter=self.adapter)["delivered"], 0)
+        self.central.job.update(syncRequested=True, inCollectionWindow=False)
+        self.assertEqual(self.cycle(adapter=self.adapter)["delivered"], 0)
+        self.central.job["inCollectionWindow"] = True
+        self.assertEqual(self.cycle(adapter=self.adapter)["delivered"], 1)
+
     def test_restart_delivers_same_accepted_batch_without_reopening_the_provider(self):
         self.central.drop_ack = True
         result = self.cycle(adapter=self.adapter)
@@ -71,11 +83,42 @@ class ZenFiscalRuntimeTests(unittest.TestCase):
         self.assertEqual(self.central.posts[0]["provider"], "zen_legacy")
         self.adapter.read_page.assert_called_once()
         events = [agente.telemetry(details) for details in self.log]
-        confirmed = [e for e in events if e is not None]
-        self.assertEqual(len(confirmed), 3)
-        self.assertTrue(all(e == confirmed[0] for e in confirmed))
+        self.assertEqual([e["status"] for e in events if e is not None], ["error", "success"])
+        confirmed = [e for e in events if e is not None and e["status"] == "success"]
         self.assertEqual((confirmed[0]["provider"], confirmed[0]["source"], confirmed[0]["batchId"]),
                          ("zen_legacy", "NFE", self.central.posts[0]["batchId"]))
+
+    def test_mixed_page_archives_valid_xml_and_replays_without_falsely_completing(self):
+        origin = "https://escritorio.example"
+        archive = XmlArchive(self.directory, origin)
+        adapter = ZenFiscal(origin, "token-teste", archive_xml=archive.save, cached_xml=archive.cached,
+                            today=lambda: date(2026, 7, 9), state_directory=self.directory)
+        key = "43260511222333000181550010000000171123456780"
+        xml = (f'<nfeProc><NFe><infNFe Id="NFe{key}"><ide><mod>55</mod><nNF>17</nNF></ide>'
+               f'<emit><CNPJ>{CNPJ}</CNPJ></emit><dest><CNPJ>00000000000191</CNPJ></dest>'
+               '</infNFe></NFe></nfeProc>').encode()
+        row = {"Id": "ok", "File": "xml-ok", "Key": key, "CnjpClient": CNPJ, "CnjpIssuer": CNPJ,
+               "CnpjRecipient": "00000000000191", "DateEmission": "2026-05-12", "Value": "20,21", "Canceled": "False"}
+        listing = {"items": [{**row, "Id": "pendente", "Key": key[:-1] + "9"}, row], "metaData": {
+            "TotalItemCount": 2, "HasNextPage": False, "PageSize": 20, "FirstItemOnPage": 1,
+            "LastItemOnPage": 2, "IsLastPage": True}}
+        adapter.transport.post = Mock(side_effect=[listing, xml])
+        self.central.drop_ack = True
+        result = self.cycle(adapter=adapter, max_pages=1)
+        self.assertEqual((result["queuedBatches"], result["failures"]), (1, 1))
+        batch, = self.central.posts
+        self.assertFalse(batch["complete"])
+        self.assertTrue(batch["cursorAfter"].startswith("zf2."))
+        self.assertEqual([doc["integrationRecordId"] for doc in batch["documents"]], ["ok"])
+        saved, = archive.path.rglob("*.xml")
+        self.assertEqual(saved.read_bytes(), xml)
+        self.assertFalse(any(e and e["status"] == "success" for e in map(agente.telemetry, self.log)))
+        self.clock += 61
+        self.central.job["inCollectionWindow"] = False
+        self.assertEqual(self.cycle(adapter_factory=lambda: self.fail("Reenvio deve usar o lote salvo"))["delivered"], 1)
+        self.assertEqual(self.central.posts, [batch, batch])
+        self.assertEqual(len(self.central.receipts), 1)
+        self.assertEqual(agente.telemetry(self.log[-1])["documents"], 1)
 
     def test_cursor_conflict_preserves_page_and_resumes_at_current_authoritative_cursor(self):
         send = self.central.call
@@ -129,7 +172,8 @@ class ZenFiscalRuntimeTests(unittest.TestCase):
         self.adapter.read_page.return_value["documents"] = [issue, cancellation]
         self.assertEqual(self.cycle(adapter=self.adapter)["delivered"], 1)
         self.assertEqual(self.central.posts[0]["documents"], [issue, cancellation])
-        self.assertEqual(agente.telemetry(self.log[0])["documents"], 1)
+        self.assertIsNone(agente.telemetry(self.log[0]))
+        self.assertEqual(agente.telemetry(self.log[1])["documents"], 1)
         self.clock += 3700
         self.adapter.read_page.return_value.update(documents=[issue, {**cancellation, "documentKey": key[:-1] + "1"}], cursorAfter="B")
         self.assertEqual(self.cycle(adapter=self.adapter)["failures"], 1)
@@ -191,5 +235,5 @@ class ZenFiscalRuntimeTests(unittest.TestCase):
         self.assertEqual((state["authorizedRegistrationJobs"], state["authorizedFiscalJobs"], state["authorizedJobs"]), (1, 1, 2))
         self.assertEqual((state["lastFiscalQuery"], state["lastFiscalQueryStatus"]), (NOW, "success"))
         self.assertEqual(state["xmlArchivePath"], str(self.directory / "XML-Questor"))
-        self.assertEqual(state["version"], "python-1.3")
+        self.assertEqual(state["version"], "python-1.4")
         self.assertNotIn("token-opaco", json.dumps(state))

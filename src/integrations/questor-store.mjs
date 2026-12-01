@@ -2,6 +2,7 @@ import { CTE_PARTIES } from '../api/cte-parties.mjs';
 import { ApiError } from '../api/validation.mjs';
 import { lockedAgentProfile } from '../api/agent-scope.mjs';
 import { acceptsFiscalProvider } from './agent-profiles.mjs';
+import { zenSyncSchema, zenReadiness, requestZenSync, zenRequests } from './questor-zen-control.mjs';
 import { scheduleAgentJob } from '../clients/agent-schedule.mjs';
 import { QUESTOR_MODELS, QUESTOR_PROVIDERS, questorDigest, questorDocumentKey, questorDocumentPresentation, validateQuestorBatch } from './questor-validation.mjs';
 
@@ -11,6 +12,7 @@ const eligible = client => client && client.active !== false && client.notesProv
 const fail = (status, code, message) => { throw new ApiError(status, code, message); };
 
 const schemas = [
+  zenSyncSchema,
   `CREATE TABLE IF NOT EXISTS platform_questor_cursors (
     company_cnpj CHAR(14) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     provider VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -108,6 +110,10 @@ export class QuestorStore {
     const [cursorRows] = await this.pool.execute(`SELECT company_cnpj,source,client_id,cursor_value,observed_at,completed_at FROM platform_questor_cursors
       WHERE provider=? AND company_cnpj IN (${permittedCnpjs.map(() => '?').join(',')})`, [provider, ...permittedCnpjs]);
     const cursors = new Map(cursorRows.map(row => [`${row.company_cnpj}:${row.source}:${row.client_id}`, row]));
+    const now = this.clock();
+    const requests = provider === 'zen_legacy' ? await zenRequests(this.pool, permittedCnpjs, now, agent.id) : [];
+    const requested = new Map(requests.filter(row => row.eligibleAgent && ['waiting','reading'].includes(row.state))
+      .map(row => [row.cnpj + ':' + row.clientId + ':' + row.source, row]));
     const jobs = [];
     for (const job of permitted) {
       const client = clients.get(job.companyCnpj);
@@ -115,11 +121,15 @@ export class QuestorStore {
       const profile = schedules?.get(job.companyCnpj) || {
         active: client.active, invoiceSchedule: client.invoiceSchedule, consumerSchedule: client.consumerSchedule, serviceInvoiceSchedule: client.serviceInvoiceSchedule,
       };
-      const scheduled = scheduleAgentJob(job, profile, this.clock());
+      const scheduled = scheduleAgentJob(job, profile, now);
+      const manual = profile.active && scheduled.schedule && scheduled.schedule.period !== 'disabled'
+        && requested.get(job.companyCnpj + ':' + client.id + ':' + job.source);
       // Exclude the old NSU fields: the provider cursor has separate semantics.
       jobs.push({ id: job.id, companyCnpj: job.companyCnpj, source: job.source, provider, enabled: true,
         cursor: cursor?.cursor_value || null, schedule: scheduled.schedule ?? null,
-        inCollectionWindow: scheduled.inCollectionWindow === true, lastObservedAt: iso(cursor?.observed_at), lastCompletedAt: iso(cursor?.completed_at) });
+        inCollectionWindow: scheduled.inCollectionWindow === true || Boolean(manual),
+        ...(manual ? {syncRequested:manual.state === 'waiting', manualWindowUntil:manual.expiresAt} : {}),
+        lastObservedAt: iso(cursor?.observed_at), lastCompletedAt: iso(cursor?.completed_at) });
     }
     return jobs;
   }
@@ -241,15 +251,19 @@ export class QuestorStore {
       FROM platform_questor_cursors WHERE company_cnpj=? AND client_id=? ORDER BY provider,source`, [document, client.id]);
     const [counts] = await this.pool.execute(`SELECT provider,source,COUNT(*) AS total FROM platform_questor_documents
       WHERE company_cnpj=? AND client_id=? GROUP BY provider,source`, [document, client.id]);
+    const streams = rows.map(row => ({ provider: row.provider, source: row.source, lastObservedAt: iso(row.observed_at), lastReceivedAt: iso(row.received_at),
+        lastCompletedAt: iso(row.completed_at), complete: Boolean(row.completed_at && iso(row.completed_at) >= iso(row.received_at)), receivedBatches: String(row.sequence_number),
+        totalDocuments: Number(counts.find(item => item.provider === row.provider && item.source === row.source)?.total || 0) }));
+    const zen = await zenReadiness(this.pool, client, streams, this.clock());
     return { selected: client.notesProvider === 'questor', provider: 'questor', company: { id: client.id, name: client.name, document },
       state: !eligible(client) ? 'not_selected' : rows.length ? 'received' : 'awaiting_agent',
-      streams: rows.map(row => ({ provider: row.provider, source: row.source, lastObservedAt: iso(row.observed_at), lastReceivedAt: iso(row.received_at),
-        lastCompletedAt: iso(row.completed_at), complete: Boolean(row.completed_at && iso(row.completed_at) >= iso(row.received_at)), receivedBatches: String(row.sequence_number),
-        totalDocuments: Number(counts.find(item => item.provider === row.provider && item.source === row.source)?.total || 0) })),
+      streams, zen,
       message: !eligible(client) ? 'Selecione o Questor no cadastro para habilitar esta origem.' : rows.length
         ? 'Metadados recebidos pelo agente Questor. A cobertura corresponde às consultas confirmadas na origem.'
         : 'Aguardando a configuração e a primeira sincronização do agente local Questor.' };
   }
+
+  requestSync(client, source, user) { return requestZenSync(this, client, source, user); }
 
   async decorateDocuments(companyCnpj, documents) {
     if (!documents.length) return [];

@@ -8,6 +8,7 @@ const navigation = [
   leaf('carteira', 'Minha Carteira', 'briefcase'),
   { label: 'Painel Tributário', heading: true, divider: true },
   leaf('clientes', 'Clientes', 'people'),
+  leaf('documentos-gob', 'Documentos do GOB', 'folder2-open'),
   group('fiscal-obrigacoes', 'Obrigações', 'list-task', [
     group('fiscal-obrigacoes-federal', 'Federal', 'buildings', [
       leaf('federal-dctfweb', 'DCTFWEB'),
@@ -109,9 +110,15 @@ export function fiscalCompanyTab(panelId) {
   return invoiceTabs[panelId] || 'painel-' + panelId;
 }
 
-export function fiscalCompanyUrl(key, panelId) {
+function validNoteKey(panel, value) {
+  return Object.hasOwn(invoiceTabs, panel) && (panel === 'notas-nfse'
+    ? /^(?:\d{50}|QNFSE_[a-f\d]{64})$/ : /^\d{44}$/).test(value || '');
+}
+
+export function fiscalCompanyUrl(key, panelId, noteKey) {
   if (!companyKey.test(String(key)) || !fiscalPanel(panelId)) return undefined;
-  return companyPath + encodeURIComponent(key) + (panelId === 'overview' ? '' : '/' + panelId);
+  const path = companyPath + encodeURIComponent(key) + (panelId === 'overview' ? '' : '/' + panelId);
+  return validNoteKey(panelId, noteKey) ? path + '?nota=' + encodeURIComponent(noteKey) : path;
 }
 
 const companyPath = '/setor/fiscal/empresas/';
@@ -119,13 +126,14 @@ const companyKey = /^(?:[a-z\d]{11,14}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})
 
 // Keep a single canonical path for each fiscal menu destination. The local
 // document search also has its own page, including the original period filter.
-export function fiscalCompanyTabUrl(key, tab = 'resumo', period, area) {
+export function fiscalCompanyTabUrl(key, tab = 'resumo', period, area, noteKey) {
   const panel = fiscalCompanyPanel(tab);
   if (!companyKey.test(String(key)) || !panel) return undefined;
   const path = tab === 'documentos' ? companyPath + encodeURIComponent(key) + '/documentos' : fiscalCompanyUrl(key, panel);
   const query = new URLSearchParams();
   if (period) { query.set('from', period.from); query.set('to', period.to); }
   if (area) query.set('aba', area);
+  if (validNoteKey(panel, noteKey)) query.set('nota', noteKey);
   return path + (query.size ? '?' + query : '');
 }
 
@@ -139,12 +147,17 @@ export function fiscalCompanyRoute(pathname, search = '') {
   if (!panel) return null;
   const tab = slug === 'documentos' ? slug : fiscalCompanyTab(panel);
   const query = new URLSearchParams(search || inlineSearch);
-  if ([...query.keys()].some(name => !['from', 'to', 'aba'].includes(name) || query.getAll(name).length !== 1)) return null;
+  if ([...query.keys()].some(name => !['from', 'to', 'aba', 'nota'].includes(name) || query.getAll(name).length !== 1)) return null;
   const area = query.get('aba');
   if (area && !['setor', 'whatsapp'].includes(area)) return null;
   if (query.has('aba') && !area) return null;
   const route = { view: 'client-fiscal', key, step: 'modulos', module: 'fiscal', tab, panel };
   if (area) route.area = area;
+  if (query.has('nota')) {
+    const value = query.get('nota');
+    if (!validNoteKey(panel, value)) return null;
+    route.noteKey = value;
+  }
   if (query.has('from') || query.has('to')) {
     const from = query.get('from'), to = query.get('to');
     if (!(slug === 'documentos' || Object.hasOwn(invoiceTabs, panel)) ||

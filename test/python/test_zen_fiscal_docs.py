@@ -162,6 +162,22 @@ class DocTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             normalize_qdrive_document("NFSE",CUSTOMER,original,Mock(side_effect=TimeoutError()))
 
+    def test_missing_original_xml_uses_verified_standard_copy_but_respects_provider_denials(self):
+        from zen_legacy import ZenLegacyError
+        for error_code in ["ZEN_LEGACY_UNAUTHORIZED", "ZEN_LEGACY_RATE_LIMIT", "ZEN_LEGACY_API_UNAVAILABLE"]:
+            fetch = Mock(side_effect=[ZenLegacyError(error_code), municipal_xml()])
+            with self.assertRaisesRegex(ZenLegacyError, error_code):
+                normalize_qdrive_document("NFSE", CUSTOMER, service_row(), fetch)
+            fetch.assert_called_once_with("xml-original")
+        fetch = Mock(side_effect=[ZenLegacyError("ZEN_FISCAL_XML_NOT_FOUND"), municipal_xml()])
+        invoice = normalize_qdrive_document("NFSE", CUSTOMER, service_row(), fetch)[0]
+        self.assertEqual(invoice["number"], "17")
+        self.assertEqual([call.args[0] for call in fetch.call_args_list], ["xml-original", "xml-standard"])
+
+    def test_unambiguous_brazilian_group_and_decimal_separators(self):
+        invoice = normalize_qdrive_document("NFE", CUSTOMER, dict(listing(), Value="1.234,56"))[0]
+        self.assertEqual(invoice["amountCents"], 123456)
+
     def test_service_amount_is_net_of_withholdings_and_large_xml_cents_are_exact(self):
         for xml in [national_xml("8"*50).replace(b"<infDPS>", b"<infDPS><valores><vServPrest><vServ>1200</vServ></vServPrest></valores>"),
                     municipal_xml().replace(b"<ValoresNfse>", b"<Servico><Valores><ValorServicos>1200</ValorServicos></Valores></Servico><ValoresNfse>")]:

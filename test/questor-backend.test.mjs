@@ -111,6 +111,8 @@ class Database {
       this.receipts.set([agent_id, batch_id].join(':'), { agent_id, batch_id, client_id, company_cnpj, provider, source, digest, cursor_after, document_count, sequence_number, observed_at, received_at, complete }); return ok;
     }
     if (sql.startsWith('SELECT source,document_key,provider,provider_document_id')) return [[...this.provenance.values()].filter(row => row.company_cnpj === params[0] && params.slice(1).includes(row.document_key))];
+    if (sql.startsWith('SELECT a.id,a.assignments,h.server_time')) return [[]];
+    if (sql.startsWith('SELECT r.company_cnpj,r.client_id,r.source,r.requested_at')) return [this.manualRequests || []];
     if (sql.startsWith('SELECT provider,source,sequence_number')) return [[...this.cursors.values()].filter(row => row.company_cnpj === params[0] && row.client_id === params[1])];
     if (sql.startsWith('SELECT provider,source,COUNT')) return [[...this.provenance.values()].map(row => ({ ...row, total: 1 }))];
     assert.fail('Unhandled SQL: ' + sql);
@@ -267,6 +269,41 @@ test('ZEN antigo concilia os mesmos documentos sem compartilhar cursor, recibos 
   db.agent.active = 0;
   await assert.rejects(db.store.jobs(db.agent,{assignedJobs:jobs,provider:zen}),{status:401});
   assert.equal(db.receipts.size,2);
+});
+
+test('o pedido libera somente CNPJ e modelo autorizado e mantém páginas parciais até conclusão ou expiração', async () => {
+  const db = new Database(), provider = 'zen_legacy';
+  db.agent.profile = db.agent.installationProfile = provider;
+  db.client.invoiceSchedule = {period:'night',time:'19:00'};
+  db.client.serviceInvoiceSchedule = {period:'night',time:'19:00'};
+  const assignedJobs = db.agent.assignments.map(job => ({...job,enabled:true}));
+  const poll = async () => Object.fromEntries((await db.store.jobs(db.agent,{assignedJobs,provider})).map(job => [job.source,job]));
+  const row = {company_cnpj:cnpj,client_id:company.id,source:'NFE',requested_at:db.now,prior_sequence:'0',pages:0,finished:0,agent_version:'python-1.3'};
+  db.manualRequests = [row];
+  let jobs = await poll();
+  assert.equal(jobs.NFE.inCollectionWindow,true);
+  assert.equal(jobs.NFE.syncRequested,true);
+  assert.equal(jobs.NFE.manualWindowUntil,'2026-12-01T13:06:00.000Z');
+  assert.equal(jobs.NFSE.inCollectionWindow,false);
+  row.pages = 1;
+  jobs = await poll();
+  assert.equal(jobs.NFE.inCollectionWindow,true);
+  assert.equal(jobs.NFE.syncRequested,false);
+  row.prior_sequence = '1';
+  assert.equal((await poll()).NFE.inCollectionWindow,false);
+  row.agent_version = 'python-1.4';
+  assert.equal((await poll()).NFE.inCollectionWindow,true);
+  row.finished = 1;
+  assert.equal((await poll()).NFE.inCollectionWindow,false);
+  row.finished = 0;
+  db.client.invoiceSchedule = {period:'disabled'};
+  assert.equal((await poll()).NFE.inCollectionWindow,false);
+  db.client.invoiceSchedule = {period:'night',time:'19:00'};
+  db.now = new Date(jobs.NFE.manualWindowUntil);
+  assert.equal((await poll()).NFE.inCollectionWindow,false);
+  db.now = new Date('2026-12-01T23:00:00Z');
+  assert.equal((await poll()).NFE.inCollectionWindow,true);
+  assert.equal((await poll()).NFE.manualWindowUntil,undefined);
 });
 
 test('migração do ZEN antigo amplia apenas colunas de provedor sem substituir notas ou cursores existentes', async () => {

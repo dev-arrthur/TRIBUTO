@@ -546,7 +546,9 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         check(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'limit');
         const source = query.get('source');
         check(source === null || ['NFE', 'NFCE', 'CTE', 'NFSE'].includes(source), 'source');
-        return send(res, 200, await store.listFiscalDocuments(permittedCompanyScope(user), companyCnpj, page, limit, { source }));
+        const search = (query.get('q') || '').trim();
+        check(search.length <= 160, 'q');
+        return send(res, 200, await store.listFiscalDocuments(permittedCompanyScope(user), companyCnpj, page, limit, { source, search }));
       }
       if (req.method === 'GET' && route === '/companies') {
         const companies = await store.listCompanies(permittedCompanyScope(user));

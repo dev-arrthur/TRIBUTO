@@ -872,6 +872,13 @@ test('Fiscal isola dados de NFS-e por empresa, filtra competência e respeita ac
   notes.forEach(note => store.documents.set(`${note.companyCnpj}:${note.nsu}`, { _id: `${note.companyCnpj}:${note.nsu}`, ...note, receivedAt: new Date() }));
   const listed = await request(url, '/v1/platform/fiscal/documents', { cookie });
   assert.deepEqual(listed.body.documents.map(x => x.companyCnpj), [CNPJ_A, CNPJ_A]);
+  let parameters;
+  store.listFiscalDocuments = async (...args) => { parameters = args; return { documents: [], page: 1, hasMore: false }; };
+  const scoped = await request(url, '/v1/platform/fiscal/documents?source=CTE&q=%20empresa%20', { cookie });
+  assert.equal(scoped.status, 200);
+  assert.deepEqual(parameters, [[CNPJ_A], null, 1, 50, { source: 'CTE', search: 'empresa' }]);
+  assert.equal((await request(url, '/v1/platform/fiscal/documents?q=' + 'a'.repeat(161), { cookie })).status, 400);
+  assert.equal((await request(url, '/v1/platform/fiscal/documents?companyCnpj=' + CNPJ_B, { cookie })).status, 403);
   const query = await request(url, `/v1/platform/companies/${CNPJ_A}/nfse?month=2026-09&role=issued&status=active&page=1&limit=50`, { cookie });
   assert.equal(query.status, 200);
   assert.deepEqual(query.body.documents.map(x => x.documentKey), ['A'.repeat(50)]);

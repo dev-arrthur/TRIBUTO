@@ -217,7 +217,7 @@ test('o armazenamento recusa documento ou conta remota divergente e não altera 
   const db = new MemorySql(), job = await db.start();
   await db.store.initialize();
   const schemas = db.trace.filter(entry => entry.startsWith('CREATE TABLE'));
-  assert.equal(schemas.length, 3);
+  assert.equal(schemas.length, 6);
   assert.ok(schemas.every(sql => /platform_gob_/.test(sql) && !/DROP|ALTER/.test(sql)));
   await assert.rejects(db.store.stagePage(job, entity, { generation: randomUUID(), records: records(), total: 3, offset: 0, queriedAt: db.now.toISOString() }, { ...account, sicCode: '11222333000262' }), { code: 'GOB_SCOPE_UNVERIFIED' });
   assert.equal(db.records.size, 0);
@@ -274,4 +274,16 @@ test('desativar consultas durante uma página em andamento impede sua publicaç�
   assert.equal(db.job.state, 'cancelled');
   assert.equal(db.snapshots.size, 0);
   assert.deepEqual(await db.store.enqueue({ ...company, gobSchedule: { enabled: true } }, { reason: 'schedule' }), { queued: false, state: 'cancelled' });
+});
+
+test('snapshot publicado preserva as referências verificadas sem incluir campos extras ou credenciais', async () => {
+  const db = new MemorySql(), job = await db.start();
+  const record = { ...records()[0], attachmentsChecked: true,
+    attachments: [{ id: 'anexo-verificado', name: 'certidao.pdf', path: 'dado-interno' },
+      { id: 'pfx', name: 'credencial.pfx' }, { name: 'arquivo-sem-id.pdf' }] };
+  await publish(db, job, randomUUID(), [record]);
+  const data = await db.store.read(company, { entity, obligation: 11 }, { page: 1, limit: 25 });
+  assert.deepEqual(data.records[0].attachments, [{ id: 'anexo-verificado', name: 'certidao.pdf' }]);
+  assert.equal(data.records[0].attachmentsChecked, true);
+  assert.doesNotMatch(JSON.stringify([...db.records.values()]), /dado-interno|credencial.pfx/);
 });

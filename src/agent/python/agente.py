@@ -23,7 +23,7 @@ from uuid import UUID, uuid4
 
 from windows_agent import AlreadyRunning, SecretStore, SetupError, scheduled_task, secret_key, single_instance, state_directory, write_json
 
-VERSION = "python-1.3"
+VERSION = "python-1.4"
 BASE = Path(__file__).resolve().parent
 HEARTBEAT = "/v1/agent/heartbeat"
 ACTIVATE = "/v1/agent/activate"
@@ -170,7 +170,10 @@ def telemetry(details):
     if (provider not in ("desktop", "zen_legacy") or not isinstance(company, str)
             or not re.fullmatch(r"[0-9]{14}", company) or source not in ("NFE", "NFCE", "NFSE", "CTE")):
         return None
-    if kind not in ("read", "acknowledged", "failed"):
+    # No Q-Drive a leitura local precede o commit no Fiscal. O sinal de sucesso
+    # precisa vir do recibo do mesmo lote, inclusive depois de um reenvio.
+    allowed = ("acknowledged", "failed", "delivery_failed") if provider == "zen_legacy" else ("read", "acknowledged", "failed")
+    if kind not in allowed:
         return None
     success = kind in ("read", "acknowledged")
     batch = details.get("batchId", "")
@@ -379,7 +382,8 @@ class Supervisor:
             with self.config_lock:
                 origin, token = zen_credentials(self.directory, self.store, "zen_legacy")
             archive = XmlArchive(self.directory, origin=origin)
-            return ZenFiscal(origin, token, archive_xml=archive.save, cached_xml=archive.cached, should_stop=self.should_pause)
+            return ZenFiscal(origin, token, archive_xml=archive.save, cached_xml=archive.cached, should_stop=self.should_pause,
+                            state_directory=self.directory)
 
         stats = collect_questor_jobs({"provider": "zen_legacy"}, self.directory, self.central.call,
                                      log=self.log, adapter_factory=adapter, should_stop=self.should_pause,

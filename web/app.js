@@ -328,7 +328,7 @@ function withBusy(button, busy, message = 'Aguarde...') {
   }
 }
 async function request(path, { method = 'GET', body, signal, responseType = 'json' } = {}) {
-  const headers = { Accept: responseType === 'blob' ? 'application/zip' : 'application/json' };
+  const headers = { Accept: responseType === 'blob' ? 'application/zip' : responseType === 'attachment' ? '*/*' : 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (!['GET', 'HEAD'].includes(method) && state.session?.csrfToken) headers['X-CSRF-Token'] = state.session.csrfToken;
   let response;
@@ -336,6 +336,10 @@ async function request(path, { method = 'GET', body, signal, responseType = 'jso
     response = await fetch(`${API}${path}`, { method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body), signal, redirect: 'error' });
   } catch {
     throw new Error('A plataforma não respondeu. Verifique sua conexão e tente novamente.');
+  }
+  if (response.ok && responseType === 'attachment') {
+    if (!/^attachment(?:;|$)/i.test(response.headers.get('Content-Disposition') || '')) throw new Error('A plataforma não entregou o arquivo solicitado.');
+    return response;
   }
   if (response.ok && responseType === 'blob') {
     if (!response.headers.get('Content-Type')?.toLowerCase().includes('application/zip')) throw new Error('O servidor não entregou o instalador ZIP.');
@@ -436,7 +440,7 @@ function viewFromLocation() {
 
 function viewUrl(view) {
   const company = parseCompanyRoute(view);
-  if (company?.view === 'client-fiscal') return fiscalCompanyTabUrl(company.key, company.tab, company.period, company.area);
+  if (company?.view === 'client-fiscal') return fiscalCompanyTabUrl(company.key, company.tab, company.period, company.area, company.noteKey);
   if (view === 'chamados') return '/chamados';
   if (view === 'agents') return SECTOR_PREFIX + 'tecnologia?painel=' + AGENT_OVERVIEW;
   if (view === 'maxhub') return location.pathname === MAXHUB_PATH ? MAXHUB_PATH : legacyMaxHubUrl(location.hash.slice(1)) || MAXHUB_PATH;
@@ -946,7 +950,7 @@ function showFiscalPanel(panel) {
     document.title = area.label + ' · Fiscal | Central Maximum';
     if (!closeFiscalArea) {
       fiscalAreaPanel = panel;
-      closeFiscalArea = !['clientes', 'certificados'].includes(panel) && canUse('fiscal', 'fiscalDocumentsRead')
+      closeFiscalArea = !panel.startsWith('notas-') && !['clientes', 'certificados'].includes(panel) && canUse('fiscal', 'fiscalDocumentsRead')
         ? mountGobFiscalPortfolio($('fiscalArea'), { panel, request, fiscalCompanyUrl, onUnauthorized: displayError })
         : mountFiscalArea($('fiscalArea'), {
         panel: area, request, clientUrl, canOpenClients: canResource('clients'),
@@ -1497,12 +1501,12 @@ function showCompanyFiscalPanel(panel, fallbackRoute) {
   if (current?.view === 'client-fiscal' && current.key !== fallbackRoute.key) { closeFiscalWorkspace(); return; }
   const route = current?.view === 'client-fiscal' && current.key === fallbackRoute.key ? current : fallbackRoute;
   state.clientRoute = route;
-  const selection = [route.key, panel, route.tab, route.period?.from, route.period?.to].join('|');
+  const selection = [route.key, panel, route.tab, route.period?.from, route.period?.to, route.noteKey].join('|');
   if (fiscalCompanySelection === selection && disposeFiscalWorkspace) return;
   closeFiscalWorkspace();
   fiscalCompanySelection = selection;
   disposeFiscalWorkspace = mountFiscalCompanyWorkspace($('view-client-fiscal'), {
-    key: route.key, panel, tab: route.tab, period: route.period, request, admin: isAdmin(),
+    key: route.key, panel, tab: route.tab, period: route.period, noteKey: route.noteKey, request, admin: isAdmin(),
     canReadWork: canUse('fiscal', 'workItemRead'), onSessionExpired: displayError,
     onNavigate: value => sectorNavigation.selectPanel(value),
     onCompany: company => {

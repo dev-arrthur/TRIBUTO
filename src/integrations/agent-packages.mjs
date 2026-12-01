@@ -39,7 +39,7 @@ const SCHEMA = [
 const ARTIFACTS = [
   ...[
     'agente.py', 'windows_agent.py', 'questor_desktop.py', 'questor_runner.py', 'zen.py', 'zen_legacy.py',
-    'zen_fiscal.py', 'zen_fiscal_docs.py', 'zen_fiscal_archive.py',
+    'zen_fiscal.py', 'zen_fiscal_docs.py', 'zen_fiscal_review.py', 'zen_fiscal_archive.py',
     'local_panel.py', 'painel_config.py', 'zen_panel_test.py', 'panel.html', 'panel.css', 'panel.js',
     'Iniciar.cmd', 'LEIA-ME.txt',
   ].map(name => [name, '../agent/python/' + name]),

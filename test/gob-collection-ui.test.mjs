@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { gobFileExport, mountGobFileIndex } from '../web/gob-file-index.js';
 import { mountGobCollectionStatus, mountGobFiscal, gobScheduleLabel } from '../web/gob-fiscal.js';
 
 class Element {
@@ -16,6 +17,7 @@ class Element {
   prepend(...items) { this.children.unshift(...items); }
   replaceChildren(...items) { this.children = items; }
   setAttribute(name, value) { this.attributes[name] = String(value); }
+  removeAttribute(name) { delete this[name]; delete this.attributes[name]; }
   addEventListener(type, callback) { this.listeners[type] = callback; }
   querySelector(selector) { return descendants(this).find(node => node.tagName === selector); }
   get childElementCount() { return this.children.length; }
@@ -190,4 +192,178 @@ test('ocultar a página ou sair cancela a consulta e impede uma resposta tardia 
   await settled();
   assert.equal(root.childElementCount, 0);
   assert.equal(listeners.get('visibilitychange').size, 0);
+});
+
+test('anexos verificados usam somente rotas da empresa e o download preserva os bytes e o nome do servidor', async t => {
+  const { root, document } = documentFor(t);
+  const calls = [], downloads = [];
+  const originalCreateElement = document.createElement.bind(document);
+  document.createElement = name => {
+    const node = originalCreateElement(name);
+    if (name === 'a') {
+      node.click = () => downloads.push({ url: node.href, name: node.download });
+      node.remove = () => {};
+    }
+    return node;
+  };
+  document.body = new Element('body');
+  const records = [{ id: 'parent1', entity: 'CndFederal', fields: [], attachmentsChecked: true, attachments: [
+    { id: 'pdf1', name: 'Certidão.pdf', url: 'https://exemplo.invalido/arquivo' },
+    { id: 'txt1', name: 'Relatório.txt' },
+    { id: '../outro', name: 'Fora.pdf' }, { id: 'private', name: 'Chave.pfx' },
+  ] }];
+  const base = '/fiscal/gob/companies/' + company.document + '/cnd-federal/records/parent1/attachments';
+  const close = mountGobFiscal(root, { key: company.document, panel: 'cnd-federal', request: async (path, options) => {
+    calls.push([path, options]);
+    if (options.responseType === 'attachment') return new Response('%PDF-conteudo-original', {
+      headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': "attachment; filename*=UTF-8''Certid%C3%A3o%20original.pdf" } });
+    return { configured: true, status: 'success', company, link, records };
+  } });
+  await settled();
+  assert.equal(descendants(root).find(node => node.className === 'gob-attachment-count').textContent, '2 anexos');
+  assert.deepEqual(descendants(root).filter(node => node.tagName === 'a').map(node => node.href), ['/v1/platform' + base + '/pdf1?view=1']);
+  const save = descendants(root).find(node => node.attributes['aria-label'] === 'Baixar Certidão.pdf');
+  await save.listeners.click();
+  assert.equal(calls.at(-1)[0], base + '/pdf1');
+  assert.equal(calls.at(-1)[1].responseType, 'attachment');
+  assert.equal(downloads[0].name, 'Certidão original.pdf');
+  assert.equal(await (await fetch(downloads[0].url)).text(), '%PDF-conteudo-original');
+  URL.revokeObjectURL(downloads[0].url);
+  close();
+});
+
+test('um snapshot antigo busca seus anexos no registro escolhido e permite repetir após uma falha', async t => {
+  const { root } = documentFor(t);
+  const calls = [];
+  const records = [{ id: 'old1', entity: 'CndFederal', fields: [], attachments: [] }];
+  const base = '/fiscal/gob/companies/' + company.document + '/cnd-federal/records/old1/attachments';
+  const close = mountGobFiscal(root, { key: company.document, panel: 'cnd-federal', request: async path => {
+    calls.push(path);
+    if (path !== base) return { configured: true, status: 'success', cached: true, company, link, records };
+    if (calls.length === 2) throw Object.assign(new Error(), { status: 404 });
+    return { attachments: [{ id: 'recover1', name: 'Certidão salva.pdf' }] };
+  } });
+  await settled();
+  assert.equal(calls.length, 1);
+  const consult = descendants(root).find(node => node.textContent === 'Consultar anexos');
+  await consult.listeners.click();
+  assert.equal(consult.disabled, false);
+  assert.ok(descendants(root).some(node => node.textContent.includes('não está mais disponível')));
+  await consult.listeners.click();
+  assert.deepEqual(calls.slice(1), [base, base]);
+  assert.equal(consult.hidden, true);
+  assert.ok(descendants(root).some(node => node.textContent === 'Certidão salva.pdf'));
+  assert.equal(descendants(root).find(node => node.tagName === 'a').href, '/v1/platform' + base + '/recover1?view=1');
+  close();
+});
+
+test('consulta tardia de documentos é abortada ao sair da empresa', async t => {
+  const { root } = documentFor(t);
+  let reply, signal;
+  const close = mountGobFiscal(root, { key: company.document, panel: 'cnd-federal', request: async (path, options) => {
+    if (!path.endsWith('/attachments')) return { status: 'success', records: [{ id: 'old', fields: [] }] };
+    signal = options.signal;
+    return new Promise(resolve => { reply = resolve; });
+  } });
+  await settled();
+  const pending = descendants(root).find(node => node.textContent === 'Consultar anexos').listeners.click();
+  close();
+  assert.equal(signal.aborted, true);
+  reply({ attachments: [{ id: 'late', name: 'Tardio.pdf' }] });
+  await pending;
+  assert.equal(root.childElementCount, 0);
+});
+
+const sourceFile = n => ({ id: 'file' + n, name: 'Certidão.pdf', panelId: 'cnd-federal', recordId: 'registro' + n, label: 'CND Federal', entity: 'CndFederal' });
+const indexFixture = (files, page, extra = {}) => ({ files: files.slice(25 * (page - 1), 25 * page),
+  pagination: { page, limit: 25, total: files.length, hasMore: files.length > page * 25 }, status: files.length ? 'available' : 'empty', ...extra });
+
+test('índice de arquivos permite paginar, consultar registros antigos e salvar os originais da empresa em ZIP', async t => {
+  const { root } = documentFor(t), requests = [], files = Array.from({ length: 26 }, (_, i) => sourceFile(i + 1));
+  const find = caption => descendants(root).find(item => item.textContent === caption);
+  const close = mountGobFileIndex(root, { key: company.document, company, request: async (path, options) => {
+    requests.push(path);
+    if (options.responseType !== 'attachment') return indexFixture(files, Number(new URL(path, 'http://local').searchParams.get('page')), { needsRefresh: true });
+    return new Response('%PDF-' + path.split('/').at(-1));
+  } });
+  await settled();
+  assert.ok(find('26 documentos disponíveis'));
+  assert.equal(find('Abrir CND Federal').href, '/setor/fiscal/empresas/' + company.document + '/cnd-federal');
+  assert.equal(find('Ver coleta da empresa').href, '/setor/fiscal/empresas/' + company.document);
+  assert.ok(find('CND Federal · Registro registro1'));
+  await find('Próxima').listeners.click(); await settled();
+  assert.ok(find('CND Federal · Registro registro26'));
+  await find('Exportar em ZIP').listeners.click();
+  assert.ok(find('ZIP pronto · 26 de 26 documentos preparados.'));
+  const download = find('Baixar ZIP');
+  assert.equal(download.download, 'GOB-' + company.document + '-parte-001.zip');
+  assert.equal(requests.filter(path => path.includes('/attachments/')).length, 26);
+  assert.ok(requests.every(path => path.startsWith('/fiscal/gob/companies/' + company.document + '/')));
+  const bytes = Buffer.from(await (await fetch(download.href)).arrayBuffer());
+  assert.equal(bytes.readUInt16LE(bytes.length - 12), 26);
+  assert.ok(bytes.includes(Buffer.from('registro-registro26/00026-Certidão.pdf')));
+  assert.ok(bytes.includes(Buffer.from('%PDF-file26')));
+  close();
+});
+
+test('exportação divide os arquivos em ZIPs válidos e retoma a partir do arquivo que falhou', async () => {
+  const files = Array.from({ length: 28 }, (_, i) => sourceFile(i + 1)), calls = [];
+  let firstAttempt = true;
+  const read = gobFileExport('/fiscal/gob/companies/' + company.document, async (path, options) => {
+    if (options.responseType !== 'attachment') return indexFixture(files, Number(new URL(path, 'http://local').searchParams.get('page')));
+    const id = path.split('/').at(-1);
+    calls.push(id);
+    if (id === 'file2' && firstAttempt) { firstAttempt = false; throw new Error('temporário'); }
+    return new Response(id, { headers: { 'Content-Disposition': "attachment; filename*=UTF-8''Certid%C3%A3o.pdf" } });
+  }, new AbortController().signal, () => {}, { volumeBytes: 1000000, volumeFiles: 12 });
+  await assert.rejects(read(), /temporário/);
+  const entries = [];
+  for (let part = 0; part < 3; part++) {
+    const volume = await read();
+    const bytes = Buffer.from(await volume.blob.arrayBuffer());
+    assert.equal(volume.part, part + 1);
+    assert.equal(volume.last, part === 2);
+    assert.equal(bytes.readUInt32LE(bytes.length - 22), 0x06054b50);
+    const count = bytes.readUInt16LE(bytes.length - 12);
+    assert.equal(count, [12, 12, 4][part]);
+    let offset = 0;
+    for (let index = 0; index < count; index++) {
+      assert.equal(bytes.readUInt32LE(offset), 0x04034b50);
+      const nameLength = bytes.readUInt16LE(offset + 26);
+      const size = bytes.readUInt32LE(offset + 22);
+      const start = offset + 30 + nameLength;
+      assert.match(bytes.toString('utf8', offset + 30, start), /^cnd-federal\/registro-registro\d+\/\d{5}-Certidão\.pdf$/);
+      entries.push(bytes.toString('utf8', start, start + size));
+      offset = start + size;
+    }
+    assert.equal(bytes.readUInt32LE(offset), 0x02014b50);
+  }
+  assert.equal(await read(), null);
+  assert.deepEqual(entries, files.map(file => file.id));
+  assert.deepEqual(calls.slice(0,4), ['file1', 'file2', 'file2', 'file3']);
+});
+
+test('índice inconsistente ou repetido não é marcado como exportado', async () => {
+  const files = [sourceFile(1), { ...sourceFile(1), recordId: 'outroRegistro' }];
+  const read = gobFileExport('/fiscal/gob/companies/' + company.document, async (_path, options) =>
+    options.responseType ? new Response('%PDF-1') : indexFixture(files, 1), new AbortController().signal, () => {});
+  await assert.rejects(read(), { code: 'GOB_INDEX_CHANGED' });
+});
+
+test('registro já conferido permite examinar nomes de campos no GOB sem exibir seus valores', async t => {
+  const { root } = documentFor(t), calls = [];
+  const close = mountGobFiscal(root, { key: company.document, panel: 'cnd-federal', request: async path => {
+    calls.push(path);
+    return path.endsWith('?examinar=1') ? { attachments: [], attachmentFields: [
+      { field: 'arquivoPdf', type: 'texto', populated: true, value: 'NAO-EXIBIR' },
+      { field: 'token', type: 'texto', populated: true },
+    ] } : { configured: true, status: 'success', company, link, records: [{ id: 'pai', entity: 'CndFederal', attachmentsChecked: true, attachments: [] }] };
+  } });
+  await settled();
+  const examine = descendants(root).find(node => node.textContent === 'Examinar campos no GOB');
+  await examine.listeners.click();
+  assert.ok(calls.at(-1).endsWith('/cnd-federal/records/pai/attachments?examinar=1'));
+  assert.ok(descendants(root).some(node => node.textContent === 'arquivoPdf · texto · preenchido'));
+  assert.ok(!descendants(root).some(node => /token|NAO-EXIBIR/.test(node.textContent)));
+  close();
 });

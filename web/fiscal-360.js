@@ -88,7 +88,7 @@ export function mountFiscal360(root, { key, snapshot: startingSnapshot, request,
   const providerCopy = el('div');
   providerCopy.append(el('h2', 'Consultas fiscais no GOB'), el('p', 'Consulte os registros de cada área sem sair da empresa.'));
   const providerStatus = el('span', 'Verificando integração…', 'f360-badge');
-  providerHead.append(providerCopy, providerStatus);
+  providerHead.append(providerCopy, navigate('Documentos do GOB', 'documentos-gob', 'button button-quiet'), providerStatus);
   const providerMessage = el('p', null, 'f360-source-note');
   const account = el('div', null, 'f360-gob-account');
   const categoryGrid = el('div', null, 'f360-query-grid');

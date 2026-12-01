@@ -31,6 +31,13 @@ O agente usa o mesmo token e a mesma origem HTTPS da instalação já ativada. C
 
 A varredura inicial cobre períodos de emissão do ano atual até 01/01/2000. Os ciclos seguintes voltam ao período mais recente com 30 dias de sobreposição e repetem a leitura do acervo após sete dias da última conclusão histórica. Recibos e cursores são independentes por CNPJ, modelo e provedor. A listagem é filtrada por inscrição do cliente, datas de emissão e paginação. O arquivo completo vem da operação de leitura `obterxmlporids`. A API pode apresentar notas canceladas sem arquivo de emissão disponível. O CNPJ, o modelo e a identidade do documento são conferidos antes da entrega. Para NFS-e, o valor é líquido, como nas notas de serviço já recebidas pelo ADN. As operações de importação, edição e cancelamento disponibilizadas pela Questor não fazem parte deste fluxo.
 
+### Quando a nota aparece no Q-Drive e ainda falta no Fiscal
+
+1. Em **Tecnologia → Agentes → Gerenciar**, abra o agente ZEN antigo e confira se o CNPJ tem vínculos para os modelos necessários. O vínculo **Cadastro de empresas** consulta o CRM.
+2. Na ficha da empresa, confirme **Questor · Desktop ou ZEN antigo** e o horário de cada modelo. **Fiscal → Notas Fiscais** permite buscar a nota pelo número ou pela chave e consultar sua origem.
+3. Em **Coleta pelo ZEN antigo**, confira o último sinal e o último recebimento do modelo. Com o agente online e permissão de edição fiscal, clique em **Consultar agora** no modelo desejado. Uma janela avulsa de até cinco minutos libera a leitura desse CNPJ e modelo mesmo fora do horário recorrente. O painel informa quantos lotes chegaram no intervalo. A janela termina quando a consulta é concluída ou quando o prazo expira. Cada página recebida fica disponível, e a próxima coleta continua do ponto salvo. O agente **1.3** aceita esse comando para iniciar a primeira carga quando o modelo ainda não tem cursor nem recebimentos. Para novas solicitações depois da primeira página, use o **1.4**. A agenda do modelo precisa estar habilitada.
+4. Quando o Q-Drive fornece um documento inconsistente, o agente 1.4 separa a pendência, continua a coleta dos documentos válidos e registra a ocorrência. Compare empresa, modelo e nota com o Q-Drive e acompanhe o resultado em **Agentes → Informações**.
+
 ## 1. Descobrir a instalação real do Desktop
 
 A primeira coleta depende da homologação das rotinas fiscais do nWeb no servidor do escritório. A cobertura de notas depende dos modelos, filtros e períodos disponíveis nessas rotinas. O agente envia metadados por HTTPS à Central e preserva os arquivos fiscais no sistema de origem.
