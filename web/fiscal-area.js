@@ -14,7 +14,7 @@ function action(label, callback) {
   return button;
 }
 
-export function mountFiscalArea(root, { panel, request, canRead, canReadWork, admin, clientUrl, goTo, onUnauthorized }) {
+export function mountFiscalArea(root, { panel, request, canRead, canReadWork, canOpenClients, clientUrl, goTo, onUnauthorized }) {
   let closed = false, controller, timer, page = 1;
   const certificates = panel.id === 'certificados';
   const directory = certificates || panel.id === 'clientes';
@@ -55,8 +55,8 @@ export function mountFiscalArea(root, { panel, request, canRead, canReadWork, ad
   search.append(element('span', 'sr-only', 'Buscar empresa por nome ou CNPJ'), input);
   const refresh = action('Atualizar', () => load());
   toolbar.append(search, refresh);
-  if (admin) {
-    const manage = element('a', 'button button-quiet', 'Gerenciar clientes');
+  if (canOpenClients) {
+    const manage = element('a', 'button button-quiet', 'Empresas e Clientes');
     manage.href = '/home#companies';
     toolbar.append(manage);
   }

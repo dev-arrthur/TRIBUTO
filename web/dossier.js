@@ -486,9 +486,9 @@ export function mountDossierAdmin(root, {
     newTab.rel = 'noopener noreferrer';
     actions.append(newTab);
     if (canEdit && !dossier.archivedAt) {
-        const edit = button('Editar dados');
-        edit.addEventListener('click', () => openForm(dossier));
-        actions.append(edit);
+      const edit = button('Editar dados');
+      edit.addEventListener('click', () => openForm(dossier));
+      actions.append(edit);
     }
     if (canDelete) {
       const archive = button(dossier.archivedAt ? 'Restaurar dossiê' : 'Arquivar dossiê');

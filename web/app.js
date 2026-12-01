@@ -370,7 +370,7 @@ function showPageAgenda(host, module) {
   }
 }
 function canResource(resource, action = 'read', sector) { return resourceAllowed(state.session, resource, action, sector); }
-function canImportCompanyCsv() { return isAdmin() && canResource('clients','read') && canResource('clients','create') && canResource('clients','edit'); }
+function canImportCompanyCsv() { return isAdmin() && canResource('clients', 'read') && canResource('clients', 'create') && canResource('clients', 'edit'); }
 function isAdmin() { return state.session?.user?.role === 'admin'; }
 function grantFor(module) {
   if (isAdmin()) return 'manage';
@@ -451,7 +451,7 @@ function setPortalContext(view) {
   const profileSector = assignedSectors.length === 1 ? assignedSectors[0].label
     : isAdmin() ? 'Administração'
       : assignedSectors.length > 1 ? 'Multissetorial' : 'Central Maximum';
-  const companyWorkspace = view === 'companies' || view === 'client-detail' || (view === 'company-detail' && isAdmin());
+  const companyWorkspace = view === 'companies' || view === 'client-detail' || (view === 'company-detail' && isAdmin() && canResource('clients'));
   const label = view === 'dossies' ? 'Dossiês' : companyWorkspace ? 'Empresas & Clientes' : view === 'chamados' ? 'Chamados de TI' : view === 'maxhub' ? 'MaxHub' : currentSector?.label || profileSector;
   $('portalSector').textContent = label;
   $('portalSector').title = label;
@@ -643,7 +643,7 @@ function applySession(session) {
   if (canResource('clients')) companiesLink.href = viewUrl('companies');
   else if (canReadFiscalDocuments) companiesLink.href = viewUrl('fiscal') + '?painel=carteira';
   else companiesLink.removeAttribute('href');
-  $('fiscalAllCompanies').hidden = !isAdmin();
+  $('fiscalAllCompanies').hidden = !canResource('clients');
   $('newAgentButton').hidden = !isAdmin();
   $('storageOverview').hidden = !isAdmin();
   $('homeAgentHealthCard').hidden = !isAdmin();
@@ -793,7 +793,7 @@ function navigate(view, { replace = false } = {}) {
   const viewId = `view-${state.view}`;
   for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== viewId;
   const activeView = state.view === 'client-fiscal' ? 'fiscal'
-    : state.view === 'client-detail' || (state.view === 'company-detail' && isAdmin()) ? 'companies'
+    : state.view === 'client-detail' || (state.view === 'company-detail' && isAdmin() && canResource('clients')) ? 'companies'
     : state.view === 'company-detail' ? 'fiscal' : state.view;
   for (const button of document.querySelectorAll('.nav-link')) {
     const current = button.dataset.view === activeView;
@@ -949,7 +949,7 @@ function showFiscalPanel(panel) {
       closeFiscalArea = !['clientes', 'certificados'].includes(panel) && canUse('fiscal', 'fiscalDocumentsRead')
         ? mountGobFiscalPortfolio($('fiscalArea'), { panel, request, fiscalCompanyUrl, onUnauthorized: displayError })
         : mountFiscalArea($('fiscalArea'), {
-        panel: area, request, clientUrl, admin: isAdmin(),
+        panel: area, request, clientUrl, canOpenClients: canResource('clients'),
         canRead: canUse('fiscal', 'fiscalDocumentsRead'), canReadWork: canUse('fiscal', 'workItemRead'),
         goTo: value => sectorNavigation.selectPanel(value), onUnauthorized: displayError,
       });
@@ -1379,7 +1379,7 @@ async function loadCompanies() {
   state.companies = Array.isArray(data.companies) ? data.companies : [];
   renderFiscalCompanyQuickList();
   if (state.view === 'company-detail') {
-    if (!state.companies.some((company) => company.cnpj === state.selectedCompanyCnpj)) navigate(isAdmin() ? 'companies' : 'fiscal');
+    if (!state.companies.some((company) => company.cnpj === state.selectedCompanyCnpj)) navigate(canResource('clients') ? 'companies' : 'fiscal');
     else updateCompanyHeading();
   }
   for (const id of ['workItemCompany', 'fiscalCompanyFilter', 'fiscalWorkCompany']) fillCompanySelect($(id), id !== 'workItemCompany');
@@ -2076,7 +2076,7 @@ async function createWorkItem(event) {
 }
 function updateCompanyHeading() {
   const company = state.companies.find((item) => item.cnpj === state.selectedCompanyCnpj);
-  $('backToCompanies').textContent = isAdmin() ? '← Voltar à ficha administrativa' : '← Voltar ao Fiscal';
+  $('backToCompanies').textContent = isAdmin() && canResource('clients') ? '← Voltar à ficha administrativa' : '← Voltar ao Fiscal';
   $('companyDetailTitle').textContent = company?.name || cnpjLabel(state.selectedCompanyCnpj);
   $('companyDetailCnpj').textContent = `CNPJ ${cnpjLabel(state.selectedCompanyCnpj)} · Consulta fiscal da carteira`;
 }
@@ -2324,7 +2324,7 @@ function setupEvents() {
   $('fiscalPortfolioNext').addEventListener('click', () => { fiscalPortfolioPage++; renderFiscalCompanyQuickList(); });
   $('fiscalCompanyFilter').addEventListener('change', () => void loadFiscalDocuments().catch(displayError));
   $('backToCompanies').addEventListener('click', () => {
-    if (isAdmin()) location.href = state.companyReturnUrl;
+    if (isAdmin() && canResource('clients')) location.href = state.companyReturnUrl;
     else navigate('fiscal');
   });
   $('nfseCompareButton').addEventListener('click', () => void loadCompanySummary(state.selectedCompanyCnpj).catch(displayError));
@@ -2348,7 +2348,7 @@ function setupEvents() {
     void loadCompanyDocuments(state.selectedCompanyCnpj).catch(displayError);
   });
   $('newCompanyButton').addEventListener('click', () => { if (canResource('clients', 'create')) clientWizard.open(); });
-  $('clientEditButton').addEventListener('click', () => { if (activeClient && canResource('clients','edit')) clientWizard.open(activeClient.client); });
+  $('clientEditButton').addEventListener('click', () => { if (activeClient && canResource('clients', 'edit')) clientWizard.open(activeClient.client); });
   $('clientAccessSearch').addEventListener('input', renderClientAccess);
   $('clientLinkButton').addEventListener('click', showClientLink);
   $('clientCopyLink').addEventListener('click', () => void copyClientLink());

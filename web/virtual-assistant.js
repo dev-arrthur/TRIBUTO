@@ -1,3 +1,5 @@
+import { resourceAllowed } from './resource-permissions.js';
+
 const TOPICS = [
   {
     id: 'documents', label: 'Documentos da empresa', matches: /document|nota|nf.?e|nfc|ct.?e|cnd|certid|pend[eê]ncia|certificado/i,
@@ -34,7 +36,10 @@ const TOPICS = [
 function topicsFor(session) {
   const admin = session.user.role === 'admin';
   const allowed = new Set(['tickets', 'talk']);
-  if (admin) { allowed.add('documents'); allowed.add('companies'); }
+  if (resourceAllowed(session, 'clients')) {
+    allowed.add('companies');
+    if (admin) allowed.add('documents');
+  }
   if (admin || session.capabilities?.fiscal?.fiscalDocumentsRead) allowed.add('portfolio');
   if (session.capabilities?.marketing?.workItemRead) allowed.add('tasks');
   return TOPICS.filter(topic => allowed.has(topic.id));

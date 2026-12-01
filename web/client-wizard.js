@@ -698,7 +698,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
     accessGuard = false;
     refs.nav.hidden = isAccess || !isAdmin();
     refs.panels.hidden = isAccess;
-    dialog.classList.toggle('client-wizard-access', isAccess);
+    dialog.classList.toggle('client-wizard-access', isAccess || !isAdmin());
     refs.accessPanel.hidden = !isAccess;
     refs.cancel.hidden = refs.next.hidden = refs.back.hidden = isAccess;
     refs.done.hidden = !isAccess;
