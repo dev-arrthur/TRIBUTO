@@ -1,6 +1,6 @@
 import { getSectorWhatsAppUnread, mountSectorWhatsApp } from './sector-whatsapp.js';
 import { setWhatsAppNotification } from './portal.js';
-import { fiscalNavigation, fiscalCompanyPanel, fiscalCompanyUrl } from './fiscal-navigation.js';
+import { fiscalNavigation, fiscalCompanyPanel, fiscalCompanyUrl, fiscalCompanyRoute } from './fiscal-navigation.js';
 
 const get = (id) => document.getElementById(id);
 const areas = ['setor', 'whatsapp'];
@@ -198,8 +198,10 @@ export function mountSectorNavigation() {
         target.append(heading);
         continue;
       }
-      const control = document.createElement('button');
-      control.type = 'button';
+      const companyLink = !item.children && context.companyKey;
+      const control = document.createElement(companyLink ? 'a' : 'button');
+      if (companyLink) control.href = fiscalCompanyUrl(context.companyKey, item.id);
+      else control.type = 'button';
       control.className = 'sector-subnav-link' + (depth ? ' sector-subnav-child' : '');
       const icon = document.createElement('i');
       icon.className = `bi bi-${item.icon}`;
@@ -211,7 +213,11 @@ export function mountSectorNavigation() {
       if (!item.children) {
         control.dataset.fiscalPanel = item.id;
         if (item.id === selectedPanel) control.setAttribute('aria-current', 'page');
-        control.addEventListener('click', () => selectPanel(item.id, { fromSubnav: true }));
+        control.addEventListener('click', event => {
+          if (companyLink && (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
+          if (companyLink) event.preventDefault();
+          selectPanel(item.id, { fromSubnav: true });
+        });
         target.append(control);
         continue;
       }
@@ -350,12 +356,13 @@ export function mountSectorNavigation() {
   function syncLocation() {
     if (!context) return;
     const query = new URLSearchParams(location.search);
+    const companyRoute = fiscalCompanyRoute(location.pathname, location.search);
     const hashRoute = location.hash.slice(1).split('?')[0];
     const companyPrefix = context.companyKey && 'client-' + encodeURIComponent(context.companyKey) + '/modulos/fiscal';
     const companyTab = companyPrefix && (hashRoute === companyPrefix ? 'resumo'
       : hashRoute.startsWith(companyPrefix + '/') ? hashRoute.slice(companyPrefix.length + 1) : null);
-    if (context.companyKey && companyTab === null) return;
-    const rawPanel = context.companyKey ? fiscalCompanyPanel(companyTab || 'resumo') : query.get('painel');
+    if (context.companyKey && (companyRoute ? companyRoute.key !== context.companyKey : companyTab === null)) return;
+    const rawPanel = context.companyKey ? companyRoute?.panel || fiscalCompanyPanel(companyTab || 'resumo') : query.get('painel');
     const requested = context.id === 'fiscal' && rawPanel === 'fiscal' ? 'carteira' : rawPanel;
     const candidate = requested === 'activities' || (!requested && query.has('atividade')) ? activityPanel(context) : requested || 'overview';
     const priorPanel = selectedPanel;

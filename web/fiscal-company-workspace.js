@@ -1,6 +1,7 @@
 import { mountCompanyFiscal } from './company-fiscal.js';
-import { fiscalPanel, fiscalCompanyTab } from './fiscal-navigation.js';
+import { fiscalPanel, fiscalCompanyTab, fiscalCompanyTabUrl } from './fiscal-navigation.js';
 import { mountGobFiscal } from './gob-fiscal.js';
+import { mountFiscal360 } from './fiscal-360.js';
 
 function el(tag, text, cls) {
   const item = document.createElement(tag);
@@ -25,7 +26,7 @@ export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab
   const main = el('div', null, 'fiscal-company-workspace');
   const header = el('header', null, 'fiscal-company-header');
   const heading = el('div');
-  const title = el('h1', metadata?.label || 'Fiscal da empresa');
+  const title = el('h1', panel === 'overview' ? 'Visão 360° da empresa' : metadata?.label || 'Fiscal da empresa');
   const identity = el('p', 'Carregando empresa…');
   heading.append(el('p', 'Fiscal da empresa', 'eyebrow'), title, identity);
   const actions = el('div', null, 'fiscal-company-actions');
@@ -42,30 +43,32 @@ export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab
     parent.append(mount);
     cleanups.push(mountCompanyFiscal(mount, {
       key, tab: tabName, period, request, admin, embedded: true, onSessionExpired,
-      tabUrl: value => '/home#client-' + encodeURIComponent(key) + '/modulos/fiscal' + (value === 'resumo' ? '' : '/' + value),
+      tabUrl: value => fiscalCompanyTabUrl(key, value),
       changeUrl: '/setor/fiscal?painel=carteira',
     }));
+  }
+
+  function openSupplement(id) {
+    if (fiscalPanel(id)) { onNavigate?.(id); return; }
+    if (!/^[a-z][a-z0-9-]{0,80}$/.test(id)) return;
+    closeSupplement?.();
+    if (!supplement) { supplement = el('section', null, 'fiscal-gob-supplement'); content.append(supplement); }
+    const toolbar = el('div', null, 'fiscal-company-actions');
+    const close = el('button', 'Fechar consulta adicional', 'button button-quiet');
+    close.type = 'button';
+    close.addEventListener('click', () => { closeSupplement?.(); supplement.replaceChildren(); });
+    toolbar.append(close);
+    const details = el('div');
+    supplement.replaceChildren(toolbar, details);
+    closeSupplement = mountGobFiscal(details, { key, panel: id, request, onUnauthorized: onSessionExpired });
+    supplement.scrollIntoView({ block: 'start' });
   }
 
   function gob(panelId, parent = content) {
     const mount = el('section', null, 'fiscal-gob-content');
     parent.append(mount);
     cleanups.push(mountGobFiscal(mount, { key, panel: panelId, request, onUnauthorized: onSessionExpired,
-      onNavigate: id => {
-        if (fiscalPanel(id)) { onNavigate?.(id); return; }
-        if (!/^[a-z][a-z0-9-]{0,80}$/.test(id)) return;
-        closeSupplement?.();
-        if (!supplement) { supplement = el('section', null, 'fiscal-gob-supplement'); content.append(supplement); }
-        const toolbar = el('div', null, 'fiscal-company-actions');
-        const close = el('button', 'Fechar consulta adicional', 'button button-quiet');
-        close.type = 'button';
-        close.addEventListener('click', () => { closeSupplement?.(); supplement.replaceChildren(); });
-        toolbar.append(close);
-        const details = el('div');
-        supplement.replaceChildren(toolbar, details);
-        closeSupplement = mountGobFiscal(details, { key, panel: id, request, onUnauthorized: onSessionExpired });
-        supplement.scrollIntoView({ block: 'start' });
-      } }));
+      onNavigate: openSupplement }));
   }
 
   async function work(company) {
@@ -126,13 +129,18 @@ export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab
       if (controller.signal.aborted) return;
       const company = snapshot.company;
       identity.textContent = [company.name, company.document || company.cnpj, company.state].filter(Boolean).join(' · ');
-      document.title = (metadata?.label || 'Fiscal') + ' · ' + (company.name || 'Empresa') + ' | Central Maximum';
+      document.title = (panel === 'overview' ? 'Visão 360°' : metadata?.label || 'Fiscal') + ' · ' + (company.name || 'Empresa') + ' | Central Maximum';
       onCompany?.(company);
       content.replaceChildren();
       if (panel.startsWith('notas-') || tab === 'documentos') {
         local(tab === 'documentos' ? tab : fiscalCompanyTab(panel));
         content.append(el('p', 'Fonte: documentos fiscais recebidos pelo TRIBUTO. A API GOB documentada não oferece consulta de notas fiscais.', 'pagination-note'));
-      } else if (['overview', 'carteira', 'clientes'].includes(panel)) {
+      } else if (panel === 'overview') {
+        const mount = el('section', null, 'fiscal-360-content');
+        content.append(mount);
+        cleanups.push(mountFiscal360(mount, { key, snapshot, request, canReadWork, onNavigate,
+          onUnauthorized: onSessionExpired, onSupplement: openSupplement }));
+      } else if (['carteira', 'clientes'].includes(panel)) {
         local('resumo');
         gob('overview');
       } else if (panel === 'certificados') {
@@ -141,7 +149,7 @@ export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab
       } else if (['obrigacoes', 'entregas'].includes(panel)) {
         void work(company);
         gob(panel);
-      } else if (tab === 'pendencias') {
+      } else if (tab === 'pendencias' || panel === 'situacao-fiscal-federal') {
         local('pendencias');
         gob(panel);
       } else gob(panel);

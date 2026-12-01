@@ -39,7 +39,7 @@ const options = id => ({ panel: fiscalPanel(id), canRead: true, canReadWork: tru
 
 test('Clientes e Certificados usam CNPJ numérico ou UUID para abrir o Fiscal de empresas alfanuméricas', async t => {
   const root = documentFor(t);
-  for (const [id, suffix] of [['clientes', 'fiscal'], ['certificados', 'fiscal/acesso']]) {
+  for (const [id, suffix] of [['clientes', ''], ['certificados', '/certificados']]) {
     const requests = [];
     const close = mountFiscalArea(root, { ...options(id), request: async path => {
       requests.push(path);
@@ -49,8 +49,8 @@ test('Clientes e Certificados usam CNPJ numérico ou UUID para abrir o Fiscal de
     assert.deepEqual(requests, ['/fiscal/portfolio?page=1&limit=25']);
     const links = descendants(root).filter(node => node.tagName === 'a');
     assert.deepEqual(links.map(node => node.href), [
-      '/home#client-' + numeric.cnpj + '/modulos/' + suffix,
-      '/home#client-' + alpha.id + '/modulos/' + suffix,
+      '/setor/fiscal/empresas/' + numeric.cnpj + suffix,
+      '/setor/fiscal/empresas/' + alpha.id + suffix,
     ]);
     close();
   }

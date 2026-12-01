@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiServer } from '../src/api/http.mjs';
 import { sha256 } from '../src/api/validation.mjs';
+import { fiscalPanels, fiscalCompanyUrl } from '../web/fiscal-navigation.js';
 
 test('servidor entrega painel e API na mesma origem com headers de proteção', async () => {
   const server = createApiServer({
@@ -28,9 +29,24 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
     assert.equal(sectorHead.status, 200);
     assert.match(sectorHead.headers.get('content-type'), /text\/html/);
     assert.equal(await sectorHead.text(), '');
+    for (const key of ['11222333000181', '12ABC345000167', 'c694f747-2c95-403c-8c38-109a12d23886']) {
+      for (const panel of fiscalPanels) {
+        const page = await fetch(origin + fiscalCompanyUrl(key, panel.id));
+        assert.equal(page.status, 200, panel.id);
+        assert.match(await page.text(), /id="appView"/);
+      }
+    }
+    const fiscalHead = await fetch(origin + fiscalCompanyUrl('11222333000181', 'notas-nfe'), { method: 'HEAD' });
+    assert.equal(fiscalHead.status, 200);
+    assert.equal(await fiscalHead.text(), '');
+    for (const path of ['/setor/fiscal/empresas/11222333000181/inexistente',
+      '/setor/fiscal/empresas/11222333000181/fiscal-obrigacoes',
+      '/setor/fiscal/empresas/11222333000181/notas-nfe/extra', '/setor/fiscal/empresas/123/notas-nfe']) {
+      assert.equal((await fetch(origin + path)).status, 404, path);
+    }
     assert.equal((await fetch(`${origin}/setor/inexistente`)).status, 404);
     assert.equal((await fetch(`${origin}/clube/inexistente`)).status, 404);
-    for (const asset of ['/styles.css', '/app.js', '/fiscal-navigation.js', '/fiscal-area.js', '/fiscal-company-workspace.js', '/gob-fiscal.js', '/gob-fiscal.css', '/sectors.js', '/sectors.css', '/support-tickets.js', '/support-tickets.css', '/company-consultations.js', '/company-consultations.css',
+    for (const asset of ['/styles.css', '/app.js', '/fiscal-navigation.js', '/fiscal-area.js', '/fiscal-company-workspace.js', '/fiscal-360.js', '/fiscal-360.css', '/gob-fiscal.js', '/gob-fiscal.css', '/sectors.js', '/sectors.css', '/support-tickets.js', '/support-tickets.css', '/company-consultations.js', '/company-consultations.css',
       '/maxhub.js', '/maxhub.css', '/maxhub-social.js', '/maxhub-social.css',
       '/maxhub-people.js', '/maxhub-people.css', '/club-routes.js', '/club-check-in.js', '/club-check-in.css', '/club-rh-mood.js', '/club-rh-mood.css']) {
       assert.equal((await fetch(`${origin}${asset}`)).status, 200);

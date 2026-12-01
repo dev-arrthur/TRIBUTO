@@ -29,6 +29,14 @@ Campos desconhecidos são omitidos. A lista de campos fiscais exibíveis está e
 
 Os filtros internos são apenas `page` e `limit`, com tamanho máximo de 100 registros. O cliente não escolhe uma entidade upstream, um `accountId`, filtros arbitrários ou anexos.
 
+## Páginas da empresa e visão 360
+
+O Fiscal da empresa abre em `/setor/fiscal/empresas/:key`. Cada item do menu possui um endereço próprio, como `/setor/fiscal/empresas/:key/cnd-federal` ou `/setor/fiscal/empresas/:key/notas-nfse`. Os links anteriores continuam sendo reconhecidos e passam para os endereços atuais, preservando o período das consultas de documentos.
+
+A visão 360 reúne cadastro, situação observada nas fontes locais, documentos e valores por modelo, certificado A1, obrigações e entregas internas e o estado da conexão com o GOB. Os resumos de cada área do GOB são consultados ao acionar o cartão correspondente. Ausência de consulta permanece sem confirmação; contagens parciais são identificadas.
+
+Na Hostinger, adicione `GOB_API_KEY` à configuração existente e aplique a mudança. Preserve os valores atuais de MySQL, certificados e demais serviços; não substitua variáveis existentes por campos vazios de um modelo. A chave é utilizada exclusivamente pelo servidor.
+
 `configured` indica apenas que a variável existe; não confirma a aceitação da chave pelo GOB. Os estados de conteúdo distinguem `not_configured`, `unsupported`, `unmatched`, `ambiguous` e `success`. As recusas do provedor são erros separados, incluindo `GOB_ACCESS_DENIED` para HTTP 403. Uma lista vazia não comprova ausência de débitos ou regularidade fiscal.
 
 ## Consultas mapeadas

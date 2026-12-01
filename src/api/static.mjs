@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { MODULES } from '../platform/policy.mjs';
 import { clubPageFromPath } from '../../web/club-routes.js';
+import { fiscalCompanyRoute } from '../../web/fiscal-navigation.js';
 
 const ALLOWED = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -87,6 +88,8 @@ const ALLOWED = new Map([
   ['/fiscal-company-workspace.js', ['fiscal-company-workspace.js', 'text/javascript; charset=utf-8']],
   ['/gob-fiscal.js', ['gob-fiscal.js', 'text/javascript; charset=utf-8']],
   ['/gob-fiscal.css', ['gob-fiscal.css', 'text/css; charset=utf-8']],
+  ['/fiscal-360.js', ['fiscal-360.js', 'text/javascript; charset=utf-8']],
+  ['/fiscal-360.css', ['fiscal-360.css', 'text/css; charset=utf-8']],
   ['/sectors.js', ['sectors.js', 'text/javascript; charset=utf-8']],
   ['/sectors.css', ['sectors.css', 'text/css; charset=utf-8']],
   ['/sector-whatsapp.js', ['sector-whatsapp.js', 'text/javascript; charset=utf-8']],
@@ -107,7 +110,7 @@ const ALLOWED = new Map([
 
 export async function serveStatic(req, res, pathname) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
-  const asset = ALLOWED.get(clubPageFromPath(pathname) ? '/home' : /^\/bio\/[a-f0-9-]{36}$/i.test(pathname) ? '/bio' : pathname);
+  const asset = ALLOWED.get(clubPageFromPath(pathname) || fiscalCompanyRoute(pathname) ? '/home' : /^\/bio\/[a-f0-9-]{36}$/i.test(pathname) ? '/bio' : pathname);
   if (!asset) return false;
   const file = new URL(`../../web/${asset[0]}`, import.meta.url);
   try {

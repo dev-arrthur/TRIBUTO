@@ -1,4 +1,4 @@
-import { fiscalCompanyPanel } from './fiscal-navigation.js';
+import { fiscalCompanyPanel, fiscalCompanyRoute, fiscalCompanyTabUrl } from './fiscal-navigation.js';
 
 const groups = {
   Fiscal: { nfe: 'NF-e', nfce: 'NFC-e', cte: 'CT-e', nfse: 'NFS-e' },
@@ -13,6 +13,7 @@ const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL
 const clientId = /^(?:[a-z\d]{11,14}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i;
 
 export function companyRoute(view) {
+  if (view.startsWith('/')) return fiscalCompanyRoute(view);
   const [path, query = '', ...additional] = view.split('?');
   if (additional.length) return null;
   const [base, step = '', module = '', ...extra] = path.split('/');
@@ -45,6 +46,10 @@ export function directoryUrl(module = '') {
 }
 
 export function clientUrl(key, step = 'dados', module = '') {
+  if (step === 'modulos' && (module === 'fiscal' || module.startsWith('fiscal/'))) {
+    const tab = module === 'fiscal' ? 'resumo' : module.slice(7);
+    return fiscalCompanyTabUrl(key, tab);
+  }
   return '/home#client-' + encodeURIComponent(key) + (step === 'dados' ? '' : '/' + step) + (module ? '/' + module : '');
 }
 

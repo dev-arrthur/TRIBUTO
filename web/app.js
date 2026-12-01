@@ -17,7 +17,7 @@ import { MAXHUB_PATH, isMaxHubPath, legacyMaxHubUrl, mountMaxHub } from './maxhu
 
 import { profileTrigger, appendPersonName } from './person-name.js';
 import { companyRoute as parseCompanyRoute, clientUrl, renderCompanySidebar, renderConsultations } from './company-consultations.js';
-import { fiscalPanel as fiscalNavigationPanel, fiscalCompanyUrl } from './fiscal-navigation.js';
+import { fiscalPanel as fiscalNavigationPanel, fiscalCompanyUrl, fiscalCompanyRoute, fiscalCompanyTabUrl } from './fiscal-navigation.js';
 import { mountFiscalArea } from './fiscal-area.js';
 import { mountGobFiscalPortfolio } from './gob-fiscal.js';
 import { mountFiscalCompanyWorkspace } from './fiscal-company-workspace.js';
@@ -405,6 +405,7 @@ function isRecent(value) { return !!value && Number.isFinite(new Date(value).get
 function companyName(cnpj) { return state.companies.find((company) => company.cnpj === cnpj)?.name || cnpjLabel(cnpj); }
 
 function viewFromLocation() {
+  if (fiscalCompanyRoute(location.pathname, location.search)) return location.pathname + location.search;
   if (location.pathname.replace(/\/$/, '') === '/chamados') return 'chamados';
   if (isMaxHubPath(location.pathname)) return 'maxhub';
   if (clubPageFromPath(location.pathname)) return 'club';
@@ -415,6 +416,8 @@ function viewFromLocation() {
 }
 
 function viewUrl(view) {
+  const company = parseCompanyRoute(view);
+  if (company?.view === 'client-fiscal') return fiscalCompanyTabUrl(company.key, company.tab, company.period, company.area);
   if (view === 'chamados') return '/chamados';
   if (view === 'maxhub') return location.pathname === MAXHUB_PATH ? MAXHUB_PATH : legacyMaxHubUrl(location.hash.slice(1)) || MAXHUB_PATH;
   if (view === 'club') return CLUB_PATHS[clubPageFromPath(location.pathname) ?? 'home'];
@@ -490,7 +493,7 @@ function preservePortalLink(query = new URLSearchParams(location.search)) {
   if (location.pathname.startsWith(SECTOR_PREFIX) && ['talk', 'whatsapp'].includes(query.get('aba'))) return true;
   const panel = query.get('painel');
   return location.pathname.replace(/\/$/, '') === '/chamados' || isMaxHubPath(location.pathname) || Boolean(clubPageFromPath(location.pathname)) || isRhMoodLink(query)
-    || location.pathname === SECTOR_PREFIX + 'fiscal'
+    || location.pathname === SECTOR_PREFIX + 'fiscal' || Boolean(fiscalCompanyRoute(location.pathname, location.search))
     || (location.pathname.startsWith(SECTOR_PREFIX) && panel === 'dossier'
       && Object.hasOwn(dossierWorkspaces, location.pathname.slice(SECTOR_PREFIX.length)))
     || (location.pathname === `${SECTOR_PREFIX}tecnologia` && ['notifications', 'app-cliente'].includes(panel));
@@ -581,7 +584,8 @@ function applySession(session) {
   const target = viewUrl(view);
   const wantedPath = target.split(/[?#]/)[0];
   if (location.pathname !== wantedPath) {
-    if (view === 'club') history.replaceState(null, '', wantedPath);
+    if (parseCompanyRoute(view)?.view === 'client-fiscal') history.replaceState(null, '', target);
+    else if (view === 'club') history.replaceState(null, '', wantedPath);
     else if (view === 'maxhub') history.replaceState(null, '', target);
     else {
       location.replace(`${wantedPath}${wantedPath === DASHBOARD_PATH ? location.hash : ''}`);
@@ -702,9 +706,13 @@ function navigate(view, { replace = false } = {}) {
   const route = valid ? view : 'overview';
   const targetUrl = viewUrl(route);
   if (location.pathname !== targetUrl.split(/[?#]/)[0]) {
-    if (replace) location.replace(targetUrl);
-    else location.assign(targetUrl);
-    return false;
+    if (fiscalWorkspace) {
+      if (replace) history.replaceState(null, '', targetUrl); else history.pushState(null, '', targetUrl);
+    } else {
+      if (replace) location.replace(targetUrl);
+      else location.assign(targetUrl);
+      return false;
+    }
   }
   state.view = detail ? 'company-detail' : clientRoute?.view || route;
   if (previousView === 'client-fiscal') closeFiscalWorkspace();
@@ -768,7 +776,8 @@ function navigate(view, { replace = false } = {}) {
     if (active) $(id).setAttribute('aria-current', 'page');
     else $(id).removeAttribute('aria-current');
   }
-  if (`${location.pathname}${location.hash}` !== targetUrl) history.replaceState(null, '', targetUrl);
+  const currentUrl = fiscalWorkspace ? location.pathname + location.search : location.pathname + location.hash;
+  if (currentUrl !== targetUrl) history.replaceState(null, '', targetUrl);
   closeMenu();
   const sector = allModules.find(({ id }) => id === (fiscalWorkspace ? 'fiscal' : state.view));
   if (sector?.id !== 'tecnologia') closeTechClientApp();
@@ -1413,9 +1422,10 @@ function closeFiscalWorkspace() {
 }
 let fiscalCompanySelection;
 function showCompanyFiscalPanel(panel, fallbackRoute) {
-  const current = parseCompanyRoute(location.hash.slice(1));
+  const current = parseCompanyRoute(viewFromLocation());
   if (current?.view === 'client-fiscal' && current.key !== fallbackRoute.key) { closeFiscalWorkspace(); return; }
   const route = current?.view === 'client-fiscal' && current.key === fallbackRoute.key ? current : fallbackRoute;
+  state.clientRoute = route;
   const selection = [route.key, panel, route.tab, route.period?.from, route.period?.to].join('|');
   if (fiscalCompanySelection === selection && disposeFiscalWorkspace) return;
   closeFiscalWorkspace();
@@ -2373,6 +2383,21 @@ function setupEvents() {
   for (const button of document.querySelectorAll('.close-dialog')) button.addEventListener('click', () => button.closest('dialog').close());
   window.addEventListener('hashchange', () => {
     if (state.session?.user && location.hash !== '#conteudo') navigate(viewFromLocation(), { replace: true });
+  });
+  window.addEventListener('popstate', () => {
+    if (state.session?.user && (state.view === 'client-fiscal' || fiscalCompanyRoute(location.pathname, location.search))) {
+      navigate(viewFromLocation(), { replace: true });
+    }
+  });
+  document.addEventListener('click', event => {
+    if (!state.session?.user || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const anchor = event.target.closest?.('a[href]');
+    if (!anchor || anchor.target || anchor.hasAttribute('download')) return;
+    const url = new URL(anchor.href, location.href);
+    if (url.origin !== location.origin || !fiscalCompanyRoute(url.pathname, url.search)) return;
+    event.preventDefault();
+    if (url.href !== location.href) history.pushState(null, '', url);
+    navigate(url.pathname + url.search, { replace: true });
   });
 }
 

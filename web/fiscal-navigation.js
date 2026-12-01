@@ -110,7 +110,46 @@ export function fiscalCompanyTab(panelId) {
 }
 
 export function fiscalCompanyUrl(key, panelId) {
-  const tab = fiscalCompanyTab(panelId);
-  if (!tab) return undefined;
-  return '/home#client-' + encodeURIComponent(key) + '/modulos/fiscal' + (tab === 'resumo' ? '' : '/' + tab);
+  if (!companyKey.test(String(key)) || !fiscalPanel(panelId)) return undefined;
+  return companyPath + encodeURIComponent(key) + (panelId === 'overview' ? '' : '/' + panelId);
+}
+
+const companyPath = '/setor/fiscal/empresas/';
+const companyKey = /^(?:[a-z\d]{11,14}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i;
+
+// Keep a single canonical path for each fiscal menu destination. The local
+// document search also has its own page, including the original period filter.
+export function fiscalCompanyTabUrl(key, tab = 'resumo', period, area) {
+  const panel = fiscalCompanyPanel(tab);
+  if (!companyKey.test(String(key)) || !panel) return undefined;
+  const path = tab === 'documentos' ? companyPath + encodeURIComponent(key) + '/documentos' : fiscalCompanyUrl(key, panel);
+  const query = new URLSearchParams();
+  if (period) { query.set('from', period.from); query.set('to', period.to); }
+  if (area) query.set('aba', area);
+  return path + (query.size ? '?' + query : '');
+}
+
+export function fiscalCompanyRoute(pathname, search = '') {
+  const [path, inlineSearch = '', ...extraQueries] = String(pathname).split('?');
+  if (extraQueries.length || (inlineSearch && search) || !path.startsWith(companyPath)) return null;
+  const pieces = path.slice(companyPath.length).replace(/\/$/, '').split('/');
+  if (pieces.length > 2 || !companyKey.test(pieces[0])) return null;
+  const [key, slug = 'overview'] = pieces;
+  const panel = slug === 'documentos' ? 'overview' : fiscalPanel(slug)?.id;
+  if (!panel) return null;
+  const tab = slug === 'documentos' ? slug : fiscalCompanyTab(panel);
+  const query = new URLSearchParams(search || inlineSearch);
+  if ([...query.keys()].some(name => !['from', 'to', 'aba'].includes(name) || query.getAll(name).length !== 1)) return null;
+  const area = query.get('aba');
+  if (area && !['setor', 'whatsapp'].includes(area)) return null;
+  if (query.has('aba') && !area) return null;
+  const route = { view: 'client-fiscal', key, step: 'modulos', module: 'fiscal', tab, panel };
+  if (area) route.area = area;
+  if (query.has('from') || query.has('to')) {
+    const from = query.get('from'), to = query.get('to');
+    if (!(slug === 'documentos' || Object.hasOwn(invoiceTabs, panel)) ||
+      ![from, to].every(value => /^\d{4}-(0[1-9]|1[0-2])$/.test(value || '')) || from > to) return null;
+    route.period = { from, to };
+  }
+  return route;
 }

@@ -71,12 +71,13 @@ test('cada item do menu preserva a empresa ao gerar e ler sua rota fiscal', () =
     const tab = fiscalCompanyTab(panel.id);
     assert.equal(fiscalCompanyPanel(tab), panel.id);
     const url = fiscalCompanyUrl(key, panel.id);
-    assert.ok(url.startsWith('/home#client-' + key + '/modulos/fiscal'));
+    assert.ok(url.startsWith('/setor/fiscal/empresas/' + key));
+    assert.ok(!url.includes('#'));
     assert.ok(!url.includes('?painel='));
   }
-  assert.equal(fiscalCompanyUrl(key, 'overview'), '/home#client-' + key + '/modulos/fiscal');
-  assert.equal(fiscalCompanyUrl(key, 'notas-nfe'), '/home#client-' + key + '/modulos/fiscal/nfe');
-  assert.equal(fiscalCompanyUrl(key, 'federal-defis'), '/home#client-' + key + '/modulos/fiscal/painel-federal-defis');
+  assert.equal(fiscalCompanyUrl(key, 'overview'), '/setor/fiscal/empresas/' + key);
+  assert.equal(fiscalCompanyUrl(key, 'notas-nfe'), '/setor/fiscal/empresas/' + key + '/notas-nfe');
+  assert.equal(fiscalCompanyUrl(key, 'federal-defis'), '/setor/fiscal/empresas/' + key + '/federal-defis');
   assert.equal(fiscalCompanyPanel('acesso'), 'certificados');
   assert.equal(fiscalCompanyPanel('pendencias'), 'situacao-fiscal-federal');
   assert.equal(fiscalCompanyPanel('documentos'), 'overview');
