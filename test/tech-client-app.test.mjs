@@ -26,7 +26,7 @@ test('Tecnologia gerencia somente o APP Cliente e aplica o escopo de empresa em 
   });
   assert.equal((await visit('/clients/app')).body.clients.length,1);
   assert.equal((await visit('/clients/'+id+'/access')).status,200);
-  await assert.rejects(visit('/clients/'+id),/admin exigido/);
+  await assert.rejects(visit('/clients/'+id), { status:403, code:'FORBIDDEN' });
   for(const grant of ['view','edit',{level:'manage',blockedActions:['clientAppManage']}]) {
     await assert.rejects(visit('/clients/app','GET',{}, {...staff,moduleGrants:{tecnologia:grant}}),err=>err.status===403);
   }

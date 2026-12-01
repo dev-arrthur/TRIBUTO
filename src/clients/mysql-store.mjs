@@ -2,8 +2,9 @@ import { assertClientVisible, assertVisibilityMember, visibilitySchemas, visible
 import { randomUUID } from 'node:crypto';
 import { lockAgentAssignment } from '../api/agent-scope.mjs';
 import { ApiError, CONSULTATION_CATEGORIES, sha256 } from '../api/validation.mjs';
-import { responsibilitySchema } from './directory-admin.mjs';
-import { clientFields, normalizeGobSchedule } from './profile-fields.mjs';
+import { listDirectory, responsibilitySchema } from './directory-admin.mjs';
+import { s3dSchema } from './s3d-import.mjs';
+import { clientFields, clientGroupNames, normalizeGobSchedule } from './profile-fields.mjs';
 
 const clientSchema = 'CREATE TABLE IF NOT EXISTS platform_client_profiles (' +
   'id CHAR(36) NOT NULL PRIMARY KEY, client_type ENUM(\'pj\', \'pf\', \'caepf\') NOT NULL, document_number VARCHAR(18) NOT NULL, ' +
@@ -14,7 +15,8 @@ const clientSchema = 'CREATE TABLE IF NOT EXISTS platform_client_profiles (' +
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const documentKey = /^(?:\d{3}\.\d{3}\.\d{3}\/\d{3}-\d{2}|[0-9]{11}|[A-Z0-9]{12}[0-9]{2})$/;
 const numericCnpj = /^\d{14}$/;
-const baseProfileColumns = 'profile.id AS profile_id, profile.nickname, profile.trade_name, profile.legal_name, profile.state_code, JSON_UNQUOTE(JSON_EXTRACT(profile.detail_json, \'$.code\')) AS client_code';
+const baseProfileColumns = 'profile.id AS profile_id, profile.nickname, profile.trade_name, profile.legal_name, profile.state_code, JSON_UNQUOTE(JSON_EXTRACT(profile.detail_json, \'$.code\')) AS client_code' +
+  ", JSON_EXTRACT(profile.detail_json,'$.groupNames') AS client_group_names, JSON_UNQUOTE(JSON_EXTRACT(profile.detail_json,'$.groupName')) AS client_group";
 const linkedColumns = "company.id, 'pj' AS client_type, company.cnpj AS document_number, company.cnpj AS fiscal_cnpj, " +
   'company.name AS client_name, company.active, company.created_at, ' + baseProfileColumns;
 const separateColumns = 'profile.id, profile.client_type, profile.document_number, profile.fiscal_cnpj, ' +
@@ -35,11 +37,13 @@ function detailsOf(row) {
 function clientSummary(row) {
   const { profile_id: profileId, client_name: name, fiscal_cnpj: cnpj, trade_name: tradeName, nickname } = row;
   // Old company edits still define the legal name and status of a linked record.
+  const rawGroups = typeof row.client_group_names === 'string' ? JSON.parse(row.client_group_names) : row.client_group_names;
+  const groupNames = clientGroupNames([row.client_group === 'null' ? null : row.client_group, ...(Array.isArray(rawGroups) ? rawGroups : [])]);
   const dataName = row.legal_name || tradeName || nickname;
   const legalName = cnpj && name !== dataName ? name : row.legal_name ?? null;
   return {
     id: row.id, type: row.client_type, document: row.document_number, cnpj: cnpj ?? null, fiscalEligible: Boolean(cnpj),
-    code: row.client_code === 'null' ? null : row.client_code ?? null, name, nickname: nickname ?? name, tradeName: tradeName ?? null, legalName, state: row.state_code ?? null,
+    code: row.client_code === 'null' ? null : row.client_code ?? null, name, nickname: nickname ?? name, tradeName: tradeName ?? null, legalName, state: row.state_code || null, groupNames, groupName:groupNames[0] ?? null,
     active: Number(row.active) === 1, createdAt: isoDate(row.created_at), profileComplete: Boolean(profileId),
   };
 }
@@ -48,7 +52,7 @@ function clientDetail(row) {
   const details = detailsOf(row);
   return {
     ...clientSummary(row),
-    groupName: details.groupName ?? null, street: details.street ?? null, streetNumber: details.streetNumber ?? null,
+    s3dImported: details.s3dImported === true, street: details.street ?? null, streetNumber: details.streetNumber ?? null,
     complement: details.complement ?? null, postalCode: details.postalCode ?? null, district: details.district ?? null,
     city: details.city ?? null, nire: details.nire ?? null, phones: details.phones ?? [], website: details.website ?? null,
     registrationExempt: details.registrationExempt ?? null, taxRegime: details.taxRegime ?? null, cnae: details.cnae ?? null,
@@ -63,7 +67,7 @@ function clientDetail(row) {
 
 function valuesForProfile(id, data, now, createdAt) {
   const { type, document, nickname, tradeName, legalName, state, active, ...details } = data;
-  return [id, type, document, numericCnpj.test(document) ? document : null, nickname, tradeName, legalName, state,
+  return [id, type, document, numericCnpj.test(document) ? document : null, nickname, tradeName, legalName, state || '',
     JSON.stringify(details), Number(active), createdAt, now];
 }
 
@@ -80,6 +84,7 @@ export class ClientMySqlStore {
 
   async initialize() {
     await this.pool.query(clientSchema);
+    await this.pool.query(s3dSchema);
     for (const schema of visibilitySchemas) await this.pool.query(schema);
     await this.pool.query(responsibilitySchema);
     await this.pool.query(`CREATE TABLE IF NOT EXISTS platform_client_collected_consultations (
@@ -214,12 +219,12 @@ export class ClientMySqlStore {
   }
 
   async listGroups(user) {
-    const hiddenIds = user?.hiddenCompanyIds ?? [];
-    const exclusion = hiddenIds.length ? ' AND COALESCE(c.id,p.id) NOT IN (' + hiddenIds.map(() => '?').join(',') + ')' : '';
-    const [rows] = await this.pool.execute("SELECT CONVERT(name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS name FROM platform_client_groups UNION " +
-      "SELECT CONVERT(JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.groupName')) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS name FROM platform_client_profiles p LEFT JOIN platform_companies c ON c.cnpj=p.fiscal_cnpj " +
-      "WHERE JSON_TYPE(JSON_EXTRACT(detail_json, '$.groupName')) = 'STRING'" + exclusion + ' ORDER BY name', hiddenIds);
-    return rows.map(row => row.name);
+    const [catalog, records] = await Promise.all([
+      this.platformStore.rows('SELECT name FROM platform_client_groups ORDER BY name'),
+      user?.role === 'admin' ? this.list(user) : listDirectory(this,user),
+    ]);
+    return clientGroupNames([...catalog.map(row=>row.name),...records.flatMap(client=>client.groupNames)])
+      .sort((left,right)=>left.localeCompare(right,'pt-BR'));
   }
 
   async saveGroups(groups, actorId, user) {
@@ -313,7 +318,7 @@ export class ClientMySqlStore {
     });
   }
 
-  async update(key, fields, actorId, { afterWrite } = {}) {
+  async update(key, fields, actorId, { afterWrite, expectedGroupNames } = {}) {
     // Resolve UUID to the indexed record key before acquiring the write lock.
     const target = await this.get(key);
     if (!target) return null;
@@ -324,8 +329,19 @@ export class ClientMySqlStore {
       if ((fields.type !== undefined && fields.type !== previous.type) || (fields.document !== undefined && fields.document !== previous.document)) {
         throw new ApiError(409, 'CLIENT_DOCUMENT_FIXED', 'O tipo e o documento do cliente são fixos após o cadastro.');
       }
+      if (expectedGroupNames !== undefined && JSON.stringify(expectedGroupNames) !== JSON.stringify(previous.groupNames)) {
+        throw new ApiError(409, 'STALE_CLIENT_GROUPS', 'Os grupos desta empresa mudaram. Reabra a ficha antes de salvar.');
+      }
       const { modules: storedModules, ...profile } = previous;
-      const data = clientFields({ ...profile, ...fields });
+      const merged = {...profile, ...fields};
+      if (!Object.hasOwn(fields,'groupNames') && Object.hasOwn(fields,'groupName')) {
+        merged.groupNames = clientGroupNames([fields.groupName,...(profile.groupNames || []).slice(1)]);
+      }
+      const data = clientFields(merged, { keepMissing: {
+        state: !previous.state && !Object.hasOwn(fields,'state'),
+        contacts: !previous.contacts?.length && !Object.hasOwn(fields,'contacts'),
+      }});
+      if (previous.s3dImported) data.s3dImported = true;
       // A profile-only PATCH leaves the client's existing selections intact.
       if (!Object.hasOwn(fields, 'modules')) data.modules = storedModules;
       const now = new Date();
@@ -348,11 +364,12 @@ export class ClientMySqlStore {
     });
   }
 
-  async setActive(id, active, actorId, revokeAccess) {
+  async setActive(id, active, actorId, revokeAccess, verifyScope) {
     return this.platformStore.transaction(async connection => {
       const current = await this.find(connection, id, true, true);
       if (!current) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
-      await assertVisibilityMember(connection, id, actorId);
+      if (verifyScope) await verifyScope(connection, current);
+      else await assertVisibilityMember(connection, id, actorId);
       if (current.active !== active) {
         // Legacy PJ records need no completed profile or newly generated profile fields.
         if (current.cnpj) await connection.execute('UPDATE platform_companies SET active=? WHERE id=?', [Number(active), id]);

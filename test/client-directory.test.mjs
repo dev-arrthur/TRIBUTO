@@ -38,7 +38,7 @@ test('carteira é só elegibilidade; responsáveis explícitos servem para PF ou
   const path = '/clients/' + pf.id + '/responsibles';
   const before = await call(router, '/clients');
   assert.ok(before.data.clients.every(c => !c.responsibles.length));
-  assert.deepEqual(before.data.permissions, { edit: true, assign: true, deactivate: true, reactivate: true });
+  assert.deepEqual(before.data.permissions, { read:true, create:true, edit:true, delete:true, assign:true, deactivate:true, reactivate:true });
   const options = (await call(router, path)).data;
   assert.deepEqual(options.portfolioIds, []);
   assert.deepEqual((await call(router, '/clients/' + pj.id + '/responsibles')).data.portfolioIds, [member._id]);

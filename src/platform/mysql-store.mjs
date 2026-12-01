@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { assertVisibilityMember, hydrateCompanyVisibility } from '../clients/visibility.mjs';
 import { completedTenureYears } from './employment.mjs';
-import { INTERNAL_WORK_ITEM_MODULES, MODULES, canPerform, companyScope } from './policy.mjs';
+import { MODULES, canPerform, companyScope } from './policy.mjs';
 import { writeTaskFiles } from '../marketing/task-files.mjs';
 import { MarketingMetricsMySqlStore } from '../marketing/metrics-mysql.mjs';
 
@@ -37,14 +37,15 @@ function user(row) {
     accessPending: row.access_pending === undefined
       ? !row.password_hash || !(row.email || row.username)
       : Number(row.access_pending) === 1,
-    companyCnpjs: parse(row.company_cnpjs, []), moduleGrants: parse(row.module_grants, {}),
+    companyCnpjs: parse(row.company_cnpjs, []), moduleGrants: parse(row.module_grants, {}), resourceGrants: parse(row.resource_grants, {}),
     createdAt: sqlDate(row.created_at), updatedAt: sqlDate(row.updated_at), passwordChangedAt: sqlDate(row.password_changed_at)
   };
 }
 
 const USER_ACCOUNT = `FROM platform_users u
   LEFT JOIN platform_user_profiles p ON p.user_id = u.id
-  LEFT JOIN platform_user_employment employment ON employment.user_id = u.id`;
+  LEFT JOIN platform_user_employment employment ON employment.user_id = u.id
+  LEFT JOIN platform_user_resource_grants rg ON rg.user_id = u.id`;
 function company(row) {
   if (!row) return null;
   return { _id: row.id, cnpj: row.cnpj, name: row.name, active: bool(row.active), createdAt: sqlDate(row.created_at) };
@@ -60,24 +61,24 @@ function workItem(row) {
     title: row.title, description: row.description, status: row.status,
     dueAt: row.due_at, assigneeId: row.assignee_id, createdBy: row.created_by,
     createdAt: sqlDate(row.created_at), updatedAt: sqlDate(row.updated_at),
-    ...(['marketing', 'sucesso-do-cliente'].includes(row.module) ? { ...parse(row.details_json, {}), completedAt: sqlDate(row.completed_at) } : {})
+    ...taskDetails(parse(row.details_json, {})), completedAt: sqlDate(row.completed_at)
   };
 }
 
 const WORK_ITEM_SELECT = `SELECT task.*, details.details_json, details.completed_at
   FROM platform_work_items task LEFT JOIN platform_marketing_task_details details ON details.work_item_id = task.id`;
-const MARKETING_DETAIL_FIELDS = ['memberIds', 'mentionIds', 'attachments', 'prospectName', 'priority', 'tags', 'checklist', 'campaign', 'referenceUrl', 'socialChannel', 'desiredReach', 'estimatedReach'];
+const TASK_DETAIL_FIELDS = ['memberIds', 'mentionIds', 'attachments', 'prospectName', 'priority', 'tags', 'checklist', 'campaign', 'referenceUrl', 'socialChannel', 'desiredReach', 'estimatedReach'];
 
 function taskComment(row) {
   return { id: String(row.id), text: row.comment_text, authorId: row.author_id, authorName: row.author_name, createdAt: sqlDate(row.created_at) };
 }
 
-function marketingDetails(item) {
-  return Object.fromEntries(MARKETING_DETAIL_FIELDS.filter(key => item[key] !== undefined).map(key => [key, item[key]]));
+function taskDetails(item) {
+  return Object.fromEntries(TASK_DETAIL_FIELDS.filter(key => item[key] !== undefined).map(key => [key, item[key]]));
 }
 
-async function saveMarketingDetails(connection, task, completedAt, previous = {}) {
-  const details = json({ ...previous, ...marketingDetails(task) });
+async function saveTaskDetails(connection, task, completedAt, previous = {}) {
+  const details = json({ ...previous, ...taskDetails(task) });
   await connection.execute(`INSERT INTO platform_marketing_task_details (work_item_id, details_json, completed_at)
     VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE details_json = ?, completed_at = ?`,
   [task._id, details, completedAt, details, completedAt]);
@@ -90,25 +91,16 @@ function scope(column, allowed, parameters) {
   return `${column} IN (${allowed.map(() => '?').join(',')})`;
 }
 
-function workItemCompanyScope(allowed, modules, parameters) {
-  const companies = scope('company_cnpj', allowed, parameters);
-  const internal = INTERNAL_WORK_ITEM_MODULES.filter(module => modules.includes(module));
-  return allowed !== null && internal.length
-    ? `(${companies} OR (${scope('module', internal, parameters)} AND company_cnpj = ''))`
-    : companies;
+function workItemCompanyScope(allowed, parameters) {
+  if (allowed === null) return '1=1';
+  return `(${scope('company_cnpj', allowed, parameters)} OR company_cnpj = '')`;
 }
 
 function deadlineScope({ modules, companyCnpjs, companyCnpj }, params) {
   const sector = scope('task.module', modules, params);
-  let companies;
-  if (companyCnpj) {
-    companies = scope('task.company_cnpj', companyCnpjs === null || companyCnpjs.includes(companyCnpj) ? [companyCnpj] : [], params);
-  } else if (companyCnpjs === null) {
-    const internal = INTERNAL_WORK_ITEM_MODULES.filter(module => modules.includes(module));
-    companies = `(task.company_cnpj <> '' OR ${scope('task.module', internal, params)})`;
-  } else {
-    companies = workItemCompanyScope(companyCnpjs, modules, params);
-  }
+  const companies = companyCnpj
+    ? scope('task.company_cnpj', companyCnpjs === null || companyCnpjs.includes(companyCnpj) ? [companyCnpj] : [], params)
+    : workItemCompanyScope(companyCnpjs, params);
   return `${sector} AND ${companies} AND task.status IN ('open', 'in_progress')`;
 }
 
@@ -124,6 +116,10 @@ const TABLES = [
     created_at DATETIME(3) NOT NULL, updated_at DATETIME(3) NULL,
     password_changed_at DATETIME(3) NULL,
     UNIQUE KEY uniq_platform_user_email (email)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS platform_user_resource_grants (
+    user_id CHAR(36) NOT NULL PRIMARY KEY, resource_grants LONGTEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES platform_users(id) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
   `CREATE TABLE IF NOT EXISTS platform_user_profiles (
     user_id CHAR(36) NOT NULL PRIMARY KEY,
@@ -299,17 +295,17 @@ export class PlatformMySqlStore {
     [record._id, record.name, record.email ?? null, record.passwordHash ?? null, record.role, Number(record.active), json(record.companyCnpjs), json(record.moduleGrants), record.createdAt]);
   }
   async findUserByEmail(email) {
-    return user(await this.one(`SELECT u.*, p.username, employment.admission_date
+    return user(await this.one(`SELECT u.*, p.username, employment.admission_date, rg.resource_grants
       ${USER_ACCOUNT} WHERE u.email = ?`, [email]));
   }
   async findUserByUsername(username) {
-    return user(await this.one(`SELECT u.*, p.username, employment.admission_date
+    return user(await this.one(`SELECT u.*, p.username, employment.admission_date, rg.resource_grants
       ${USER_ACCOUNT} WHERE p.username = ?`, [username]));
   }
   scopeUser(user) { return hydrateCompanyVisibility(this.pool, user); }
 
   async findUserById(id) {
-    return user(await this.one(`SELECT u.*, p.username, employment.admission_date
+    return user(await this.one(`SELECT u.*, p.username, employment.admission_date, rg.resource_grants
       ${USER_ACCOUNT} WHERE u.id = ?`, [id]));
   }
   async getUserProfile(id) {
@@ -319,7 +315,7 @@ export class PlatformMySqlStore {
   }
   async listUsers({ includeAvatars = false, companyCnpj = null } = {}) {
     return (await this.rows(`SELECT u.id, u.name, u.email, u.role, u.active, u.company_cnpjs, u.module_grants,
-      u.created_at, u.updated_at, u.password_changed_at, p.username, employment.admission_date,
+      u.created_at, u.updated_at, u.password_changed_at, p.username, employment.admission_date, rg.resource_grants,
       ${includeAvatars ? 'profile.photo_mime IS NOT NULL AS has_avatar,' : ''}
       (COALESCE(u.password_hash, '') = '' OR (COALESCE(u.email, '') = '' AND COALESCE(p.username, '') = '')) AS access_pending
       ${USER_ACCOUNT} ${includeAvatars ? 'LEFT JOIN platform_maxhub_profiles profile ON profile.user_id = u.id' : ''}
@@ -341,6 +337,10 @@ export class PlatformMySqlStore {
       try {
         await this.transaction(async (connection) => {
           await this.insertUser(connection, record);
+          if (record.resourceGrants && Object.keys(record.resourceGrants).length) {
+            await connection.execute('INSERT INTO platform_user_resource_grants (user_id,resource_grants) VALUES (?,?)',
+              [record._id, json(record.resourceGrants)]);
+          }
           if (record.profile || username) await connection.execute('INSERT INTO platform_user_profiles (user_id, username, cpf, profile_json) VALUES (?, ?, ?, ?)',
             [record._id, username, cpf ?? null, json(profile)]);
           if (admissionDate) {
@@ -362,7 +362,7 @@ export class PlatformMySqlStore {
       email: 'email', passwordHash: 'password_hash' };
     try {
       return await this.transaction(async connection => {
-        const [[row]] = await connection.execute(`SELECT u.*, p.username, employment.admission_date
+        const [[row]] = await connection.execute(`SELECT u.*, p.username, employment.admission_date, rg.resource_grants
           ${USER_ACCOUNT} WHERE u.id = ? FOR UPDATE`, [id]);
         if (!row) return null;
         const previous = user(row);
@@ -391,6 +391,10 @@ export class PlatformMySqlStore {
         account.accessPending = !account.passwordHash || !(account.email || account.username);
         if (account.active && account.accessPending) throw userConflict('USER_ACCESS_PENDING');
 
+        if (Object.hasOwn(changes, 'resourceGrants')) {
+          await connection.execute(`INSERT INTO platform_user_resource_grants (user_id,resource_grants) VALUES (?,?)
+            ON DUPLICATE KEY UPDATE resource_grants=VALUES(resource_grants)`, [id, json(changes.resourceGrants)]);
+        }
         const updatedAt = new Date();
         const assignments = [...entries.map(([key]) => `${fields[key]} = ?`), 'updated_at = ?'];
         const params = [...values, updatedAt];
@@ -508,7 +512,7 @@ export class PlatformMySqlStore {
     if (companyCnpj) {
       clauses.push('company_cnpj = ?'); params.push(companyCnpj);
       if (companyCnpjs !== null && !companyCnpjs.includes(companyCnpj)) return [];
-    } else clauses.push(workItemCompanyScope(companyCnpjs, modules, params));
+    } else clauses.push(workItemCompanyScope(companyCnpjs, params));
     if (statuses) clauses.push(scope('task.status', statuses, params));
     clauses.push("task.status <> 'deleted'");
     if (search) {
@@ -531,14 +535,20 @@ export class PlatformMySqlStore {
     const filter = deadlineScope(access, params);
     const rows = await this.rows(`SELECT task.id, task.module, task.title, task.status, task.due_at,
         task.company_cnpj, task.assignee_id,
+        JSON_EXTRACT(IF(JSON_VALID(details.details_json), details.details_json, NULL), '$.memberIds') AS member_ids,
         JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(details.details_json), details.details_json, NULL), '$.priority')) AS priority
       FROM platform_work_items task LEFT JOIN platform_marketing_task_details details ON details.work_item_id = task.id
       WHERE ${filter} AND task.due_at = ?
       ORDER BY CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'low' THEN 3 ELSE 2 END, task.title, task.id
       LIMIT ? OFFSET ?`, [...params, date, limit, offset]);
     return rows.map(row => ({ id: row.id, module: row.module, title: row.title, status: row.status,
-      dueAt: row.due_at, companyCnpj: row.company_cnpj || null, assigneeId: row.assignee_id ?? null,
+      dueAt: row.due_at, companyCnpj: row.company_cnpj || null, assigneeId: row.assignee_id ?? null, memberIds: parse(row.member_ids, []),
       priority: ['urgent', 'high', 'low'].includes(row.priority) ? row.priority : 'normal' }));
+  }
+
+  async taskPeopleById(ids) {
+    if (!ids.length) return [];
+    return this.rows('SELECT id,name FROM platform_users WHERE id IN (' + ids.map(() => '?').join(',') + ')', ids);
   }
 
   async getWorkItem(id) { return workItem(await this.one(`${WORK_ITEM_SELECT} WHERE task.id = ? AND task.status <> 'deleted'`, [id])); }
@@ -613,20 +623,21 @@ export class PlatformMySqlStore {
       due_at, assignee_id, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [item._id, item.module, item.companyCnpj ?? '', item.title, item.description, item.status, item.dueAt,
       item.assigneeId, item.createdBy, item.createdAt, item.updatedAt]);
-    if (!['marketing', 'sucesso-do-cliente'].includes(item.module)) return insert(this.pool);
     await this.transaction(async connection => {
       await insert(connection);
-      await saveMarketingDetails(connection, item, item.completedAt);
+      await saveTaskDetails(connection, item, item.completedAt ?? null);
       await writeTaskFiles(connection, item._id, files);
-      await this.insertAudit(connection, 'work_item.create', item.createdBy, item._id, { module: item.module, status: item.status });
+      await this.insertAudit(connection, 'work_item.create', item.createdBy, item._id,
+        { module: item.module, companyCnpj: item.companyCnpj, status: item.status });
     });
   }
   async updateWorkItem(id, changes, { expected, actorId, files } = {}) {
-    if (expected) return this.transaction(async connection => {
+    return this.transaction(async connection => {
       // Lock the task before reading or changing its optional details.
       const [[locked]] = await connection.execute('SELECT * FROM platform_work_items WHERE id = ? FOR UPDATE', [id]);
-      if (!locked || locked.status === 'deleted' || !['marketing', 'sucesso-do-cliente'].includes(locked.module) || Date.parse(sqlDate(locked.updated_at)) !== new Date(expected.updatedAt).getTime()
-        || (locked.company_cnpj || null) !== expected.companyCnpj || locked.assignee_id !== expected.assigneeId) return null;
+      if (!locked || locked.status === 'deleted') return null;
+      if (expected && (Date.parse(sqlDate(locked.updated_at)) !== new Date(expected.updatedAt).getTime()
+        || (locked.company_cnpj || null) !== expected.companyCnpj || locked.assignee_id !== expected.assigneeId)) return null;
       const [[row]] = await connection.execute(`${WORK_ITEM_SELECT} WHERE task.id = ?`, [id]);
       const current = workItem(row);
       const updatedAt = new Date(Math.max(Date.now(), Date.parse(current.updatedAt) + 1));
@@ -634,13 +645,12 @@ export class PlatformMySqlStore {
       const completedAt = updated.status !== 'done' ? null
         : current.status === 'done' ? current.completedAt && new Date(current.completedAt) : updatedAt;
       await this.updateWorkItemFields(connection, id, changes, updatedAt);
-      await saveMarketingDetails(connection, updated, completedAt, parse(row.details_json, {}));
+      await saveTaskDetails(connection, updated, completedAt, parse(row.details_json, {}));
       await writeTaskFiles(connection, id, files);
-      await this.insertAudit(connection, 'work_item.update', actorId, id, { fields: Object.keys(changes), ...(changes.status ? { status: changes.status } : {}) });
+      if (actorId) await this.insertAudit(connection, 'work_item.update', actorId, id,
+        { fields: Object.keys(changes), ...(changes.status ? { status: changes.status } : {}) });
       return { ...updated, completedAt: completedAt?.toISOString() ?? null };
     });
-    await this.updateWorkItemFields(this.pool, id, changes, new Date());
-    return this.getWorkItem(id);
   }
   async updateWorkItemFields(connection, id, changes, updatedAt) {
     const fields = { title: 'title', description: 'description', status: 'status', dueAt: 'due_at', assigneeId: 'assignee_id', companyCnpj: 'company_cnpj' };
@@ -662,7 +672,7 @@ export class PlatformMySqlStore {
       person.role === 'admin' ? this.count('SELECT COUNT(*) AS n FROM platform_users WHERE active = 1') : null,
       fiscalAllowed ? this.count(`SELECT COUNT(*) AS n FROM documents WHERE ${scope('company_cnpj', allowed, docParams)}
         AND issued_at IS NOT NULL`, docParams) : null,
-      this.count(`SELECT COUNT(*) AS n FROM platform_work_items WHERE ${scope('module', workModules, workParams)} AND status IN ('open','in_progress') AND ${workItemCompanyScope(allowed, workModules, workParams)}`, workParams),
+      this.count(`SELECT COUNT(*) AS n FROM platform_work_items WHERE ${scope('module', workModules, workParams)} AND status IN ('open','in_progress') AND ${workItemCompanyScope(allowed, workParams)}`, workParams),
       person.role === 'admin' ? this.count(`SELECT COUNT(*) AS n FROM platform_agents a JOIN agents_health h ON a.id = h.agent_id
         WHERE a.active = 1 AND h.server_time >= DATE_SUB(UTC_TIMESTAMP(3), INTERVAL 10 MINUTE)${visibleAgent}`, hidden) : null
     ]);

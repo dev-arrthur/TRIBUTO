@@ -1,18 +1,11 @@
 const moduleId = 'sucesso-do-cliente';
 const taskPath = '/work-items?module=' + moduleId;
 const dossierPath = '/dossiers?sector=' + moduleId + '&limit=100';
-const statuses = {open:'A fazer', in_progress:'Em andamento', done:'Concluídas'};
 function el(tag, label, className) {
   const element = document.createElement(tag);
   if (label != null) element.textContent = label;
   if (className) element.className = className;
   return element;
-}
-function action(label, callback, primary = false) {
-  const button = el('button', label, 'button ' + (primary ? 'button-primary' : 'button-quiet'));
-  button.type = 'button';
-  button.addEventListener('click', callback);
-  return button;
 }
 async function pages(request, path) {
   const items = [];
@@ -74,123 +67,4 @@ export function mountSuccessOverview(root,{request,name,tasks,dossiers}) {
   });
   panel('Crescimento da carteira','Empresas cadastradas na Maximum · acumulado mensal',async()=>
     (await request('/sucesso-do-cliente/crescimento')).months,true);
-}
-
-export async function mountSuccessTasks(root,{request,create,update}) {
-  const shell = el('section',null,'cs-tasks');
-  root.append(shell);
-  const header = el('header',null,'cs-board-head');
-  header.append(el('h1','Tarefas'));
-  const search = el('input'); search.type='search'; search.placeholder='Buscar tarefa ou empresa'; search.setAttribute('aria-label',search.placeholder);
-  const board = el('div',null,'cs-board');
-  const feedback = el('p','Carregando tarefas…'); feedback.setAttribute('role','status');
-  shell.append(header,search,feedback,board);
-  let items,people,companies;
-  try {
-    const [result,portfolio] = await Promise.all([pages(request,taskPath),request('/companies')]);
-    items=result.items; people=result.people; companies=portfolio.companies;
-  } catch { feedback.textContent='Não foi possível carregar as tarefas e a carteira.'; return; }
-  feedback.textContent='';
-  const companyName = item=>companies.find(c=>c.cnpj===item.companyCnpj)?.name || item.prospectName || (item.companyCnpj || 'Interna');
-  const peopleName = id=>people.find(p=>p.id===id)?.name || 'Membro indisponível';
-  if (create) header.append(action('Adicionar tarefa',()=>open(null),true));
-  async function move(item,status) {
-    if (!update || item.status===status) return;
-    try {
-      const result = await request('/work-items/'+item.id,{method:'PATCH',body:{status,expectedUpdatedAt:item.updatedAt}});
-      Object.assign(item,result.item); feedback.textContent='Tarefa movida.'; render();
-    } catch (e) { feedback.textContent=e.message; }
-  }
-  function render() {
-    board.replaceChildren();
-    for (const [status,label] of Object.entries(statuses)) {
-      const list = items.filter(t=>t.status===status && (t.title+' '+companyName(t)).toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase()));
-      const column=el('section',null,'cs-column'); column.dataset.status=status;
-      const heading=el('h2',label); heading.append(el('small',list.length)); column.append(heading);
-      for (const item of list) {
-        const card=el('button',null,'cs-task'); card.type='button';
-        card.append(el('small',companyName(item)),el('strong',item.title));
-        const details=[item.dueAt?.split('-').reverse().join('/'),item.checklist?.length ? 'Checklist '+item.checklist.filter(c=>c.done).length+'/'+item.checklist.length : '', [...new Set([item.assigneeId,...(item.memberIds||[])].filter(Boolean))].map(peopleName).join(', ')].filter(Boolean);
-        if (details.length) card.append(el('span',details.join(' · ')));
-        card.addEventListener('click',()=>open(item));
-        if (update) { card.draggable=true; card.addEventListener('dragstart',e=>e.dataTransfer.setData('text/plain',item.id)); }
-        column.append(card);
-      }
-      if (!list.length) column.append(el('p','Nenhuma tarefa','cs-empty'));
-      if (update) {
-        column.addEventListener('dragover',e=>e.preventDefault());
-        column.addEventListener('drop',e=>{e.preventDefault(); const task=items.find(t=>t.id===e.dataTransfer.getData('text/plain')); if(task) void move(task,status);});
-      }
-      board.append(column);
-    }
-  }
-  function open(item) {
-    const dialog=el('dialog',null,'cs-drawer '+(item?'right':'left'));
-    const form=el('form'); const head=el('header',null,'cs-board-head');
-    head.append(el('h2',item?'Detalhes da tarefa':'Adicionar tarefa'),action('Fechar',()=>dialog.close()));
-    dialog.setAttribute('aria-label',item?'Detalhes da tarefa':'Adicionar tarefa');
-    const fields=el('fieldset'); fields.disabled=item ? !update : !create;
-    function field(label,input) {
-      const wrapper=el('label',label); wrapper.append(input); fields.append(wrapper); return input;
-    }
-    function select(label,entries,value) {
-      const s=el('select'); for(const [v,l] of entries) s.append(new Option(l,v)); s.value=value; return field(label,s);
-    }
-    const title=field('Título',el('input')); title.required=true; title.minLength=3; title.maxLength=200; title.value=item?.title||'';
-    const description=field('Descrição',el('textarea')); description.maxLength=2000; description.rows=4; description.value=item?.description||'';
-    const mode=select('A empresa já está cadastrada?',[['registered','Sim, vincular à carteira'],['prospect','Ainda não'],['internal','Tarefa interna']],item ? item.companyCnpj?'registered':item.prospectName?'prospect':'internal' : 'registered');
-    const company=select('Empresa da carteira',[['','Selecione a empresa'],...companies.map(c=>[c.cnpj,c.name])],item?.companyCnpj||'');
-    const prospect=field('Nome da empresa em cadastro',el('input')); prospect.maxLength=160; prospect.value=item?.prospectName||'';
-    mode.disabled=company.disabled=!!item;
-    function sync() {
-      company.parentElement.hidden=mode.value!=='registered'; company.required=mode.value==='registered';
-      prospect.parentElement.hidden=mode.value!=='prospect'; prospect.required=mode.value==='prospect';
-    }
-    mode.onchange=sync; sync();
-    const status=select('Etapa',Object.entries(statuses),item?.status||'open');
-    const due=field('Prazo',el('input')); due.type='date'; due.value=item?.dueAt||'';
-    const owner=select('Responsável',[['','Sem responsável'],...people.map(p=>[p.id,p.name])],item?.assigneeId||'');
-    const members=el('details'); members.append(el('summary','Membros participantes'));
-    const selection=new Set(item?.memberIds||[]);
-    for(const p of people) {
-      const entry=el('label',null,'cs-check'); const mark=el('input'); mark.type='checkbox'; mark.checked=selection.has(p.id);
-      mark.onchange=()=>mark.checked?selection.add(p.id):selection.delete(p.id);
-      entry.append(mark,el('span',p.name)); members.append(entry);
-    }
-    fields.append(members,el('h3','Checklist'));
-    const checklist=el('div');
-    function addCheck(data={}) {
-      const row=el('div',null,'cs-check'); const mark=el('input'); mark.type='checkbox'; mark.checked=!!data.done; mark.setAttribute('aria-label','Concluído');
-      const name=el('input'); name.value=data.title||''; name.required=true; name.maxLength=140; name.setAttribute('aria-label','Item do checklist');
-      if(data.id) row.dataset.id=data.id;
-      row.append(mark,name,action('Remover',()=>row.remove())); checklist.append(row);
-    }
-    for(const entry of item?.checklist||[]) addCheck(entry);
-    fields.append(checklist,action('Adicionar item',()=>{if(checklist.children.length<30)addCheck();}));
-    const error=el('p'); error.setAttribute('role','alert');
-    const save=el('button','Salvar tarefa','button button-primary'); save.type='submit';
-    if(!fields.disabled) fields.append(save);
-    form.append(head,fields,error); dialog.append(form); shell.append(dialog);
-    let busy=false;
-    dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
-    dialog.onclose=()=>dialog.remove();
-    form.onsubmit=async e=>{
-      e.preventDefault(); if(busy||fields.disabled)return;
-      const body={title:title.value.trim(),description:description.value,status:status.value,dueAt:due.value||null,memberIds:[...selection],assigneeId:owner.value||null,
-        prospectName:mode.value==='prospect'?prospect.value.trim():'',checklist:[...checklist.children].map(row=>({id:row.dataset.id,title:row.children[1].value.trim(),done:row.children[0].checked}))};
-      if(item) body.expectedUpdatedAt=item.updatedAt;
-      else Object.assign(body,{module:moduleId,companyCnpj:mode.value==='registered'?company.value:null});
-      busy=true; fields.disabled=true; head.lastChild.disabled=true;
-      try {
-        const result=await request('/work-items'+(item?'/'+item.id:''),{method:item?'PATCH':'POST',body});
-        if(item) Object.assign(item,result.item); else items.unshift(result.item);
-        dialog.close(); render(); feedback.textContent='Tarefa salva.';
-      } catch(e) { error.textContent=e.message; }
-      finally {busy=false; fields.disabled=false; head.lastChild.disabled=false;}
-    };
-    dialog.showModal();
-  }
-  search.oninput=render; render();
-  const linked=new URLSearchParams(location.search).get('atividade');
-  const selected=items.find(t=>t.id===linked); if(selected&&shell.isConnected) open(selected);
 }

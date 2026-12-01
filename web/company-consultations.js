@@ -86,11 +86,11 @@ function menuIcon(name) {
   return glyph;
 }
 
-export function renderCompanySidebar(nav, key, selected = '', step = '') {
+export function renderCompanySidebar(nav, key, selected = '', step = '', manageModules = true) {
   const directory = link('Empresas & Clientes', directoryUrl(), !key);
   directory.prepend(menuIcon('buildings'));
   nav.replaceChildren(directory);
-  if (!key) return;
+  if (!key || !manageModules) return;
   const modules = el('details', null, 'company-sidebar-modules');
   modules.open = true;
   const title = el('summary', 'Módulos');

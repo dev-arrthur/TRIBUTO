@@ -1,3 +1,4 @@
+import { companyGroups, fillGroupFilter, matchesCompanyGroup } from './company-groups.js';
 import { CLIENT_MODULES } from './client-modules.js';
 
 const workModules = {guias:'Guias', financeiro:'Financeiro', documentos:'Documentação'};
@@ -56,9 +57,13 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
   const grid = el('div','tech-app-grid');
   const directory = el('aside','tech-app-directory');
   const search = field('Buscar empresa','search','search',{placeholder:'Nome, código ou documento'});
+  const groups = el('select');
+  groups.setAttribute('aria-label','Filtrar empresas por grupo');
+  const filter = el('label','tech-field','Grupo de empresas');
+  filter.append(groups);
   const counter = el('small','tech-app-note');
   const companies = el('div','tech-app-companies');
-  directory.append(search,counter,companies);
+  directory.append(search,filter,counter,companies);
   const content = el('section','tech-app-detail');
   content.setAttribute('aria-label','Empresa selecionada');
   const intro = statusMessage('Selecione uma empresa para gerenciar seu portal.');
@@ -77,11 +82,13 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
   const active = ticket => !disposed && serial === ticket;
   const path = () => '/clients/app/' + encodeURIComponent(selectedId);
 
+  groups.addEventListener('change', renderDirectory);
   function renderDirectory() {
     const query = searchText(search.lastChild.value.trim());
     const digits = query.replace(/\D/g,'');
-    const filtered = records.filter(client => [client.name,client.nickname,client.tradeName,client.document,client.code].some(value => searchText(value).includes(query))
-      || (digits.length > 0 && /^[\d.\s/-]+$/.test(query) && client.document.replace(/\D/g,'').includes(digits)));
+    const filtered = records.filter(client => matchesCompanyGroup(client, groups.value) && (
+      [client.name,client.nickname,client.tradeName,client.document,client.code,...companyGroups(client)].some(value => searchText(value).includes(query))
+      || (digits.length > 0 && /^[\d.\s/-]+$/.test(query) && client.document.replace(/\D/g,'').includes(digits))));
     counter.textContent = filtered.length === 1 ? '1 empresa' : filtered.length + ' empresas';
     companies.replaceChildren();
     if (!filtered.length) companies.append(statusMessage('Nenhuma empresa encontrada.'));
@@ -90,6 +97,8 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
       row.type = 'button';
       row.setAttribute('aria-pressed',String(selectedId === client.id));
       row.append(el('strong','',client.name),el('small','',(client.code ? 'Cód. ' + client.code : 'Sem código') + ' · ' + client.document + (client.active ? '' : ' · Inativa')));
+      const groupNames = companyGroups(client);
+      if (groupNames.length) row.append(el('small','',groupNames.join(' · ')));
       row.onclick = () => selectCompany(client.id);
       companies.append(row);
     }
@@ -101,6 +110,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
       const {clients} = await request('/clients/app');
       if (disposed) return;
       records = clients;
+      fillGroupFilter(groups, records);
       renderDirectory();
     } catch (err) {
       if (!disposed) companies.replaceChildren(statusMessage(err.message),action('Tentar novamente',loadDirectory));
@@ -117,7 +127,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
     try {
       const {client} = await request(path());
       if (!active(ticket)) return;
-      detail = client;
+      detail = { ...records.find(item => item.id === client.id), ...client };
       drawTab();
     } catch (err) {
       if (active(ticket)) content.replaceChildren(statusMessage(err.message),action('Tentar novamente',()=>selectCompany(id)));
@@ -128,6 +138,8 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
     const ticket = ++serial;
     const title = el('header','tech-app-identity');
     title.append(el('small','tech-app-note',detail.active ? 'Empresa ativa' : 'Empresa inativa'),el('h2','',detail.name),el('p','',detail.document));
+    const memberships = companyGroups(detail);
+    if (memberships.length) title.append(el('p','',memberships.join(' · ')));
     const tabs = el('div','tech-app-tabs');
     tabs.setAttribute('role','group'); tabs.setAttribute('aria-label','Seções da empresa');
     for (const [key,label] of Object.entries({access:'Acesso e módulos',...workModules})) {

@@ -24,6 +24,7 @@ class MemoryPlatformStore {
   async findUserByUsername(username) { return [...this.users.values()].find(x => x.username === username); }
   async findUserById(id) { return this.users.get(id); }
   async getUserProfile(id) { return this.profiles.get(id) ?? null; }
+  async taskPeopleById(ids) { return ids.filter(id => this.users.has(id)).map(id => ({ id, name:this.users.get(id).name })); }
   async listUsers() { return [...this.users.values()]; }
   async createUser(user) {
     const { profile, username: base, ...account } = user;
@@ -145,17 +146,17 @@ class MemoryPlatformStore {
   async createWorkItem(item, files) {
     this.items.set(item._id, item);
     this.saveFiles(item, files);
-    if (item.module === 'marketing') await this.audit('work_item.create', item.createdBy, item._id, { status: item.status });
+    await this.audit('work_item.create', item.createdBy, item._id, { status: item.status });
   }
   async updateWorkItem(id, changes, { expected, actorId, files } = {}) {
     const previous = this.items.get(id);
     if (!previous || expected && (previous.updatedAt !== expected.updatedAt || previous.companyCnpj !== expected.companyCnpj || previous.assigneeId !== expected.assigneeId)) return null;
     const updatedAt = new Date(Math.max(Date.now(), new Date(previous.updatedAt).getTime() + 1));
     const value = { ...previous, ...changes, updatedAt };
-    if (value.module === 'marketing') value.completedAt = value.status !== 'done' ? null : previous.status === 'done' ? previous.completedAt : updatedAt;
+    value.completedAt = value.status !== 'done' ? null : previous.status === 'done' ? previous.completedAt : updatedAt;
     this.items.set(id, value);
     this.saveFiles(value, files);
-    if (value.module === 'marketing') await this.audit('work_item.update', actorId, id, { fields: Object.keys(changes), status: changes.status });
+    await this.audit('work_item.update', actorId, id, { fields: Object.keys(changes), status: changes.status });
     return value;
   }
   async listFiscalDocuments(allowed, cnpj, page, limit) {
@@ -252,6 +253,29 @@ test('admissão é opcional e pode ser corrigida somente na administração de a
   assert.equal((await update({ admissionDate: null }, admin)).body.user.admissionDate, null);
   assert.equal((await request(url, account, admin)).body.profile.admissionDate, undefined);
   assert.equal((await request(url, `${path}/session`, member)).body.user.tenureYears, 0);
+}));
+
+test('cadastro de usuário preserva permissões detalhadas, recalcula a sessão e impede autoconcessão', async () => fixture(async ({ url }) => {
+  const path = '/v1/platform';
+  const admin = await setup(url);
+  const account = { email: 'recursos@example.test', name: 'Pessoa do setor', password: 'Senha-teste-recursos-123' };
+  const grants = { clients: { read: true, create: true, delete: false }, dossiers: { read: true, edit: true } };
+  const create = data => request(url, path + '/users', { ...admin, method: 'POST', data });
+  assert.equal((await create({ ...account, resourceGrants: { clients: { edit: 'sim' } } })).status, 400);
+  const created = await create({ ...account, resourceGrants: grants });
+  assert.equal(created.status, 201);
+  const route = path + '/users/' + created.body.user.id;
+  assert.deepEqual((await request(url, route, admin)).body.user.resourceGrants, grants);
+  const login = await request(url, path + '/login', { method: 'POST', data: { email: account.email, password: account.password } });
+  const member = { cookie: login.cookie, csrf: login.body.csrfToken };
+  assert.deepEqual(login.body.resourcePermissions.clients, { read: true, create: true, edit: false, delete: false });
+  const patch = (auth, resourceGrants) => request(url, route, { ...auth, method: 'PATCH', data: { resourceGrants } });
+  assert.equal((await patch(member, { clients: { delete: true } })).status, 403);
+  assert.equal((await patch(admin, { dossiers: { fees: true } })).status, 400);
+  assert.equal((await patch(admin, { clients: { read: false } })).status, 200);
+  const session = await request(url, path + '/session', member);
+  assert.deepEqual(session.body.resourcePermissions.clients, { read: false, create: false, edit: false, delete: false });
+  assert.equal(session.body.resourcePermissions.dossiers.edit, false);
 }));
 
 test('cadastro guiado normaliza usuário, separa dados pessoais e usa o mesmo limite de login por e-mail ou usuário', async () => fixture(async ({ store, url }) => {
@@ -487,28 +511,28 @@ test('agenda usa os setores e carteira autorizados, o mês civil e paginação p
   assert.equal(calls.length, 0);
   assert.deepEqual((await get('month=2028-02')).body, { month: '2028-02', days: [{ date, count: 115 }] });
   const monthly = calls.pop();
-  assert.deepEqual(monthly.params, ['marketing', 'fiscal', CNPJ_A, 'marketing', '2028-02-01', date]);
+  assert.deepEqual(monthly.params, ['marketing', 'fiscal', CNPJ_A, '2028-02-01', date]);
   assert.match(monthly.sql, /status IN \('open', 'in_progress'\)/);
-  assert.match(monthly.sql, /OR \(module IN \(\?\) AND company_cnpj = ''\)/);
+  assert.match(monthly.sql, /OR company_cnpj = ''/);
   assert.doesNotMatch(monthly.sql, /LIMIT|JOIN/i);
   await get('module=fiscal&companyCnpj=' + CNPJ_A + '&month=2027-02');
   assert.deepEqual(calls.pop().params, ['fiscal', CNPJ_A, '2027-02-01', '2027-02-28']);
   await get('module=fiscal&month=9999-12', admin);
   const allCompanies = calls.pop();
   assert.deepEqual(allCompanies.params, ['fiscal', '9999-12-01', '9999-12-31']);
-  assert.match(allCompanies.sql, /task.company_cnpj <> '' OR 1=0/);
+  assert.match(allCompanies.sql, /task.module IN \(\?\) AND 1=1/);
   const first = (await get('module=marketing&date=' + date)).body;
   assert.equal(first.items.length, 50);
   assert.equal(first.hasMore, true);
   assert.deepEqual(first.items[0], { id: '0', module: 'marketing', title: 'Prazo 0',
-    status: 'open', priority: 'normal', dueAt: date, companyCnpj: null, assigneeId: null });
+    status: 'open', priority: 'normal', dueAt: date, companyCnpj: null, assigneeId: null, memberIds: [], assigneeIds: [], responsiblePeople: [] });
   const last = (await get('module=marketing&date=' + date + '&page=3')).body;
   assert.equal(last.page, 3);
   assert.equal(last.hasMore, false);
   assert.equal(last.items.length, 15);
   assert.equal(last.items[0].id, '100');
   const daily = calls.pop();
-  assert.deepEqual(daily.params, ['marketing', CNPJ_A, 'marketing', date, 51, 100]);
+  assert.deepEqual(daily.params, ['marketing', CNPJ_A, date, 51, 100]);
   assert.match(daily.sql, /task.title, task.id\s+LIMIT \? OFFSET \?/);
 }));
 
@@ -945,4 +969,71 @@ test('restrição de empresa alcança carteiras, agentes e tarefas para um admin
   assert.equal((await request(url, path + '/agents', { ...admin, method: 'POST', data: { name: 'Agente', assignments: [{ companyCnpj: CNPJ_A, source: 'NFSE', startNsu: '0' }] } })).status, 400);
   assert.deepEqual((await request(url, path + '/work-items', admin)).body.items, []);
   assert.equal((await request(url, path + '/work-items/' + hiddenTask._id, admin)).status, 404);
+}));
+
+test('quadros de setor compartilham responsáveis, detalhes e prazos sem contornar o módulo ou a carteira', async () => fixture(async ({store,url}) => {
+  const admin = await setup(url);
+  const base = '/v1/platform';
+  const path = base + '/work-items';
+  const sectors = ['fiscal', 'dp', 'rh', 'societario', 'contabil', 'diretoria', 'tecnologia', 'marketing', 'sucesso-do-cliente'];
+  const company = await request(url, base + '/companies', { ...admin, method:'POST', data:{cnpj:CNPJ_A,name:'Empresa reservada'} });
+  assert.equal(company.status, 201);
+
+  async function employee(name, moduleGrants, companyCnpjs) {
+    const access = { email: name + '@example.test', password: 'senha-apenas-para-teste' };
+    const created = await request(url, base + '/users', {
+      ...admin, method:'POST', data:{name, ...access, role:'member', moduleGrants, companyCnpjs},
+    });
+    assert.equal(created.status, 201);
+    const login = await request(url, base + '/login', {method:'POST',data:access});
+    return { id:created.body.user.id, cookie:login.cookie, csrf:login.body.csrfToken };
+  }
+  const first = await employee('Principal',Object.fromEntries(sectors.map(s=>[s,'edit'])),[CNPJ_A]);
+  const second = await employee('Colaborador',Object.fromEntries(sectors.map(s=>[s,'view'])),[]);
+  const outsider = await employee('Restrito',{dp:{level:'manage',blockedActions:['workItemRead']}},[]);
+  const shared = {title:'Conferir a entrega',description:'Revisar documentação', dueAt:'2027-03-01',priority:'high',
+    tags:['Trimestre'],checklist:[{title:'Validar',done:false}],referenceUrl:'https://example.test/check',
+    assigneeIds:[first.id,second.id],companyCnpj:null};
+  const post = (module, delta={}) => request(url,path,{...admin,method:'POST',data:{...shared,module,...delta}});
+  for (const module of sectors) {
+    const { status,body } = await post(module);
+    assert.equal(status,201,module);
+    const item = body.item;
+    assert.equal(item.assigneeId,first.id);
+    assert.deepEqual(item.memberIds,[second.id]);
+    assert.deepEqual(item.responsiblePeople,[{id:first.id,name:'Principal'},{id:second.id,name:'Colaborador'}]);
+    const board = await request(url,path+'?board=1&module='+module,second);
+    assert.equal(board.body.items.find(task=>task.id===item.id).priority,'high',module);
+    assert.ok(board.body.assignees.some(person=>person.id===second.id));
+    assert.equal((await request(url,path+'/'+item.id,second)).body.item.referenceUrl,shared.referenceUrl);
+
+    const done = await request(url,path+'/'+item.id,{...first,method:'PATCH',data:{
+      expectedUpdatedAt:item.updatedAt,status:'done',checklist:[{...item.checklist[0],done:true}],
+    }});
+    assert.equal(done.status,200,module);
+    assert.ok(done.body.item.completedAt);
+    assert.deepEqual(done.body.item.assigneeIds,shared.assigneeIds);
+    assert.equal((await request(url,path+'/'+item.id,{...first,method:'PATCH',data:{expectedUpdatedAt:item.updatedAt,title:'Dados antigos'}})).status,409);
+    assert.equal((await request(url,path+'/'+item.id,{...second,method:'PATCH',data:{status:'open'}})).status,403);
+  }
+  assert.equal((await post('dp',{assigneeIds:[outsider.id]})).status,400);
+  assert.equal((await post('dp',{companyCnpj:CNPJ_A})).status,400);
+  const permitted = await post('dp',{companyCnpj:CNPJ_A,assigneeIds:[first.id]});
+  assert.equal(permitted.status,201);
+  const linked = path+'/'+permitted.body.item.id;
+  assert.equal((await request(url,linked,second)).status,404);
+  store.users.get(first.id).hiddenCompanyCnpjs=[CNPJ_A];
+  assert.equal((await request(url,linked,first)).status,404);
+  assert.equal((await request(url,path+'?module=dp&board=1&companyCnpj='+CNPJ_A,first)).status,403);
+  assert.equal((await post('dp',{companyCnpj:CNPJ_A,assigneeIds:[first.id]})).status,400);
+  assert.equal((await post('dp',{companyCnpj:CNPJ_A,assigneeIds:[admin.user.id,first.id]})).status,400);
+  assert.equal((await post('dp',{assigneeIds:[first.id,second.id],assigneeId:first.id,memberIds:[second.id]})).status,201);
+  assert.equal((await post('dp',{assigneeIds:[first.id],assigneeId:second.id})).status,400);
+
+  const legacyId = randomUUID();
+  store.items.set(legacyId,{_id:legacyId,module:'dp',title:'Tarefa anterior',companyCnpj:null,assigneeId:first.id,status:'open',
+    createdAt:new Date(),updatedAt:new Date()});
+  const legacy = (await request(url,path+'/'+legacyId,second)).body.item;
+  assert.deepEqual(legacy.responsiblePeople,[{id:first.id,name:'Principal'}]);
+  assert.equal(legacy.priority,'normal');
 }));

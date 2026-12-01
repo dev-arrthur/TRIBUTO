@@ -9,7 +9,7 @@ import { validCpf, validNumericCnpj as validCnpj } from './brazilian-documents.m
 import { parseTaskFiles, TASK_BODY_LIMIT } from '../marketing/task-files.mjs';
 import { sendAttachment } from '../api/file-types.mjs';
 import { handleMarketingMetrics, socialMetricsFields } from '../marketing/metrics-routes.mjs';
-import { INTERNAL_WORK_ITEM_MODULES, MODULES, LEVELS, capabilitiesFor, permissionsFor, canAccess, canAccessCompany, canAccessWorkItemCompany, canPerform, hasLoginCredentials, publicUser } from './policy.mjs';
+import { INTERNAL_WORK_ITEM_MODULES, MODULES, LEVELS, capabilitiesFor, permissionsFor, resourcePermissionsFor, canAccess, canAccessCompany, canAccessWorkItemCompany, canPerform, hasLoginCredentials, publicUser } from './policy.mjs';
 
 const COOKIE = 'tributo_session';
 const SESSION_MS = 12 * 60 * 60_000;
@@ -21,7 +21,7 @@ const NSU = /^(0|[1-9]\d{0,14})$/;
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const WORK_ITEM_STATUSES = ['open', 'in_progress', 'done'];
-const MARKETING_PAGE_SIZE = 100;
+const TASK_BOARD_PAGE_SIZE = 100;
 const COMMENTS_PAGE_SIZE = 30;
 const CALENDAR_DAY_PAGE_SIZE = 50;
 
@@ -171,7 +171,7 @@ function requireCsrf(req, session) {
   if (!matchesPlatformCsrf(session, req.headers['x-csrf-token'])) fail(403, 'CSRF', 'Token de proteção inválido');
 }
 function sessionView(user, session, setupRequired = false) {
-  return { user: publicUser(user), permissions: permissionsFor(user), capabilities: capabilitiesFor(user), csrfToken: session?.csrfToken ?? null, setupRequired };
+  return { user: publicUser(user), permissions: permissionsFor(user), capabilities: capabilitiesFor(user), resourcePermissions: resourcePermissionsFor(user), csrfToken: session?.csrfToken ?? null, setupRequired };
 }
 function managedUser(user, viewer) {
   const profile = publicUser(user);
@@ -182,6 +182,16 @@ async function validateCompanyGrants(store, companies, viewer) {
   for (const cnpj of companies) if (!canAccessCompany(viewer, cnpj) || !await store.companyExists(cnpj)) fail(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
   return companies;
 }
+function validateResourceGrants(value) {
+  check(value && typeof value === 'object' && !Array.isArray(value), 'resourceGrants');
+  for (const [resource, settings] of Object.entries(value)) {
+    check(['clients', 'dossiers'].includes(resource) && settings && typeof settings === 'object' && !Array.isArray(settings), 'resourceGrants');
+    check(Object.entries(settings).every(([action, enabled]) => ['read', 'create', 'edit', 'delete'].includes(action)
+      && typeof enabled === 'boolean'), 'resourceGrants.' + resource);
+  }
+  return value;
+}
+
 function validateModuleGrants(grants) {
   check(grants && typeof grants === 'object' && !Array.isArray(grants), 'moduleGrants');
   const entries = Object.entries(grants).map(([id, grant]) => {
@@ -198,18 +208,58 @@ function validateModuleGrants(grants) {
   });
   return Object.fromEntries(entries);
 }
-const hasTaskBoard = module => ['marketing', 'sucesso-do-cliente'].includes(module);
+const campaignTaskModules = new Set(['marketing', 'sucesso-do-cliente']);
+function taskParticipantIds(item) {
+  const ids = [item.assigneeId, ...(Array.isArray(item.memberIds) ? item.memberIds : [])];
+  return [...new Set(ids.filter(id => typeof id === 'string' && id).map(id => id.toLowerCase()))];
+}
+async function withTaskParticipants(store, items) {
+  const ids = [...new Set(items.flatMap(taskParticipantIds))];
+  const people = ids.length ? await store.taskPeopleById(ids) : [];
+  const names = new Map(people.map(person => [person.id.toLowerCase(), person.name]));
+  return items.map(item => {
+    const assigneeIds = taskParticipantIds(item);
+    const responsiblePeople = assigneeIds.map(id => ({ id, name: names.get(id) || 'Colaborador indisponível' }));
+    return { ...item, assigneeIds, responsiblePeople };
+  });
+}
+async function publicWorkItems(store, items) {
+  return (await withTaskParticipants(store, items)).map(publicWorkItem);
+}
 function publicWorkItem(item) {
-  return { id: item._id, module: item.module, companyCnpj: item.companyCnpj, title: item.title, description: item.description || '', status: item.status, dueAt: item.dueAt || null, assigneeId: item.assigneeId || null, createdBy: item.createdBy, createdAt: item.createdAt, updatedAt: item.updatedAt,
-    ...(item.module === 'marketing' ? { memberIds: item.memberIds || [], mentionIds: item.mentionIds || [],
+  return { id: item._id, module: item.module, companyCnpj: item.companyCnpj, title: item.title,
+    description: item.description || '', status: item.status, dueAt: item.dueAt || null,
+    assigneeId: item.assigneeId || null, memberIds: item.memberIds || [], assigneeIds: item.assigneeIds, responsiblePeople: item.responsiblePeople,
+    createdBy: item.createdBy, createdAt: item.createdAt, updatedAt: item.updatedAt,
+    priority: item.priority || 'normal', tags: item.tags || [], checklist: item.checklist || [],
+    referenceUrl: item.referenceUrl || '', completedAt: item.completedAt || null,
+    ...(item.module === 'marketing' ? { mentionIds: item.mentionIds || [],
       attachments: (item.attachments || []).map(({ id, name, size, mimeType, createdBy, createdAt }) => ({
         id, name, size, mimeType, createdBy, createdAt, downloadUrl: `/v1/platform/work-items/${item._id}/attachments/${id}`,
       })) } : {}),
-    ...(item.module === 'sucesso-do-cliente' ? {memberIds:item.memberIds || [], prospectName:item.prospectName || ''} : {}),
-    ...(hasTaskBoard(item.module) ? { priority: item.priority || 'normal', tags: item.tags || [], checklist: item.checklist || [],
-      campaign: item.campaign || '', referenceUrl: item.referenceUrl || '', completedAt: item.completedAt || null,
-      socialChannel: item.socialChannel || '', desiredReach: item.desiredReach ?? null, estimatedReach: item.estimatedReach ?? null } : {}) };
+    ...(item.module === 'sucesso-do-cliente' ? { prospectName: item.prospectName || '' } : {}),
+    ...(campaignTaskModules.has(item.module) ? { campaign: item.campaign || '', socialChannel: item.socialChannel || '',
+      desiredReach: item.desiredReach ?? null, estimatedReach: item.estimatedReach ?? null } : {}) };
 }
+
+function taskAssignments(input) {
+  if (input.assigneeIds === undefined) return input;
+  check(Array.isArray(input.assigneeIds) && input.assigneeIds.length <= 31 &&
+    input.assigneeIds.every(id => typeof id === 'string' && UUID.test(id)), 'responsáveis');
+  const ids = [...new Set(input.assigneeIds.map(id => id.toLowerCase()))];
+  if (input.assigneeId !== undefined || input.memberIds !== undefined) {
+    const legacy = taskParticipantIds(input);
+    check(legacy.length === ids.length && legacy.every((id, index) => id === ids[index]), 'listas de responsáveis divergentes');
+    return input;
+  }
+  return { ...input, assigneeId: ids[0] || null, memberIds: ids.slice(1) };
+}
+function taskAttributes(input, module) {
+  if (campaignTaskModules.has(module)) return marketingAttributes(input);
+  const { priority, tags, checklist, referenceUrl } = input;
+  return marketingAttributes({ priority, tags, checklist, referenceUrl });
+}
+
 function dueAt(value) {
   if (value === null || value === '') return null;
   return dateField(value, 'dueAt');
@@ -262,24 +312,19 @@ function marketingMetricMetadata(input, { partial = false } = {}) {
   return fields;
 }
 
-async function successFields(store, input, company) {
+function successFields(input, company) {
   const result = {};
   if (input.prospectName !== undefined) {
     result.prospectName = field(input.prospectName, 'empresa ainda não cadastrada', 0, 160);
     check(!company || !result.prospectName, 'vínculo da empresa');
   }
-  if (input.memberIds !== undefined) {
-    check(Array.isArray(input.memberIds) && input.memberIds.length <= 30, 'membros');
-    result.memberIds = [...new Set(input.memberIds)];
-    for (const id of result.memberIds) await validateTaskAssignee(store, id, 'sucesso-do-cliente', company);
-  }
   return result;
 }
 
-async function marketingPeople(store, input, current, companyChanged, companyCnpj) {
+async function taskPeople(store, module, input, current, companyChanged, companyCnpj) {
   const result = {};
   const toValidate = new Set();
-  for (const key of ['memberIds', 'mentionIds']) {
+  for (const key of module === 'marketing' ? ['memberIds', 'mentionIds'] : ['memberIds']) {
     const existing = current?.[key] || [];
     if (input[key] !== undefined) {
       check(Array.isArray(input[key]) && input[key].length <= 30
@@ -292,8 +337,8 @@ async function marketingPeople(store, input, current, companyChanged, companyCnp
   }
   if (toValidate.size) {
     const users = await store.listUsers({ companyCnpj });
-    const eligible = new Set(users.filter(person => canPerform(person, 'marketing', 'workItemRead')
-      && canAccessWorkItemCompany(person, 'marketing', companyCnpj)).map(person => person._id));
+    const eligible = new Set(users.filter(person => canPerform(person, module, 'workItemRead')
+      && canAccessWorkItemCompany(person, module, companyCnpj)).map(person => person._id));
     if ([...toValidate].some(id => !eligible.has(id))) fail(400, 'UNKNOWN_TASK_MEMBER', 'Participante ou pessoa mencionada sem acesso à tarefa.');
   }
   return result;
@@ -494,6 +539,7 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
       }
       if (req.method === 'POST' && route === '/companies') {
         requireAdmin(user);
+        if (!resourcePermissionsFor(user).clients.create) fail(403, 'FORBIDDEN', 'Sem permissão para criar empresas.');
         const input = await body(req);
         const company = { _id: randomUUID(), cnpj: cnpj(input.cnpj), name: field(input.name, 'name', 2, 160), active: true, createdAt: new Date() };
         await store.createCompany(company, user._id);
@@ -502,6 +548,8 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
       const managedCompany = /^\/companies\/(\d{14})$/.exec(route);
       if (managedCompany && ['GET', 'PATCH'].includes(req.method)) {
         requireAdmin(user);
+        const clientPermissions = resourcePermissionsFor(user).clients;
+        if (!clientPermissions.read) fail(403, 'FORBIDDEN', 'Sem acesso ao cadastro da empresa.');
         const key = cnpj(managedCompany[1]);
         if (!visibleIdentity(user, key)) fail(404, 'NOT_FOUND', 'Empresa não cadastrada');
         if (req.method === 'GET') {
@@ -515,8 +563,15 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         }
         const input = await body(req);
         const changes = {};
-        if (input.name !== undefined) changes.name = field(input.name, 'name', 2, 160);
-        if (input.active !== undefined) { check(typeof input.active === 'boolean', 'active'); changes.active = input.active; }
+        if (input.name !== undefined) {
+          if (!clientPermissions.edit) fail(403, 'FORBIDDEN', 'Sem permissão para editar empresas.');
+          changes.name = field(input.name, 'name', 2, 160);
+        }
+        if (input.active !== undefined) {
+          if (!clientPermissions.delete) fail(403, 'FORBIDDEN', 'Sem permissão para alterar a situação da empresa.');
+          check(typeof input.active === 'boolean', 'active');
+          changes.active = input.active;
+        }
         check(Object.keys(changes).length > 0, 'changes');
         const company = await store.updateCompany(key, changes, user._id, {
           onDisabled: clientAdmin ? (connection, id) => clientAdmin.disableAccess(connection, id, user._id) : undefined,
@@ -527,6 +582,7 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
       const companyAccess = /^\/companies\/(\d{14})\/access\/([a-f0-9-]{36})$/.exec(route);
       if (companyAccess && req.method === 'PATCH') {
         requireAdmin(user);
+        if (!resourcePermissionsFor(user).clients.edit) fail(403, 'FORBIDDEN', 'Sem permissão para alterar acessos pelo cadastro da empresa.');
         const key = cnpj(companyAccess[1]);
         if (!visibleIdentity(user, key)) fail(404, 'NOT_FOUND', 'Empresa não cadastrada');
         const input = await body(req);
@@ -554,10 +610,11 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         const username = profile ? usernameFor(profile) : null;
         const address = optional(input.email, email);
         const moduleGrants = validateModuleGrants(optional(input.moduleGrants) ?? {});
+        const resourceGrants = validateResourceGrants(input.resourceGrants ?? {});
         const companyCnpjs = await validateCompanyGrants(store, optional(input.companyCnpjs) ?? [], user);
         const password = optional(input.password, accessPassword);
         const passwordHash = password === null ? null : await hashPassword(password);
-        const member = { _id: randomUUID(), name, email: address, username, profile, moduleGrants, companyCnpjs,
+        const member = { _id: randomUUID(), name, email: address, username, profile, moduleGrants, resourceGrants, companyCnpjs,
           passwordHash, role, active: hasLoginCredentials({ email: address, username, passwordHash }), createdAt: new Date() };
         const savedUsername = await store.createUser(member, user._id);
         return send(res, 201, { user: managedUser({ ...member, username: savedUsername, admissionDate: profile?.admissionDate }, user) });
@@ -579,6 +636,7 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         if (input.active !== undefined) { check(typeof input.active === 'boolean', 'active'); changes.active = input.active; }
         if (input.role !== undefined) { check(['admin', 'member'].includes(input.role), 'role'); changes.role = input.role; }
         if (input.companyCnpjs !== undefined) changes.companyCnpjs = await validateCompanyGrants(store, input.companyCnpjs, user);
+        if (input.resourceGrants !== undefined) changes.resourceGrants = validateResourceGrants(input.resourceGrants);
         if (input.moduleGrants !== undefined) changes.moduleGrants = validateModuleGrants(input.moduleGrants);
         if (input.admissionDate !== undefined) changes.admissionDate = optional(input.admissionDate, hireDate);
         const address = optional(input.email, email);
@@ -598,7 +656,7 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         await store.audit('user.update', user._id, target._id, { fields: Object.keys(changes) });
         return send(res, 200, {
           user: managedUser(updated, user),
-          ...(target._id === user._id ? { permissions: permissionsFor(updated), capabilities: capabilitiesFor(updated) } : {}),
+          ...(target._id === user._id ? { permissions: permissionsFor(updated), capabilities: capabilitiesFor(updated), resourcePermissions: resourcePermissionsFor(updated) } : {}),
         });
       }
       if (req.method === 'GET' && route === '/agents') {
@@ -661,7 +719,7 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         const date = dateField(query.get('date'), 'date');
         const page = pageNumber(query, 'page', 1, 1_000_000);
         const rows = await store.listWorkItemDeadlines(access, date, CALENDAR_DAY_PAGE_SIZE + 1, (page - 1) * CALENDAR_DAY_PAGE_SIZE);
-        return send(res, 200, { date, items: rows.slice(0, CALENDAR_DAY_PAGE_SIZE), page, hasMore: rows.length > CALENDAR_DAY_PAGE_SIZE });
+        return send(res, 200, { date, items: await withTaskParticipants(store, rows.slice(0, CALENDAR_DAY_PAGE_SIZE)), page, hasMore: rows.length > CALENDAR_DAY_PAGE_SIZE });
       }
       if (req.method === 'GET' && route === '/work-items') {
         const url = new URL(req.url, 'http://localhost');
@@ -671,58 +729,59 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         if (companyCnpj && !canAccessCompany(user, companyCnpj)) fail(403, 'FORBIDDEN', 'Sem acesso à empresa');
         const modules = MODULES.filter(x => canPerform(user, x.id, 'workItemRead')).map(x => x.id);
         const scope = { modules, companyCnpjs: permittedCompanyScope(user), module, companyCnpj };
-        if (module === 'fiscal' && (url.searchParams.has('lista') || url.searchParams.has('page'))) {
+        const board = url.searchParams.get('board') === '1';
+        if (board) check(module && MODULES.some(entry => entry.id === module), 'módulo');
+        if (!board && module === 'fiscal' && (url.searchParams.has('lista') || url.searchParams.has('page'))) {
           const list = url.searchParams.get('lista');
           check(list === null || ['obrigacoes', 'entregas'].includes(list), 'lista');
           const statuses = list === 'entregas' ? ['done'] : list === 'obrigacoes' ? ['open', 'in_progress'] : undefined;
           const page = pageNumber(url.searchParams, 'page', 1, 10_000);
           const pageSize = 50;
           const items = await store.listWorkItems({ ...scope, statuses, limit: pageSize + 1, offset: (page - 1) * pageSize });
-          return send(res, 200, { items: items.slice(0, pageSize).map(publicWorkItem), page, hasMore: items.length > pageSize });
+          return send(res, 200, { items: await publicWorkItems(store, items.slice(0, pageSize)), page, hasMore: items.length > pageSize });
         }
-        if (hasTaskBoard(module)) {
+        if (campaignTaskModules.has(module) || board) {
           const page = pageNumber(url.searchParams, 'page', 1, 10_000);
           const [items, people] = await Promise.all([
-            store.listWorkItems({ ...scope, limit: MARKETING_PAGE_SIZE + 1, offset: (page - 1) * MARKETING_PAGE_SIZE }),
+            store.listWorkItems({ ...scope, limit: TASK_BOARD_PAGE_SIZE + 1, offset: (page - 1) * TASK_BOARD_PAGE_SIZE }),
             page === 1 ? store.listUsers({ includeAvatars: module === 'marketing', companyCnpj }) : [],
           ]);
           const assignees = people.filter(person => canPerform(person, module, 'workItemRead')
             && (!companyCnpj || canAccessCompany(person, companyCnpj))).map(({ _id: id, name, tenureYears = 0, hasAvatar }) =>
               ({ id, name, tenureYears, ...(module === 'marketing' && hasAvatar ? { avatarUrl: `/v1/platform/maxhub/avatar/${id}` } : {}) }));
-          return send(res, 200, { items: items.slice(0, MARKETING_PAGE_SIZE).map(publicWorkItem),
-            ...(page === 1 ? { assignees } : {}), page, hasMore: items.length > MARKETING_PAGE_SIZE });
+          return send(res, 200, { items: await publicWorkItems(store, items.slice(0, TASK_BOARD_PAGE_SIZE)),
+            ...(page === 1 ? { assignees } : {}), page, hasMore: items.length > TASK_BOARD_PAGE_SIZE });
         }
         const items = await store.listWorkItems(scope);
-        return send(res, 200, { items: items.map(publicWorkItem) });
+        return send(res, 200, { items: await publicWorkItems(store, items) });
       }
       if (req.method === 'POST' && route === '/work-items') {
-        const input = await body(req, TASK_BODY_LIMIT, data => data.module === 'marketing');
+        const input = taskAssignments(await body(req, TASK_BODY_LIMIT, data => data.module === 'marketing'));
         check(MODULES.some(x => x.id === input.module), 'module');
         const companyCnpj = workItemCompany(input.module, input.companyCnpj);
         if (!canPerform(user, input.module, 'workItemCreate') || !canAccessWorkItemCompany(user, input.module, companyCnpj)) fail(403, 'FORBIDDEN', 'Sem permissão para criar tarefas nesta empresa e módulo');
         if (companyCnpj && !await store.companyExists(companyCnpj)) fail(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
         const now = new Date();
-        const marketing = hasTaskBoard(input.module);
-        const status = marketing && input.status !== undefined ? input.status : 'open';
+        const status = input.status === undefined ? 'open' : input.status;
         check(validWorkItemStatus(input.module, status), 'status');
         const item = { _id: randomUUID(), module: input.module, companyCnpj, title: field(input.title, 'title', 3, 200), description: input.description === undefined ? '' : field(input.description, 'description', 0, 2000), status, dueAt: input.dueAt === undefined ? null : dueAt(input.dueAt), assigneeId: input.assigneeId ?? null, createdBy: user._id, createdAt: now, updatedAt: now,
-          ...(marketing ? { ...marketingAttributes(input), completedAt: status === 'done' ? now : null } : {}) };
+          ...taskAttributes(input, input.module), completedAt: status === 'done' ? now : null };
         if (item.assigneeId) {
           await validateTaskAssignee(store, item.assigneeId, item.module, item.companyCnpj);
         } else {
-          check(!marketing || item.assigneeId === null, 'responsável');
+          check(item.assigneeId === null, 'responsável');
           item.assigneeId = null;
         }
-        if (item.module === 'sucesso-do-cliente') Object.assign(item, await successFields(store, input, companyCnpj));
+        Object.assign(item, await taskPeople(store, item.module, input, null, false, companyCnpj));
+        if (item.module === 'sucesso-do-cliente') Object.assign(item, successFields(input, companyCnpj));
         let files;
         if (item.module === 'marketing') {
-          Object.assign(item, await marketingPeople(store, input, null, false, companyCnpj));
           files = parseTaskFiles(input, [], user._id);
           if (files) item.attachments = files.attachments;
         }
         await store.createWorkItem(item, files);
-        if (!marketing) await store.audit('work_item.create', user._id, item._id, { companyCnpj: item.companyCnpj, module: item.module });
-        return send(res, 201, { item: publicWorkItem(item) });
+        const [created] = await publicWorkItems(store, [item]);
+        return send(res, 201, { item: created });
       }
       const itemMatch = /^\/work-items\/([a-f0-9-]{36})$/.exec(route);
       const commentMatch = /^\/work-items\/([a-f0-9-]{36})\/comments$/.exec(route);
@@ -768,18 +827,16 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         if (!item || !canPerform(user, item.module, 'workItemRead') || !canAccessWorkItemCompany(user, item.module, item.companyCnpj)) {
           fail(404, 'NOT_FOUND', 'Tarefa não encontrada');
         }
-        const result = { item: publicWorkItem(item) };
-        if (hasTaskBoard(item.module)) result.history = await store.listWorkItemHistory(item._id);
-        return send(res, 200, result);
+        const [records, history] = await Promise.all([publicWorkItems(store, [item]), store.listWorkItemHistory(item._id)]);
+        return send(res, 200, { item: records[0], history });
       }
       if (req.method === 'PATCH' && itemMatch) {
         const item = await store.getWorkItem(itemMatch[1]);
         if (!item) fail(404, 'NOT_FOUND', 'Tarefa não encontrada');
         if (!canPerform(user, item.module, 'workItemUpdate') || !canAccessWorkItemCompany(user, item.module, item.companyCnpj)) fail(403, 'FORBIDDEN', 'Sem permissão para editar tarefas nesta empresa e módulo');
-        const input = await body(req, item.module === 'marketing' ? TASK_BODY_LIMIT : 128_000);
-        const marketing = hasTaskBoard(item.module);
-        const changes = marketing ? marketingAttributes(input) : {};
-        if (marketing && input.companyCnpj !== undefined) {
+        const input = taskAssignments(await body(req, item.module === 'marketing' ? TASK_BODY_LIMIT : 128_000));
+        const changes = taskAttributes(input, item.module);
+        if (input.companyCnpj !== undefined) {
           const destination = workItemCompany(item.module, input.companyCnpj);
           if (destination !== item.companyCnpj) {
             requireAdmin(user);
@@ -787,35 +844,36 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
             changes.companyCnpj = destination;
           }
         }
-        if (item.module === 'sucesso-do-cliente') Object.assign(changes, await successFields(store, input, changes.companyCnpj ?? item.companyCnpj));
         if (input.title !== undefined) changes.title = field(input.title, 'title', 3, 200);
         if (input.description !== undefined) changes.description = field(input.description, 'description', 0, 2000);
         if (input.status !== undefined) { check(validWorkItemStatus(item.module, input.status), 'status'); changes.status = input.status; }
         if (input.dueAt !== undefined) changes.dueAt = dueAt(input.dueAt);
         if (input.assigneeId !== undefined) changes.assigneeId = input.assigneeId;
         const companyChanged = Object.hasOwn(changes, 'companyCnpj') && changes.companyCnpj !== item.companyCnpj;
-        const assigneeChanged = Object.hasOwn(changes, 'assigneeId') && (!marketing || changes.assigneeId !== item.assigneeId);
+        const assigneeChanged = Object.hasOwn(changes, 'assigneeId') && changes.assigneeId !== item.assigneeId;
         if (companyChanged || assigneeChanged) {
           const assigneeId = Object.hasOwn(changes, 'assigneeId') ? changes.assigneeId : item.assigneeId;
           const companyCnpj = companyChanged ? changes.companyCnpj : item.companyCnpj;
           if (assigneeId !== null) await validateTaskAssignee(store, assigneeId, item.module, companyCnpj);
         }
+        const destination = companyChanged ? changes.companyCnpj : item.companyCnpj;
+        Object.assign(changes, await taskPeople(store, item.module, input, item, companyChanged, destination));
+        if (item.module === 'sucesso-do-cliente') Object.assign(changes, successFields(input, destination));
         let files;
         if (item.module === 'marketing') {
-          Object.assign(changes, await marketingPeople(store, input, item, companyChanged, companyChanged ? changes.companyCnpj : item.companyCnpj));
           files = parseTaskFiles(input, item.attachments, user._id);
           if (files) changes.attachments = files.attachments;
         }
         check(Object.keys(changes).length > 0, 'changes');
-        if (marketing && input.expectedUpdatedAt !== undefined && (typeof input.expectedUpdatedAt !== 'string'
+        if (input.expectedUpdatedAt !== undefined && (typeof input.expectedUpdatedAt !== 'string'
           || Date.parse(input.expectedUpdatedAt) !== new Date(item.updatedAt).getTime())) {
           fail(409, 'TASK_UPDATED', 'A tarefa foi alterada. Reabra os detalhes para conferir a versão atual.');
         }
-        const expected = marketing ? { updatedAt: item.updatedAt, companyCnpj: item.companyCnpj, assigneeId: item.assigneeId } : undefined;
+        const expected = { updatedAt: item.updatedAt, companyCnpj: item.companyCnpj, assigneeId: item.assigneeId };
         const updated = await store.updateWorkItem(item._id, changes, { expected, actorId: user._id, files });
         if (!updated) fail(409, 'TASK_UPDATED', 'A tarefa foi alterada. Reabra os detalhes para conferir a versão atual.');
-        if (!marketing) await store.audit('work_item.update', user._id, item._id, { fields: Object.keys(changes) });
-        return send(res, 200, { item: publicWorkItem(updated) });
+        const [record] = await publicWorkItems(store, [updated]);
+        return send(res, 200, { item: record });
       }
       return send(res, 404, { error: 'NOT_FOUND', message: 'Rota inexistente' });
     } catch (error) {

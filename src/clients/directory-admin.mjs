@@ -1,7 +1,7 @@
-import { assertVisibilityMember } from './visibility.mjs';
+import { assertVisibilityMember, visibleIdentity } from './visibility.mjs';
 import { createHash } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
-import { LEVELS, MODULES, grantLevel } from '../platform/policy.mjs';
+import { LEVELS, MODULES, grantLevel, canAccessCompany, resourcePermissionsFor } from '../platform/policy.mjs';
 
 export const responsibilitySchema = `CREATE TABLE IF NOT EXISTS platform_client_responsibles (
   client_id CHAR(36) NOT NULL, user_id CHAR(36) NOT NULL,
@@ -15,12 +15,38 @@ const peopleTables = 'platform_users u' + photoJoin;
 const activePeople = 'u.active=1';
 
 export function directoryPermissions(user) {
-  const admin = user?.role === 'admin' && user.active !== false;
-  return { edit: admin, deactivate: admin, reactivate: admin, assign: admin };
+  const permissions = resourcePermissionsFor(user).clients;
+  return { ...permissions, deactivate: permissions.delete, reactivate: permissions.delete,
+    assign: user?.role === 'admin' && permissions.edit };
 }
 
 export function requireDirectoryPermission(user, permission) {
-  if (!directoryPermissions(user)[permission]) throw new ApiError(403, 'FORBIDDEN', 'Ação restrita à administração de Empresas e Clientes.');
+  if (!directoryPermissions(user)[permission]) throw new ApiError(403, 'FORBIDDEN', 'Sem permissão para esta operação em Empresas e Clientes.');
+}
+
+export function canSeeDirectoryClient(user, client) {
+  if (!client || !visibleIdentity(user, client.id) || !visibleIdentity(user, client.document)) return false;
+  return user?.role === 'admin' || (client.cnpj && canAccessCompany(user, client.cnpj))
+    || (client.responsibles || []).some(person => person.id === user?._id);
+}
+
+export async function requireDirectoryClient(clients, user, client, connection) {
+  const missing = () => { throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.'); };
+  if (!client || !visibleIdentity(user, client.id) || !visibleIdentity(user, client.document)) missing();
+  if (connection) await assertVisibilityMember(connection, client.id, user._id);
+  if (user.role === 'admin') return client;
+  const db = connection || clients.pool;
+  let viewer = user;
+  if (connection) {
+    const [[actor]] = await db.execute('SELECT active,company_cnpjs FROM platform_users WHERE id=? LOCK IN SHARE MODE', [user._id]);
+    if (!Number(actor?.active)) missing();
+    viewer = { ...user, companyCnpjs: typeof actor.company_cnpjs === 'string' ? JSON.parse(actor.company_cnpjs) : actor.company_cnpjs };
+  }
+  if (canSeeDirectoryClient(viewer, client)) return client;
+  const [[assigned]] = await db.execute('SELECT user_id FROM platform_client_responsibles WHERE client_id=? AND user_id=?'
+    + (connection ? ' LOCK IN SHARE MODE' : ''), [client.id, user._id]);
+  if (!assigned) missing();
+  return client;
 }
 
 function employee(row) {
@@ -53,7 +79,8 @@ export async function listDirectory(clients, user) {
     if (!byClient.has(row.client_id)) byClient.set(row.client_id, []);
     byClient.get(row.client_id).push({ ...employee(row), origin: 'assigned' });
   }
-  return records.map(client => ({ ...client, responsibles: byClient.get(client.id) || [] }));
+  return records.map(client => ({ ...client, responsibles: byClient.get(client.id) || [] }))
+    .filter(client => canSeeDirectoryClient(user, client));
 }
 
 export async function assignmentOptions(clients, client) {

@@ -62,9 +62,9 @@ function formatSize(bytes) {
 export function mountTaskCollaboration({ host, description, suggestions, people, availablePeople, reportError }) {
   host.innerHTML = `
     <div class="mt-mentions-selected" data-col="mentions" hidden></div>
-    <fieldset class="mt-members" data-col="participantField"><legend>Participantes</legend>
+    <fieldset class="mt-members" data-col="participantField"><legend>Responsáveis</legend>
       <div class="mt-member-chips" data-col="selected"></div>
-      <input type="search" id="marketingTaskParticipants" data-col="search" aria-label="Buscar participantes" placeholder="Buscar pessoas para a tarefa" autocomplete="off" aria-controls="marketingTaskPeople">
+      <input type="search" id="marketingTaskParticipants" data-col="search" aria-label="Buscar responsáveis" placeholder="Buscar pessoas para a tarefa" autocomplete="off" aria-controls="marketingTaskPeople">
       <div class="mt-member-options" id="marketingTaskPeople" data-col="members" role="group" aria-label="Pessoas disponíveis" hidden></div>
     </fieldset>
     <fieldset class="mt-files"><legend>Anexos</legend>
@@ -77,12 +77,13 @@ export function mountTaskCollaboration({ host, description, suggestions, people,
   let item = null, editable = false;
   let selected = new Set(), mentioned = new Set(), existing = [], added = [], removed = new Set();
   let active = 0, matches = [], token = null;
-  const selectedPerson = id => people().find(person => person.id === id) || availablePeople().find(person => person.id === id);
+  const selectedPerson = id => people().find(person => person.id === id) || availablePeople().find(person => person.id === id)
+    || item?.responsiblePeople?.find(person => person.id === id);
   const originalParticipants = () => new Set([item?.assigneeId, ...(item?.memberIds || [])].filter(Boolean));
 
   function renderChips() {
     ui.selected.replaceChildren();
-    if (!selected.size) ui.selected.append(element('small', '', 'Nenhum participante selecionado.'));
+    if (!selected.size) ui.selected.append(element('small', '', 'Nenhum responsável selecionado.'));
     for (const id of selected) {
       const person = selectedPerson(id);
       const name = person?.name || 'Participante indisponível';
@@ -91,7 +92,7 @@ export function mountTaskCollaboration({ host, description, suggestions, people,
       if (editable) {
         const remove = element('button', '', '×');
         remove.type = 'button';
-        remove.setAttribute('aria-label', 'Remover participante ' + name);
+        remove.setAttribute('aria-label', 'Remover responsável ' + name);
         remove.addEventListener('click', () => { selected.delete(id); ui.search.focus(); renderMembers(); });
         chip.append(remove);
       }
@@ -114,7 +115,7 @@ export function mountTaskCollaboration({ host, description, suggestions, people,
       option.addEventListener('click', () => {
         if (selected.has(person.id)) selected.delete(person.id);
         else {
-          if (selected.size >= 31) { reportError('Selecione até 31 participantes.'); return; }
+          if (selected.size >= 31) { reportError('Selecione até 31 responsáveis.'); return; }
           selected.add(person.id);
         }
         option.setAttribute('aria-pressed', String(selected.has(person.id)));

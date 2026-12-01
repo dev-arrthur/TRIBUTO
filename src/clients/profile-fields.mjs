@@ -163,7 +163,18 @@ export function companyGroupNames(value) {
     .map(group => text(group, 'Grupo de empresas', 120, true)))];
 }
 
-export function clientFields(input, { partial = false } = {}) {
+export function clientGroupNames(names) {
+  const unique = new Map();
+  for (const name of names) {
+    if (!name) continue;
+    const normalized = name.trim().normalize('NFC');
+    const key = normalized.toLocaleLowerCase('pt-BR');
+    if (normalized && !unique.has(key)) unique.set(key, normalized);
+  }
+  return [...unique.values()];
+}
+
+export function clientFields(input, { partial = false, keepMissing = {} } = {}) {
   object(input, 'Revise os dados do cliente.');
   const data = {};
   const supplied = key => !partial || Object.hasOwn(input, key);
@@ -179,8 +190,16 @@ export function clientFields(input, { partial = false } = {}) {
   if (supplied('nickname')) data.nickname = text(input.nickname, 'Apelido', 120, true);
   if (supplied('tradeName')) data.tradeName = data.type && data.type !== 'pj' ? null : text(input.tradeName, 'Nome fantasia', 160);
   if (supplied('legalName')) data.legalName = text(input.legalName, data.type && data.type !== 'pj' ? 'Nome completo' : 'Razão social', 160, Boolean(data.type && data.type !== 'pj'));
-  if (supplied('state')) data.state = uf(input.state, true);
-  const registrationFields = { groupName: 120, street: 180, streetNumber: 24, complement: 120, district: 100, city: 100, nire: 24 };
+  if (supplied('state')) data.state = input.state?.toUpperCase?.() === 'EX' ? 'EX' : uf(input.state, !keepMissing.state);
+  if (Object.hasOwn(input, 'groupNames')) {
+    const names = list(input.groupNames, {max:100, message:'Selecione até 100 grupos por empresa.'});
+    data.groupNames = clientGroupNames(names.map(name => text(name, 'grupo de empresas', 120, true)));
+    data.groupName = data.groupNames[0] ?? null;
+  } else if (supplied('groupName')) {
+    data.groupName = text(input.groupName, 'grupo de empresas', 120);
+    if (!partial) data.groupNames = clientGroupNames([data.groupName]);
+  }
+  const registrationFields = { street: 180, streetNumber: 24, complement: 120, district: 100, city: 100, nire: 24 };
   for (const [key, limit] of Object.entries(registrationFields)) {
     if (supplied(key)) data[key] = text(input[key], key, limit);
   }
@@ -199,7 +218,7 @@ export function clientFields(input, { partial = false } = {}) {
   if (supplied('cnae')) data.cnae = cnaeNumber(input.cnae);
   if (supplied('stateRegistrations')) data.stateRegistrations = registrations(input.stateRegistrations ?? [], 'state', 'inscrição estadual', value => uf(value));
   if (supplied('municipalRegistrations')) data.municipalRegistrations = registrations(input.municipalRegistrations ?? [], 'municipality', 'inscrição municipal', value => text(value, 'Município', 100));
-  if (supplied('contacts')) data.contacts = contacts(input.contacts);
+  if (supplied('contacts')) data.contacts = keepMissing.contacts && !input.contacts?.length ? [] : contacts(input.contacts);
   if (supplied('modules')) data.modules = modules(input.modules ?? []);
   if (supplied('invoiceSchedule')) data.invoiceSchedule = schedule(input.invoiceSchedule, 'consultas de NF');
   if (supplied('serviceInvoiceSchedule')) data.serviceInvoiceSchedule = schedule(input.serviceInvoiceSchedule, 'notas de serviço');

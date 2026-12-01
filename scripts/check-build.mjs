@@ -5,8 +5,8 @@ import { access, readdir } from 'node:fs/promises';
 for (const file of ['../web/index.html', '../web/styles.css', '../web/app.js', '../web/club.js', '../web/club-routes.js', '../web/club.css', '../web/people.js', '../web/people.css',
   '../web/club-check-in.js', '../web/club-check-in.css', '../web/club-rh-mood.js', '../web/club-rh-mood.css',
   '../web/maxhub.js', '../web/maxhub.css', '../web/maxhub-social.js', '../web/maxhub-social.css', '../web/maxhub-people.js', '../web/maxhub-people.css',
-  '../web/virtual-assistant.js', '../web/virtual-assistant.css', '../web/company-directory.js', '../web/company-visibility.js', '../web/company-fiscal.js', '../web/fiscal-dashboard.js',
-  '../web/fiscal-navigation.js', '../web/fiscal-area.js', '../web/fiscal-company-workspace.js', '../web/fiscal-360.js', '../web/fiscal-360.css', '../web/gob-fiscal.js', '../web/gob-fiscal.css', '../web/company-consultations.js', '../web/company-consultations.css', '../web/tech-client.js', '../web/client-registration.js', '../web/client-wizard.js', '../web/client-wizard.css', '../web/client-portal.html', '../web/client-portal.js', '../web/client-portal.css', '../web/client-modules.js',
+  '../web/virtual-assistant.js', '../web/virtual-assistant.css', '../web/company-groups.js', '../web/company-import.js', '../web/company-directory.js', '../web/company-visibility.js', '../web/company-fiscal.js', '../web/fiscal-dashboard.js',
+  '../web/fiscal-navigation.js', '../web/fiscal-area.js', '../web/fiscal-company-workspace.js', '../web/fiscal-360.js', '../web/fiscal-360.css', '../web/gob-fiscal.js', '../web/gob-fiscal.css', '../web/company-consultations.js', '../web/company-consultations.css', '../web/tech-client.js', '../web/client-registration.js', '../web/resource-permissions.js', '../web/client-wizard.js', '../web/client-wizard.css', '../web/client-portal.html', '../web/client-portal.js', '../web/client-portal.css', '../web/client-modules.js',
   '../web/technology-agents.js', '../web/technology-agents.css',
   '../web/support-tickets.js', '../web/support-tickets.css',
   '../web/dossier-form.js', '../web/dossier.js', '../web/dossier.css', '../web/dossier-public.html', '../web/dossier-public.js', '../web/smtp-notifications.js', '../web/smtp-notifications.css',
@@ -17,7 +17,7 @@ for (const file of ['../web/index.html', '../web/styles.css', '../web/app.js', '
   '../web/maxhub-rh-insights.css', '../web/maxhub-rh-insights.js',
   '../web/maxhub-navigation.js',
   '../web/maxhub-profile.js', '../web/maxhub-profile.css',
-  '../web/marketing-task-detail.js', '../web/marketing-task-detail.css', '../web/marketing-task-people.css', '../web/marketing-tasks.js', '../web/marketing-tasks-collaboration.js', '../web/marketing-tasks-agenda.js', '../web/marketing-tasks.css', '../web/marketing-metrics.js', '../web/marketing-metrics.css',
+  '../web/sector-tasks.js', '../web/marketing-task-detail.js', '../web/marketing-task-detail.css', '../web/marketing-task-people.css', '../web/marketing-tasks.js', '../web/marketing-tasks-collaboration.js', '../web/marketing-tasks-agenda.js', '../web/marketing-tasks.css', '../web/marketing-metrics.js', '../web/marketing-metrics.css',
   '../web/marketing-crm.js', '../web/marketing-crm.css', '../web/crm-page-builder.js', '../web/crm-page-builder.css',
   '../web/person-name.js', '../web/crm-page-tracking.js', '../web/marketing.css', '../src/api/main.mjs']) {
   await access(new URL(file, import.meta.url));

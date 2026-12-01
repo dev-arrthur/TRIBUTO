@@ -127,7 +127,7 @@ function historicalEmails(text) {
 }
 
 export function mountDossierAdmin(root, {
-  request, canCreate = false, canLink = false, canFeesRead = false, canFees = false,
+  request, canCreate = false, canEdit = false, canDelete = false, canLink = false, canFeesRead = false, canFees = false,
   allowUnboundLinks = false, companies = [], sector, sectorLabel = 'Sucesso do Cliente', onAuthError,
 }) {
   let active = true;
@@ -149,7 +149,7 @@ export function mountDossierAdmin(root, {
   const links = button('Links de preenchimento');
   if (canCreate) headActions.append(create);
   if (canLink) headActions.append(links);
-  if (allowUnboundLinks) {
+  if (allowUnboundLinks && canCreate) {
     const opener = button('Importar histórico');
     headActions.append(opener);
     opener.addEventListener('click', () => {
@@ -485,12 +485,12 @@ export function mountDossierAdmin(root, {
     newTab.target = '_blank';
     newTab.rel = 'noopener noreferrer';
     actions.append(newTab);
-    if (canCreate) {
-      if (!dossier.archivedAt) {
+    if (canEdit && !dossier.archivedAt) {
         const edit = button('Editar dados');
         edit.addEventListener('click', () => openForm(dossier));
         actions.append(edit);
-      }
+    }
+    if (canDelete) {
       const archive = button(dossier.archivedAt ? 'Restaurar dossiê' : 'Arquivar dossiê');
       archive.addEventListener('click', () => {
         if (archive.dataset.confirm !== 'yes') {

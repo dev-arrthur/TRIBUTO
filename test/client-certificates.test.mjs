@@ -226,7 +226,7 @@ test('certificate attempts share account and network limits across registration 
   const router = createClientAdminRouter({ clients: { platformStore: store }, certificates: { verify() { return {}; } } });
   const context = {
     req: { method: 'POST', socket: { remoteAddress: '127.0.0.1', encrypted: true }, headers: {} },
-    res: { setHeader() {} }, requireAdmin() {}, user: { _id: 'admin', role: 'admin' }, logger: console,
+    res: { setHeader() {} }, requireAdmin() {}, user: { _id: 'admin', role: 'admin', active: true }, logger: console,
     send: () => true, readBody: async () => ({}), route: '/clients/certificate/verify',
   };
   for (let i = 0; i < 12; i++) assert.equal(await router.handleHttp(context), true);
@@ -265,7 +265,7 @@ test('company A1 only returns metadata and checks current membership inside the 
   const context = {
     route: '/clients/' + firstClient + '/fiscal-certificate', req: { method: 'PUT',
       socket: { remoteAddress: '127.0.0.1', encrypted: true }, headers: {} },
-    logger: console, user: { _id: 'admin', role: 'admin' }, requireAdmin(user) { assert.equal(user.role, 'admin'); },
+    logger: console, user: { _id: 'admin', role: 'admin', active: true }, requireAdmin(user) { assert.equal(user.role, 'admin'); },
     send: (res, status, body) => ({ status, body }), readBody: async () => ({ password: 'segredo' }),
   };
   const result = await router.handleHttp(context);
@@ -283,7 +283,7 @@ test('a remote HTTP connection cannot upload or spoof the trusted TLS proxy', as
   const context = {
     route: '/clients/certificate/verify', req: { method: 'POST', socket: { remoteAddress: '192.0.2.10' },
       headers: { host: 'tributo.example', 'x-forwarded-proto': 'https', 'x-forwarded-for': '127.0.0.1' } },
-    logger: console, requireAdmin() {}, user: { _id: 'admin', role: 'admin' },
+    logger: console, requireAdmin() {}, user: { _id: 'admin', role: 'admin', active: true },
   };
   await assert.rejects(() => router.handleHttp(context), { status: 403, code: 'CLIENT_CERTIFICATE_HTTPS' });
 });

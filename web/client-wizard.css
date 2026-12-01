@@ -382,3 +382,31 @@
 .client-wizard-gob-schedule { margin-top: 25px; padding-top: 22px; border-top: 1px solid var(--portal-edge); }
 .client-wizard-gob-schedule .client-wizard-fields { margin-top: 14px; }
 .client-wizard-gob-schedule .client-wizard-description { font-size: .875rem; }
+
+.company-group-picker { min-width: 0; border: 1px solid var(--portal-edge); border-radius: 10px; margin: 0; padding: 8px 10px 10px; }
+.company-group-picker legend { color: var(--ink-soft); font-size: 13px; font-weight: 600; padding: 0 3px; }
+.client-wizard-fields > .company-group-picker { grid-column: 1/-1; }
+.company-group-controls, .directory-group-labels, .company-group-chips, .company-group-chips li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.company-group-controls input { flex: 1 1 170px; min-width: 80px; background: var(--portal-surface); color: var(--ink); border: 1px solid var(--portal-edge); border-radius: 8px; padding: 8px; font: inherit; }
+.company-group-chips { padding: 0; margin: 0 0 8px; list-style: none; }
+.company-group-chips:empty { margin: 0; }
+.company-group-chips li, .directory-group-labels span { border-radius: 7px; padding: 2px 7px; color: var(--ink-soft); background: var(--portal-hover); overflow-wrap: anywhere; }
+.company-group-chips small { color: var(--muted); }
+.company-group-chips button { font: inherit; font-size: 18px; background: transparent; color: inherit; border: 0; cursor: pointer; }
+.directory-group-labels span { font-size: 11px; font-weight: 600; }
+.company-directory #companyGroupFilter, .tech-field select { min-width: 0; max-width: 100%; border-radius: 8px; padding: 8px; color: var(--ink); background: var(--portal-surface); border: 1px solid var(--portal-edge); }
+.company-import-dialog { width: min(680px, calc(100% - 24px)); padding: clamp(16px, 3vw, 28px); }
+.company-import-dialog .dialog-header { gap: 16px; display: flex; align-items: flex-start; justify-content: space-between; }
+.company-import-dialog h2 { margin: 0; }
+.company-import-dialog .form-message:empty, .company-import-report:empty { display: none; }
+.company-import-dialog .dialog-actions { padding-top: 16px; }
+.company-import-file { display: grid; gap: 8px; margin-top: 14px; padding: 14px; border: 1px solid var(--portal-edge); border-radius: 10px; font-size: 14px; }
+.company-import-file input { width: 100%; }
+.company-import-figures { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+.company-import-figures > div { display: grid; padding: 10px 14px; border: 1px solid var(--portal-edge); border-radius: 9px; }
+.company-import-figures dt { font-size: 12px; color: var(--muted); }
+.company-import-figures dd { font-size: 22px; font-variant-numeric: tabular-nums; font-weight: 650; margin: 2px 0 0; }
+.company-import-issues summary, .company-import-source summary { cursor: pointer; font-weight: 650; }
+.company-import-issues ul { max-height: 200px; overflow: auto; padding-left: 22px; font-size: 13px; }
+.company-import-source { padding: 14px; margin: 12px 0; }
+.company-import-source .client-wizard-record { margin-top: 12px; }

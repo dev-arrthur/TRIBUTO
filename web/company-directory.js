@@ -1,3 +1,4 @@
+import { companyGroups, mountCompanyGroupDialog } from './company-groups.js';
 import { mountCompanyVisibility } from './company-visibility.js';
 import { openDirectChat } from './chat.js';
 
@@ -50,6 +51,7 @@ export function mountCompanyDirectory({ request, session, permissions, currentVi
   const isAdmin = () => session()?.user?.role === 'admin';
   const visibility = mountCompanyVisibility({ host: byId('view-companies'), request, isAdmin, onSaved: onVisibilitySaved, onSessionExpired: onError });
   byId('companyVisibilityButton').addEventListener('click', () => visibility.open());
+  const groups = mountCompanyGroupDialog({host: byId('view-companies'), request, permissions, update, onError});
   let panel = null;
   let statusChange = null;
 
@@ -235,7 +237,7 @@ export function mountCompanyDirectory({ request, session, permissions, currentVi
     byId('companyDeactivateCancel').disabled = byId('companyDeactivateConfirm').disabled = true;
     feedback('companyDeactivateError');
     try {
-      const { client } = await request('/clients/' + encodeURIComponent(context.client.id) + '/' + context.action, { method: 'POST', body: {} });
+      const { client } = await request('/clients/' + encodeURIComponent(context.client.id) + (context.action === 'reactivate' ? '/reactivate' : ''), { method: context.action === 'reactivate' ? 'POST' : 'DELETE', body: {} });
       if (statusChange !== context) return;
       context.focusAction = client.active ? 'deactivate' : 'reactivate';
       update(client.id, { active: client.active });
@@ -281,6 +283,13 @@ export function mountCompanyDirectory({ request, session, permissions, currentVi
     const meta = element('div', 'directory-client-meta');
     meta.append(element('span', '', documentLabel), element('span', '', client.state || 'UF não informada'));
     info.append(heading, meta);
+    const labels = companyGroups(client);
+    if (labels.length) {
+      const tags = element('div', 'directory-group-labels');
+      tags.setAttribute('aria-label', 'Grupos de empresas');
+      for (const group of labels) tags.append(element('span', '', group));
+      info.append(tags);
+    }
     const people = element('div', 'directory-members-cell');
     const members = client.responsibles || [];
     const control = element('button', 'directory-members-trigger');
@@ -306,6 +315,10 @@ export function mountCompanyDirectory({ request, session, permissions, currentVi
       const modify = iconAction('button', 'edit', 'Editar cadastro de ' + client.name, 'pencil');
       modify.addEventListener('click', () => void editClient(client, modify));
       actions.append(modify);
+      const membership = iconAction('button', 'groups', 'Editar grupos de ' + client.name, 'diagram-3');
+      membership.setAttribute('aria-haspopup', 'dialog');
+      membership.addEventListener('click', () => void groups.open(client));
+      actions.append(membership);
     }
     if (isAdmin()) {
       const control = iconAction('button', 'visibility', 'Visibilidade de ' + client.name, 'shield-lock');
@@ -329,6 +342,7 @@ export function mountCompanyDirectory({ request, session, permissions, currentVi
     close() {
       panel = null;
       statusChange = null;
+      groups.close();
       visibility.close();
       peopleDialog.close();
       statusDialog.close();

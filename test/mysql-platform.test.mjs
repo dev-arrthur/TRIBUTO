@@ -100,3 +100,21 @@ test('credenciais pendentes não podem ser assumidas por administrador excluído
     { status: 403, code: 'USER_PROVISION_FORBIDDEN' });
   assert.ok(executed.every(sql => sql.startsWith('SELECT')));
 });
+
+test('edição de tarefa Fiscal anterior mantém responsável principal e detalhes ao adicionar membros', async () => {
+  const row = {id:'b8f45eef-9b1a-41ad-ab83-06919fd88d31',module:'fiscal',company_cnpj:'11222333000181',
+    title:'Conferência',status:'open',assignee_id:'original',updated_at:'2026-11-10 12:00:00',created_at:'2026-11-10 11:00:00',
+    details_json:JSON.stringify({tags:['Emitido'],priorDetail:'manter'})};
+  const calls=[];
+  const store = new PlatformMySqlStore({});
+  store.transaction = async work => work({execute: async (sql,p) => {
+    calls.push([sql,p]);
+    return sql.startsWith('SELECT') ? [[row]] : [{}];
+  }});
+  const updated=await store.updateWorkItem(row.id,{memberIds:['colega'],priority:'urgent'});
+  assert.equal(updated.assigneeId,'original');
+  assert.equal(updated.priority,'urgent');
+  assert.ok(calls[0][0].endsWith('FOR UPDATE'));
+  const persisted=calls.find(([sql])=>sql.startsWith('INSERT INTO platform_marketing_task_details'));
+  assert.deepEqual(JSON.parse(persisted[1][1]),{tags:['Emitido'],priorDetail:'manter',memberIds:['colega'],priority:'urgent'});
+});

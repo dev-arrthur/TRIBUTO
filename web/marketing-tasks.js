@@ -1,6 +1,6 @@
-import { mountWorkAgenda } from './marketing-tasks-agenda.js';
+import { taskAssignees } from './sector-tasks.js';
 import { mountMarketingTaskDetail } from './marketing-task-detail.js';
-import { mountTaskCollaboration, taskAvatar } from './marketing-tasks-collaboration.js';
+import { mountTaskCollaboration } from './marketing-tasks-collaboration.js';
 import { appendPersonName, personOptionLabel } from './person-name.js';
 
 const MARKETING = 'marketing';
@@ -145,13 +145,6 @@ function companyLabel(company) {
   return `${company.name} · ${cnpj}`;
 }
 
-function metric(label, value, note, tone) {
-  const card = node('article', 'mt-metric');
-  card.dataset.tone = tone;
-  card.append(node('span', '', label), node('strong', '', String(value)), node('small', '', note));
-  return card;
-}
-
 function isPending(status) {
   return status === 'open' || status === 'in_progress';
 }
@@ -247,18 +240,9 @@ function makeTaskCard(item, { assignees, companies, today, canUpdate, openDetail
     card.append(progress);
   }
   const footer = node('footer', 'mt-card-footer');
-  const participantIds = [...new Set([item.assigneeId, ...(item.memberIds || [])].filter(Boolean))];
-  const people = node('span', 'mt-avatar-stack');
-  if (participantIds.length) {
-    for (const id of participantIds.slice(0, 4)) people.append(taskAvatar(assignees.find(person => person.id === id)));
-    if (participantIds.length > 4) {
-      const extra = node('span', 'mt-person-avatar', '+' + (participantIds.length - 4));
-      extra.title = participantIds.slice(4).map(id => assignees.find(person => person.id === id)?.name || 'Participante indisponível').join(', ');
-      people.append(extra);
-    }
-  } else {
-    people.append(icon('people'), node('span', '', 'Sem participantes'));
-  }
+  const names = taskAssignees(item, assignees).map(person => person.name);
+  const people = labelIcon('people', names.join(', ') || 'Sem responsável');
+  people.classList.add('mt-responsible-names');
   const due = labelIcon('calendar3', item.dueAt ? formatDate(item.dueAt) : 'Sem prazo');
   due.classList.add('mt-deadline');
   if (item.dueAt) {
@@ -286,17 +270,14 @@ function buildShell(root) {
         <button type="button" class="mt-primary" data-mt="newTask"><span aria-hidden="true">+</span> Nova tarefa</button>
       </div>
     </header>
-    <div class="mt-metrics" data-mt="metrics" aria-label="Indicadores de tarefas"></div>
-    <div class="mt-work-layout">
-      <aside data-mt="agenda" aria-label="Agenda de Marketing"></aside>
-      <div class="mt-work-board">
+    <div class="mt-work-board">
     <div class="mt-tools">
       <div class="mt-board-heading"><h3>Quadro de tarefas</h3><span data-mt="result" aria-live="polite"></span></div>
       <div class="mt-filters">
         <label class="mt-search"><span class="sr-only">Buscar tarefas</span><i class="bi bi-search" aria-hidden="true"></i><input type="search" placeholder="Buscar por tarefa, campanha ou tag" data-mt="search"></label>
         <div class="mt-filter"><label for="marketingFilterStatus">Situação</label><select id="marketingFilterStatus" data-mt="status"></select></div>
         <div class="mt-filter"><label for="marketingFilterPriority">Prioridade</label><select id="marketingFilterPriority" data-mt="priority"></select></div>
-        <div class="mt-filter"><label for="marketingFilterAssignee">Participante</label><select id="marketingFilterAssignee" data-mt="assignee"></select></div>
+        <div class="mt-filter"><label for="marketingFilterAssignee">Responsável</label><select id="marketingFilterAssignee" data-mt="assignee"></select></div>
         <div class="mt-filter"><label for="marketingFilterTag">Tag</label><select id="marketingFilterTag" data-mt="tag"></select></div>
         <div class="mt-filter"><label for="marketingFilterPeriod">Período</label><select id="marketingFilterPeriod" data-mt="period"><option value="">Todo o período</option><option value="7">Criadas nos últimos 7 dias</option><option value="30">Criadas nos últimos 30 dias</option></select></div>
       </div>
@@ -305,7 +286,6 @@ function buildShell(root) {
     <p class="mt-feedback" data-mt="feedback" role="status" hidden></p>
     <div class="mt-board" data-mt="board" aria-label="Quadro por situação"></div>
     <div class="mt-load-more"><button type="button" class="mt-secondary" data-mt="more" hidden>Carregar mais tarefas</button><button type="button" class="mt-secondary" data-mt="retry" hidden>Tentar novamente</button></div>
-      </div>
     </div>
     <dialog class="mt-delete-dialog" data-mt="deleteDialog" aria-labelledby="marketingDeleteTitle">
       <h3 id="marketingDeleteTitle">Excluir tarefa?</h3>
@@ -410,10 +390,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   let page = 0, more = false, loading = false, disposed = false;
   let activeItem = null, editing = false, saving = false, checklist = [], detailsRequest = 0, openTaskId = '';
   let deleting = null;
-  let draggedId = '', moving = false, openedFromAgenda = false;
-  const agenda = mountWorkAgenda(ui.agenda, {
-    request, module: MARKETING, openItem: item => openDetails(item.id, true)
-  });
+  let draggedId = '', moving = false;
   let returnToDetails = false;
   const detail = mountMarketingTaskDetail(shell, {
     request, canUpdate, people: () => teammates, channelBadge: marketingChannelBadge, companies: listCompanies,
@@ -430,17 +407,11 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
 
   function focusTask(id) {
     if (disposed) return;
-    if (openedFromAgenda) {
-      openedFromAgenda = false;
-      agenda.focusTask(id);
-      return;
-    }
     const trigger = id && ui.board.querySelector(`[data-task-id="${id}"] .mt-card-title`);
     (trigger?.getClientRects().length ? trigger : (canCreate ? ui.newTask : ui.search)).focus();
   }
 
   function taskChanged() {
-    void agenda.refresh();
     onChange?.();
   }
   function clearDrag() {
@@ -533,13 +504,19 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   ui.newTask.hidden = !canCreate;
   options(ui.status, 'Todas', Object.entries(STATUSES));
   options(ui.priority, 'Todas', Object.entries(PRIORITIES));
-  options(ui.assignee, 'Todos', [['unassigned', 'Sem participantes']]);
+  options(ui.assignee, 'Todos', [['unassigned', 'Sem responsáveis']]);
   options(ui.tag, 'Todas', []);
 
   function syncFilters() {
     const tags = [...new Set([...items.values()].flatMap(item => item.tags || []))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
     options(ui.tag, 'Todas', tags.map(tag => [tag, tag]), ui.tag.value);
-    options(ui.assignee, 'Todos', [['unassigned', 'Sem participantes'], ...teammates.map(person => [person.id, personOptionLabel(person)])], ui.assignee.value);
+    const byId = new Map(teammates.map(person => [person.id, person]));
+    for (const item of items.values()) {
+      for (const person of taskAssignees(item, teammates)) {
+        if (!byId.has(person.id)) byId.set(person.id, person);
+      }
+    }
+    options(ui.assignee, 'Todos', [['unassigned', 'Sem responsáveis'], ...[...byId.values()].map(person => [person.id, personOptionLabel(person)])], ui.assignee.value);
   }
 
   function renderBoard() {
@@ -556,20 +533,12 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       if (periodStart && !onOrAfter(item.createdAt, periodStart)) return false;
       if (!filter) return true;
       const company = portfolio.find(({ cnpj }) => cnpj === item.companyCnpj);
-      const names = teammates.filter(person => people.includes(person.id)).map(person => person.name);
+      const names = taskAssignees(item, teammates).map(person => person.name);
       return normalize([item.title, item.description, item.campaign, MARKETING_CHANNELS[item.socialChannel]?.title, company?.name, ...names, ...(item.tags || [])].join(' ')).includes(filter);
     });
     const compare = (a, b) => (PRIORITY_RANK[a.priority || 'normal'] - PRIORITY_RANK[b.priority || 'normal'])
       || (a.dueAt || '9999').localeCompare(b.dueAt || '9999') || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
     const groups = Object.fromEntries(Object.keys(STATUSES).map(status => [status, visible.filter(item => item.status === status).sort(compare)]));
-    const late = visible.filter(item => isPending(item.status) && item.dueAt && item.dueAt < today).length;
-    const completed = groups.done.filter(item => onOrAfter(item.completedAt, dateAgo(today, 30))).length;
-    ui.metrics.replaceChildren(
-      metric('A fazer', groups.open.length, 'Aguardando início', 'open'),
-      metric('Em andamento', groups.in_progress.length, 'Em execução', 'active'),
-      metric('Atrasadas', late, 'Com prazo vencido', 'late'),
-      metric('Concluídas', groups.done.length, `${completed} nos últimos 30 dias`, 'done'),
-    );
     ui.result.textContent = loading && !page ? 'Carregando tarefas…'
       : `${visible.length} ${visible.length === 1 ? 'tarefa' : 'tarefas'}${more ? ' nas páginas carregadas' : ''}`;
     const archiveOpen = Boolean(ui.board.querySelector('.mt-column[data-status="archived"][open]'));
@@ -881,7 +850,6 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   function startNew(status = 'open') {
     if (!canCreate || saving || moving || ui.dialog.open) return;
     openTaskId = '';
-    openedFromAgenda = false;
     returnToDetails = false;
     renderForm();
     if (typeof status === 'string' && Object.hasOwn(STATUSES,status)) field('status').value = status;
@@ -889,16 +857,14 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     field('title').focus();
   }
 
-  function openDetails(id, fromAgenda = false) {
+  function openDetails(id) {
     if (disposed || moving || !TASK_ID.test(id) || ui.dialog.open) return;
-    openedFromAgenda = fromAgenda;
     return detail.open(id);
   }
 
   async function openEditor(id, fromDetails = false) {
     if (!canUpdate || disposed || moving || !TASK_ID.test(id) || ui.dialog.open) return;
     returnToDetails = fromDetails;
-    if (!fromDetails) openedFromAgenda = false;
     const serial = ++detailsRequest;
     openTaskId = id;
     ui.dialogTitle.textContent = 'Editar tarefa';
@@ -996,7 +962,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   ui.search.addEventListener('input', renderBoard);
   for (const filter of [ui.status, ui.priority, ui.assignee, ui.tag, ui.period]) filter.addEventListener('change', renderBoard);
   ui.retry.addEventListener('click', () => void load());
-  ui.refresh.addEventListener('click', () => { void load(); void agenda.refresh(); });
+  ui.refresh.addEventListener('click', () => void load());
   ui.more.addEventListener('click', () => void load(page + 1));
   ui.newTask.addEventListener('click', startNew);
   ui.back.addEventListener('click', () => moveStep(step - 1));
@@ -1018,7 +984,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     if (disposed) return;
     if (returnToDetails) {
       returnToDetails = false;
-      void openDetails(openTaskId, openedFromAgenda);
+      void openDetails(openTaskId);
     } else {
       focusTask(openTaskId);
     }
@@ -1029,7 +995,6 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     disposed = true;
     events.abort();
     detail.destroy();
-    agenda.destroy();
     peopleRequest?.abort();
     if (ui.deleteDialog.open) ui.deleteDialog.close();
     if (ui.dialog.open) ui.dialog.close();

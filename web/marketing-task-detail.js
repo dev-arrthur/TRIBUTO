@@ -1,3 +1,4 @@
+import { taskAssignees } from './sector-tasks.js';
 import { taskAvatar } from './marketing-tasks-collaboration.js';
 
 const STATES = { open: 'A fazer', in_progress: 'Em andamento', done: 'Concluída', archived: 'Arquivada' };
@@ -175,10 +176,10 @@ export function mountMarketingTaskDetail(host, { request, canUpdate, people = ()
     }
     for (const tag of tags) ui.metadata.append(node('span', 'mtd-tag', tag));
     ui.people.replaceChildren();
-    const participantIds = [...new Set([item.assigneeId, ...(item.memberIds || [])].filter(Boolean))];
-    ui.people.hidden = !participantIds.length;
-    for (const id of participantIds) {
-      const person = team.find(candidate => candidate.id === id);
+    const assigned = taskAssignees(item, team);
+    ui.people.hidden = !assigned.length;
+    for (const identity of assigned) {
+      const person = team.find(candidate => candidate.id === identity.id) || identity;
       const chip = node('span', 'mtd-person');
       const avatar = taskAvatar(person);
       avatar.setAttribute('aria-hidden', 'true');

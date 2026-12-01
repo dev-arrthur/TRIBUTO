@@ -104,6 +104,7 @@ export function createDossierRouter(store) {
       const detail = async id => ({ dossier: await store.read(user, id, { includeFees }) });
       try {
         if (route === PRIVATE_ROOT + '/import' && method === 'POST') {
+          requireAction(user, 'dossierCreate');
           return await importDossiers({ req, res, user, send, readBody, store });
         }
         if (route === PRIVATE_ROOT && method === 'GET') {
@@ -131,7 +132,7 @@ export function createDossierRouter(store) {
           const [, id, action] = match;
           if (!action && method === 'GET') return send(res, 200, await detail(id));
           if (!action && method === 'PUT') {
-            requireAction(user, 'dossierCreate');
+            requireAction(user, 'dossierEdit');
             const { dossier, revision } = expectFields(await readBody(req, BODY_LIMIT), ['dossier', 'revision']);
             await store.update(user, id, checkedRevision(revision), normalizeDossier(dossier));
             return send(res, 200, await detail(id));
@@ -141,7 +142,7 @@ export function createDossierRouter(store) {
             return returnDocument(res, await store.read(user, id), inline);
           }
           if (method === 'POST' && (action === '/archive' || action === '/restore')) {
-            requireAction(user, 'dossierCreate');
+            requireAction(user, 'dossierDelete');
             const { revision } = expectFields(await readBody(req), ['revision']);
             await store.setArchived(user, id, checkedRevision(revision), action === '/archive');
             return send(res, 200, await detail(id));

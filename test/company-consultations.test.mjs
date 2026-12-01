@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createClientAdminRouter } from '../src/clients/admin-routes.mjs';
-import { validateBatch } from '../src/api/validation.mjs';
+import { ApiError, validateBatch } from '../src/api/validation.mjs';
 import { companyRoute, directoryUrl, clientUrl } from '../web/company-consultations.js';
 
 const company = 'c694f747-2c95-403c-8c38-109a12d23886';
@@ -34,9 +34,9 @@ test('consultas só leem dados da empresa vinculada e distinguem a coleta do his
   const path = '/clients/' + company;
   function run(route, method = 'GET', query = '', role = 'admin') {
     return router.handleHttp({
-      route, req: { url: route + query, method }, res: {}, user: { role, _id: 'actor' }, logger: console,
+      route, req: { url: route + query, method }, res: {}, user: { role, _id: 'actor', active: true, resourceGrants: { clients: { read: true } } }, logger: console,
       send: (_res, status, body) => ({ status, body }),
-      requireAdmin: user => { if (user.role !== 'admin') throw new Error('Acesso restrito'); },
+      requireAdmin: user => { if (user.role !== 'admin') throw new ApiError(403, 'FORBIDDEN', 'Acesso restrito'); },
     });
   }
   for (const category of ['cnds', 'tributarias', 'trabalhistas', 'contabeis']) {
@@ -56,7 +56,7 @@ test('consultas só leem dados da empresa vinculada e distinguem a coleta do his
   assert.equal((await run(path + '/consultas/certificados')).body.certificate.fileName, 'arquivo.p12');
   assert.deepEqual(calls.pop(), [company]);
   for (const suffix of ['/pendencias/cnds', '/consultas/cte', '/consultas/certificados']) {
-    await assert.rejects(run(path + suffix, 'GET', '', 'member'), /Acesso restrito/);
+    await assert.rejects(run(path + suffix, 'GET', '', 'member'), {status: 403, code: 'FORBIDDEN'});
     await assert.rejects(run(path + suffix, 'POST'), { status: 405 });
     await assert.rejects(run(path + suffix + '/' + record, 'PATCH'), { status: 405 });
   }

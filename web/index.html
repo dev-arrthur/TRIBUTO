@@ -215,6 +215,8 @@
         <a class="nav-link" data-view="fiscal" href="/setor/fiscal"><span class="nav-icon" aria-hidden="true">▤</span> Fiscal</a>
         <a class="nav-link" data-view="diretoria" href="/setor/diretoria"><span class="nav-icon" aria-hidden="true">▧</span> Diretoria</a>
         <p class="nav-caption">ORGANIZAÇÃO</p>
+        <a class="nav-link" data-view="dossies" href="/home#dossies" hidden><span class="nav-icon" aria-hidden="true"><i class="bi bi-folder2-open"></i></span> Dossiês</a>
+        <a class="nav-link" data-view="companies" href="/home#companies" hidden><span class="nav-icon" aria-hidden="true"><i class="bi bi-buildings"></i></span> Empresas e Clientes</a>
         <button class="nav-link" data-view="users" type="button"><span class="nav-icon" aria-hidden="true">⊙</span> Equipe e acessos</button>
         <button class="nav-link" data-view="agents" type="button"><span class="nav-icon" aria-hidden="true">⌁</span> Agentes de coleta</button>
         <a class="nav-link" data-view="financeiro" href="/setor/financeiro" hidden><span class="nav-icon" aria-hidden="true">◉</span> Financeiro</a>
@@ -456,9 +458,9 @@
         </section>
 
         <section class="view" id="view-companies" aria-labelledby="companiesTitle" hidden>
-          <div class="page-heading"><div><h1 id="companiesTitle">Empresas &amp; Clientes</h1><p>Cadastros e acessos da carteira da Maximum.</p></div><div class="fiscal-company-actions"><button id="companyVisibilityButton" class="button button-quiet" type="button" aria-haspopup="dialog" hidden><i class="bi bi-shield-lock" aria-hidden="true"></i> Visibilidade</button><button id="newCompanyButton" class="button button-primary" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> Adicionar Cliente</button></div></div>
+          <div class="page-heading"><div><h1 id="companiesTitle">Empresas &amp; Clientes</h1><p>Cadastros e acessos da carteira da Maximum.</p></div><div class="fiscal-company-actions"><button id="companyImportButton" type="button" class="button button-quiet" aria-haspopup="dialog" hidden><i class="bi bi-file-earmark" aria-hidden="true"></i> Importar CSV</button><button id="companyVisibilityButton" class="button button-quiet" type="button" aria-haspopup="dialog" hidden><i class="bi bi-shield-lock" aria-hidden="true"></i> Visibilidade</button><button id="newCompanyButton" class="button button-primary" type="button"><i class="bi bi-plus-lg" aria-hidden="true"></i> Adicionar Cliente</button></div></div>
           <article class="surface company-directory" aria-labelledby="companiesTitle">
-            <div class="list-toolbar"><label class="search-field"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Buscar cliente</span><input id="companySearch" type="search" placeholder="Buscar por código, nome ou documento"></label><select id="companyOrder" aria-label="Ordenar empresas"><option value="asc">A – Z</option><option value="desc">Z – A</option></select><span id="companiesCount" class="list-count">— clientes</span></div>
+            <div class="list-toolbar"><label class="search-field"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Buscar cliente</span><input id="companySearch" type="search" placeholder="Buscar por código, nome ou documento"></label><select id="companyGroupFilter" aria-label="Filtrar empresas por grupo"><option value="">Todos os grupos</option></select><select id="companyOrder" aria-label="Ordenar empresas"><option value="asc">A – Z</option><option value="desc">Z – A</option></select><span id="companiesCount" class="list-count">— clientes</span></div>
             <p id="clientListError" class="form-message" role="alert" hidden></p><button id="clientListRetry" class="button button-quiet" type="button" hidden>Tentar novamente</button>
             <div class="directory-head" aria-hidden="true"><span>Empresa ou cliente</span><span>Responsáveis</span><span>Situação e ações</span></div>
             <div id="companiesList" class="list-content" aria-live="polite"><p>Carregando clientes…</p></div>
@@ -482,6 +484,7 @@
           </dialog>
         </section>
 
+        <section class="view" id="view-dossies" aria-label="Dossiês" hidden></section>
         <section class="view client-admin" id="view-client-detail" aria-labelledby="clientDetailTitle" hidden>
           <a id="clientDirectoryBack" class="text-button client-back" href="/home#companies">← Voltar a Empresas &amp; Clientes</a>
           <div class="page-heading client-heading">
@@ -495,8 +498,8 @@
           <p id="clientDetailError" class="form-message" role="alert" hidden></p>
           <div id="clientDetailContent" class="client-content" hidden>
             <section id="clientLinkPanel" class="surface client-link-panel" aria-labelledby="clientLinkHeading" hidden>
-              <h2 id="clientLinkHeading">Link da ficha administrativa</h2>
-              <p>Abre a ficha para administradores autenticados na Central.</p>
+              <h2 id="clientLinkHeading">Link da ficha do cliente</h2>
+              <p>Abre a ficha para quem tem permissão de consultar esta empresa.</p>
               <div class="field client-link-field"><label for="clientLinkValue">Link do cadastro</label><div><input id="clientLinkValue" type="url" readonly><button class="button button-quiet" id="clientCopyLink" type="button">Copiar link</button></div></div>
             </section>
             <nav id="clientSteps" class="company-steps" aria-label="Etapas da ficha administrativa">
@@ -574,6 +577,7 @@
       <label class="check-row"><input id="userActive" type="checkbox" checked> Acesso ativo</label>
       <p id="userFullAccessNote" class="muted" hidden>Os honorários exigem uma permissão explícita da Diretoria, inclusive para administradores.</p>
       <fieldset id="userModuleGrants" class="access-fieldset"><legend>Permissões por módulo</legend><div id="userGrantOptions" class="grant-grid"></div></fieldset>
+      <fieldset class="access-fieldset"><legend>Acessos por submódulo</legend><p class="muted">A visualização libera a entrada no submódulo. As demais ações valem para a carteira autorizada.</p><div id="userResourceGrantOptions" class="grant-grid"></div></fieldset>
       <fieldset id="userCompanyGrants" class="access-fieldset"><legend>Empresas permitidas</legend><div id="userCompanyOptions" class="checkbox-grid"></div><small>Para membros, selecione as empresas da carteira.</small></fieldset>
       <p id="userError" class="form-message" role="alert" hidden></p>
       <div class="dialog-actions"><button type="button" class="button button-quiet close-dialog">Cancelar</button><button type="submit" class="button button-primary">Salvar alterações</button></div>
@@ -621,7 +625,8 @@
           <h3 id="userWizardPermissionsTitle" tabindex="-1">Dados de permissões</h3>
           <div class="field user-wizard-profile"><label for="newUserRole">Perfil de acesso</label><select id="newUserRole"><option value="member">Membro da equipe</option><option value="admin">Administrador</option></select></div>
           <p class="user-wizard-note" id="newUserRoleNote" hidden>Os honorários exigem uma permissão explícita da Diretoria, inclusive para administradores.</p>
-          <fieldset id="newUserModuleGrants" class="access-fieldset user-wizard-grants"><legend>Permissões por módulo</legend><div id="newUserGrantOptions" class="grant-grid"></div></fieldset>
+          <fieldset class="access-fieldset"><legend>Acessos por submódulo</legend><p class="muted">A visualização libera a entrada no submódulo. As demais ações valem para a carteira autorizada.</p><div id="newUserResourceGrantOptions" class="grant-grid"></div></fieldset>
+      <fieldset id="newUserModuleGrants" class="access-fieldset user-wizard-grants"><legend>Permissões por módulo</legend><div id="newUserGrantOptions" class="grant-grid"></div></fieldset>
         </section>
         <section class="user-wizard-step" aria-labelledby="userWizardPortfolioTitle" hidden>
           <h3 id="userWizardPortfolioTitle" tabindex="-1">Dados de carteira</h3>

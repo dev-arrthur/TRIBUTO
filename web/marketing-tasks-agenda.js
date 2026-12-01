@@ -1,3 +1,5 @@
+import { sectorTaskUrl, taskAssignees } from './sector-tasks.js';
+
 const DAY = 86400000;
 const LOCAL_DAY = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
 const MONTH = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -25,8 +27,7 @@ function shiftMonth(key, step) {
   return dayKey(lastDay);
 }
 function taskUrl(item) {
-  const panel = { marketing: 'tasks', 'sucesso-do-cliente': 'tasks', fiscal: 'obrigacoes' }[item.module] || 'activities';
-  return '/setor/' + encodeURIComponent(item.module) + '?' + new URLSearchParams({ painel: panel, atividade: item.id });
+  return sectorTaskUrl(item.module, item.id);
 }
 function notice(target, text) {
   target.textContent = text;
@@ -121,6 +122,8 @@ export function mountWorkAgenda(root, { request, module, openItem, taskHref = ta
       dot.setAttribute('aria-label', dot.title);
       const labels = node('span');
       labels.append(node('strong', '', item.title), node('small', '', STATUS[item.status] || 'Pendente'));
+      const names = taskAssignees(item).map(person => person.name);
+      if (names.length) labels.append(node('small', '', names.join(', ')));
       link.append(dot, labels);
       line.append(link);
       ui.list.append(line);

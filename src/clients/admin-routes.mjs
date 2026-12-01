@@ -1,16 +1,27 @@
 import { visibleIdentity, listVisibility, readVisibility, saveVisibility } from './visibility.mjs';
 import { handleTechClientApp, requireClientAppManager } from './tech-admin.mjs';
-import { assignmentOptions, directoryPermissions, listDirectory, requireDirectoryPermission, responsibleSelection, saveAssignments } from './directory-admin.mjs';
+import { assignmentOptions, directoryPermissions, listDirectory, requireDirectoryClient, requireDirectoryPermission, responsibleSelection, saveAssignments } from './directory-admin.mjs';
 import { certificateRequests } from './certificate-requests.mjs';
 import { handleClientConsultations } from './followups.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
+import { importS3d, s3dSource } from './s3d-import.mjs';
+import { S3D_MAX_BYTES } from './s3d-csv.mjs';
 import { prepareClientActivation } from './access-store.mjs';
 import { clientFields, companyGroupNames } from './profile-fields.mjs';
 
 const CLIENT = /^\/clients\/(\d{11}|[a-z\d]{12}\d{2}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i;
 
 const directoryAction = /^\/clients\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(deactivate|reactivate|responsibles)$/i;
+
+const operationalFields = ['certificate', 'modules', 'consumerSchedule', 'invoiceSchedule',
+  'serviceInvoiceSchedule', 'gobSchedule', 'notesProvider'];
+
+function requireProfileFieldAccess(user, input) {
+  if (user.role !== 'admin' && operationalFields.some(key => Object.hasOwn(input, key))) {
+    throw new ApiError(403, 'FORBIDDEN', 'A configuração de certificados, coletas fiscais e módulos do portal exige acesso administrativo.');
+  }
+}
 
 export function createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore }) {
   const a1 = certificateRequests(clients, certificates);
@@ -48,17 +59,33 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
         const result = await accessAdmin.handleHttp({ ...context, requireAdmin: requireClientAppManager });
         if (result !== false) return result;
       }
-      requireAdmin(user);
+      requireDirectoryPermission(user, 'read');
       const { method } = req;
       try {
+        if (route === '/clients/imports/s3d' && method === 'POST') {
+          requireAdmin(user);
+          requireDirectoryPermission(user, 'create');
+          requireDirectoryPermission(user, 'edit');
+          const input = await readBody(req, S3D_MAX_BYTES * 2 + 1024);
+          return send(res, 200, await importS3d(clients, user, input));
+        }
+        const s3d = /^\/clients\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\/source\/s3d$/i.exec(route);
+        if (s3d && method === 'GET') {
+          requireAdmin(user);
+          return send(res, 200, await s3dSource(clients,user,s3d[1].toLowerCase()));
+        }
         const fiscalCertificate = /^\/clients\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\/fiscal-certificate$/i.exec(route);
-        if (fiscalCertificate) return await a1.company(context, fiscalCertificate[1].toLowerCase());
+        if (fiscalCertificate) {
+          if (method === 'PUT') requireDirectoryPermission(user, 'edit');
+          return await a1.company(context, fiscalCertificate[1].toLowerCase());
+        }
         const action = directoryAction.exec(route);
         if (action) {
           const [, id, name] = action;
           if ((name === 'deactivate' || name === 'reactivate') && method === 'POST') {
             requireDirectoryPermission(user, name);
-            const client = await clients.setActive(id, name === 'reactivate', user._id, disableAccess);
+            const client = await clients.setActive(id, name === 'reactivate', user._id, disableAccess,
+              (db, current) => requireDirectoryClient(clients, user, current, db));
             return send(res, 200, { client });
           }
           if (name === 'responsibles' && ['GET', 'PUT'].includes(method)) {
@@ -71,32 +98,44 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
           }
           throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Método não permitido.');
         }
-        if (route.includes('/pendencias/') || route.includes('/consultas/')) return await handleClientConsultations(context, clients, certificates);
+        if (route.includes('/pendencias/') || route.includes('/consultas/')) {
+          requireAdmin(user);
+          return await handleClientConsultations(context, clients, certificates);
+        }
         if (route === '/clients/groups') {
           if (method === 'GET') return send(res, 200, { groups: await clients.listGroups(user) });
           if (method === 'POST') {
+            requireAdmin(user);
+            requireDirectoryPermission(user, 'edit');
             const { groups } = await readBody(req);
             return send(res, 200, { groups: await clients.saveGroups(companyGroupNames(groups), user._id, user) });
           }
         }
         if (method === 'GET' && route === '/clients/config') {
-          return send(res, 200, { certificateUploadConfigured: certificates.configured });
+          return send(res, 200, { certificateUploadConfigured: user.role === 'admin' && certificates.configured });
         }
         if (method === 'POST' && route === '/clients/certificate/verify') {
+          requireAdmin(user);
           return await a1.verify(context);
         }
         if (route === '/clients') {
           if (method === 'GET') return send(res, 200, { clients: await listDirectory(clients, user), permissions: directoryPermissions(user) });
           if (method === 'POST') {
+            requireDirectoryPermission(user, 'create');
             const input = await readBody(req, 900_000);
+            if (input.active === false) requireDirectoryPermission(user, 'delete');
+            requireProfileFieldAccess(user, input);
             const fields = clientFields(input);
             const id = randomUUID();
             const certificate = await a1.profileChange(context, input.certificate, id);
-            const activation = fields.active ? prepareClientActivation() : null;
+            const activation = fields.active && user.role === 'admin' ? prepareClientActivation() : null;
             let access;
             const client = await clients.create(fields, user._id, {
               id,
               afterWrite: async (connection, record) => {
+                if (user.role !== 'admin') {
+                  await connection.execute('INSERT INTO platform_client_responsibles (client_id,user_id) VALUES (?,?)', [record.id,user._id]);
+                }
                 await a1.save(connection, record.id, certificate, user);
                 if (activation) {
                   access = await accessStore.installActivation(connection, {
@@ -111,18 +150,29 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
           }
         }
         const match = CLIENT.exec(route);
-        if (match && (method === 'GET' || method === 'PATCH')) {
-          const current = await clients.get(match[1]);
-          if (!current) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
+        if (match && ['GET', 'PATCH', 'DELETE'].includes(method)) {
+          if (method === 'PATCH') requireDirectoryPermission(user, 'edit');
+          if (method === 'DELETE') requireDirectoryPermission(user, 'delete');
+          const current = await requireDirectoryClient(clients, user, await clients.get(match[1]));
+          if (method === 'DELETE') {
+            const client = await clients.setActive(current.id, false, user._id, disableAccess,
+              (db, record) => requireDirectoryClient(clients, user, record, db));
+            return send(res, 200, { client });
+          }
           if (method === 'GET') return send(res, 200, { client: await withCertificate(current) });
           const input = await readBody(req, 900_000);
-          requireDirectoryPermission(user, 'edit');
-          if (input.active === false) requireDirectoryPermission(user, 'deactivate');
+          requireProfileFieldAccess(user, input);
+          if (input.active === false && current.active) requireDirectoryPermission(user, 'deactivate');
           if (input.active === true && !current.active) requireDirectoryPermission(user, 'reactivate');
           const fields = clientFields(input, { partial: true });
           const certificate = await a1.profileChange(context, input.certificate, current.id);
+          const expectedGroupNames = input.expectedGroupNames === undefined ? undefined
+            : clientFields({groupNames:input.expectedGroupNames}, {partial:true}).groupNames;
           const updated = await clients.update(current.id, fields, user._id, {
+            expectedGroupNames,
             afterWrite: async (connection, record, previous) => {
+              await requireDirectoryClient(clients, user, previous, connection);
+              if (previous.active !== record.active) requireDirectoryPermission(user, 'delete');
               if (certificate !== undefined) await clients.assertVisible(record.id, user, connection);
               await a1.save(connection, record.id, certificate, user);
               if (previous.active && !record.active) await disableAccess(connection, record.id, user._id);
@@ -131,7 +181,7 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
           if (!updated) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
           return send(res, 200, { client: await withCertificate(updated) });
         }
-        if (await accessAdmin.handleHttp(context) !== false) return;
+        if (accessAdmin && await accessAdmin.handleHttp(context) !== false) return;
         throw new ApiError(404, 'NOT_FOUND', 'Rota inexistente');
       } catch (error) {
         if (error instanceof ApiError) throw error;

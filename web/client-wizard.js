@@ -1,3 +1,4 @@
+import { companyGroups, groupPicker } from './company-groups.js';
 import { CLIENT_REGIMES as regimes, formatCaepf, validCaepf } from './client-registration.js';
 import { CLIENT_MODULES } from './client-modules.js';
 
@@ -150,10 +151,10 @@ export function renderClientProfile(target, client, { modules = CLIENT_MODULES }
   const type = {pj: 'Pessoa jurídica', pf: 'Pessoa física', caepf: 'Atividade econômica da pessoa física (CAEPF)'}[client.type];
   const enabledModules = modules.filter(({ id }) => client.modules?.includes(id)).map(({ label }) => label);
   appendDetails(details, [
-    ['Tipo de cliente', type], ['ID Empresa (código)', client.code || 'Sem código'], ['Grupo de empresas', client.groupName],
+    ['Tipo de cliente', type], ['ID Empresa (código)', client.code || 'Sem código'], ['Grupos de empresas', companyGroups(client).join(' · ')],
     ['Ativa', client.active ? 'Sim' : 'Não'], ['Apelido e-Contínuo', client.nickname], ['Nome fantasia', client.tradeName],
     [client.type !== 'pj' ? 'Nome completo' : 'Razão social', client.legalName],
-    ['Estado', states.get(client.state) || client.state], ['Regime tributário', regimes.get(client.taxRegime)],
+    ['Estado', client.state === 'EX' ? 'Exterior' : states.get(client.state) || client.state], ['Regime tributário', regimes.get(client.taxRegime)],
     ['CNAE principal', cnaeLabel(client.cnae)], ['Endereço', [client.street, client.streetNumber].filter(Boolean).join(', ')],
     ['Complemento', client.complement], ['CEP', client.postalCode], ['Bairro', client.district], ['Cidade', client.city],
     ['NIRE', client.nire], ['Fones', client.phones?.join(' · ')], ['Website da empresa', client.website],
@@ -351,7 +352,7 @@ function repeatedSection({ title, empty, addLabel, limit, build }) {
   return { group, set, add, rows, values: () => rows.map(row => row.read()) };
 }
 
-export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, onError }) {
+export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, onError, isAdmin = () => true, canChangeStatus = () => true, canImportGroups = isAdmin }) {
   const dialog = el('dialog', 'client-wizard');
   dialog.id = 'clientWizardDialog';
   dialog.setAttribute('aria-labelledby', 'clientWizardTitle');
@@ -404,7 +405,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
   const tradeName = input('tradeName', { placeholder: 'Nome fantasia' });
   const legalName = input('legalName', { placeholder: 'Razão social' });
   const legalField = field('Razão social', legalName);
-  const state = select([['', 'Selecione o estado'], ...states]);
+  const state = select([['', 'Selecione o estado'], ...states, ['EX', 'Exterior']]);
   state.name = 'state';
   state.required = true;
   const taxRegime = select([['', 'Selecione o regime'], ...regimes]);
@@ -413,10 +414,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
   cnae.inputMode = 'numeric';
   const cnaeField = field('CNAE principal', cnae);
   const tradeField = field('Nome fantasia', tradeName);
-  const groupName = input('groupName', {length: 120, placeholder: 'Selecione ou digite um grupo'});
-  const groupList = el('datalist');
-  groupList.id = 'client-company-groups';
-  groupName.setAttribute('list', groupList.id);
+  const memberships = groupPicker();
   const groupImport = el('details', 'client-wizard-registration-section');
   const groupText = el('textarea');
   groupText.rows = 4;
@@ -425,9 +423,10 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
   importResult.setAttribute('role', 'status');
   groupImport.append(el('summary', '', 'Importar grupos de empresas'), field('Nomes dos grupos, separados por linha ou tabulação', groupText), importAction, importResult);
   function setGroups(names) {
-    groupList.replaceChildren(...names.map(name => new Option(name, name)));
+    memberships.options(names);
   }
   importAction.onclick = async () => {
+    if (!canImportGroups()) return;
     const names = groupText.value.split(/[\r\n\t]+/).map(name => name.trim()).filter(Boolean);
     if (!names.length) { importResult.textContent = 'Informe ao menos um grupo.'; return; }
     const version = accessVersion;
@@ -442,7 +441,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
     finally { importAction.disabled = false; }
   };
   identity.append(documentField, field('ID Empresa (código)', code), legalField, tradeField, field('Apelido e-Contínuo *', nickname),
-    field('Grupo de empresas', groupName), groupList, field('UF *', state), taxField, cnaeField);
+    memberships.root, field('UF *', state), taxField, cnaeField);
   const status = select([['true', 'Sim'], ['false', 'Não']]);
   const statusField = field('Ativa?', status);
   identity.append(statusField);
@@ -603,7 +602,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
   const selectedType = () => economicActivity.control.checked ? 'caepf' : person.control.checked ? 'pf' : 'pj';
   const currentDocument = () => selectedType() === 'caepf'
     ? formatCaepf(digits(documentInput.value)) : documentValue(selectedType(), documentInput.value);
-  const stepAction = () => step < steps.length - 1 ? 'Continuar' : client ? 'Salvar alterações' : 'Salvar cliente';
+  const stepAction = () => isAdmin() && step < steps.length - 1 ? 'Continuar' : client ? 'Salvar alterações' : 'Salvar cliente';
   const isCurrent = version => dialog.open && version === accessVersion;
 
   function showError(message = '') {
@@ -680,7 +679,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
       else indicators[order].removeAttribute('aria-current');
       indicators[order].dataset.complete = String(order < furthest);
     }
-    refs.subtitle.textContent = 'Etapa ' + (step + 1) + ' de ' + steps.length;
+    refs.subtitle.textContent = isAdmin() ? 'Etapa ' + (step + 1) + ' de ' + steps.length : 'Dados cadastrais';
     refs.back.hidden = step === 0;
     refs.next.textContent = stepAction();
     login.value = currentDocument();
@@ -697,7 +696,8 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
     accessVersion++;
     accessMode = isAccess;
     accessGuard = false;
-    refs.nav.hidden = refs.panels.hidden = isAccess;
+    refs.nav.hidden = isAccess || !isAdmin();
+    refs.panels.hidden = isAccess;
     dialog.classList.toggle('client-wizard-access', isAccess);
     refs.accessPanel.hidden = !isAccess;
     refs.cancel.hidden = refs.next.hidden = refs.back.hidden = isAccess;
@@ -726,10 +726,14 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
     tradeName.value = record?.tradeName || '';
     legalName.value = record?.legalName || (record?.profileComplete === false ? record.name : '') || '';
     state.value = record?.state || '';
+    state.required = !record || !!record.state;
+    state.closest('label').querySelector('span').textContent = state.required ? 'UF *' : 'UF';
     taxRegime.value = record?.taxRegime || '';
     cnae.value = cnaeLabel(record?.cnae);
     status.value = String(record?.active !== false);
-    groupName.value = record?.groupName || '';
+    status.disabled = !canChangeStatus();
+    groupImport.hidden = !canImportGroups();
+    memberships.set(record);
     for (const [key,control] of Object.entries(extra)) control.value = key === 'phones' ? (record?.phones || []).join(', ') : record?.[key] || '';
     exempt.value = record?.registrationExempt == null ? '' : String(record.registrationExempt);
     groupImport.open = addressDetails.open = false;
@@ -755,6 +759,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
     void request('/clients/groups').then(result => {
       if (isCurrent(version)) setGroups(result.groups);
     }).catch(error => { if (isCurrent(version)) importResult.textContent = error.message; });
+    if (!isAdmin()) return;
     void request('/clients/config').then(result => {
       if (!isCurrent(version) || accessMode) return;
       certificateConfigured = result.certificateUploadConfigured;
@@ -788,7 +793,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
         if (!number.value.trim()) return showControlError(number, 'Informe o número da inscrição ou remova esta linha.');
       }
     }
-    if (!contacts.rows.length) {
+    if (!contacts.rows.length && (!client || client.contacts?.length)) {
       showError('Adicione pelo menos um contato para continuar.');
       contacts.add.focus();
       return false;
@@ -881,14 +886,25 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
       tradeName: type === 'pj' ? tradeName.value.trim() : '', legalName: legalName.value.trim(),
       ...Object.fromEntries(Object.entries(extra).map(([key, control]) => [key, control.value.trim()])),
       phones: extra.phones.value.split(/[,;\n]/).map(phone => phone.trim()).filter(Boolean),
-      groupName: groupName.value.trim(), registrationExempt: exempt.value === '' ? null : exempt.value === 'true',
+      groupNames: memberships.value(), registrationExempt: exempt.value === '' ? null : exempt.value === 'true',
       state: state.value, taxRegime: taxRegime.value, cnae: type === 'pj' ? digits(cnae.value) : '',
       stateRegistrations: stateRegistrations.values(), municipalRegistrations: municipalRegistrations.values(),
-      contacts: contacts.values(), modules: moduleInputs.filter(module => module.checked).map(module => module.value),
-      consumerSchedule: consumer.value(), invoiceSchedule: invoice.value(), serviceInvoiceSchedule: serviceInvoice.value(), active: status.value === 'true',
-      gobSchedule: gob.value(),
-      notesProvider: notesProvider.value,
+      contacts: contacts.values(),
     };
+    if (canChangeStatus() && (!client || client.active !== (status.value === 'true'))) body.active = status.value === 'true';
+    if (client) {
+      const originalGroups = companyGroups(client);
+      if (JSON.stringify(originalGroups) === JSON.stringify(body.groupNames)) delete body.groupNames;
+      else body.expectedGroupNames = originalGroups;
+      if (!client.state && !body.state) delete body.state;
+      if (!client.contacts?.length && !body.contacts.length) delete body.contacts;
+    }
+    if (!isAdmin()) return body;
+    Object.assign(body, {
+      modules: moduleInputs.filter(module => module.checked).map(module => module.value),
+      consumerSchedule: consumer.value(), invoiceSchedule: invoice.value(), serviceInvoiceSchedule: serviceInvoice.value(),
+      gobSchedule: gob.value(), notesProvider: notesProvider.value,
+    });
     const file = certificateFile.files[0];
     if (file) {
       const password = certificatePassword.value;
@@ -1049,7 +1065,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
     } catch (error) {
       if (!isCurrent(version)) return;
       setBusy(false);
-      if (/CERTIFICATE|CERTIFICADO/i.test(error.code || '')) {
+      if (isAdmin() && /CERTIFICATE|CERTIFICADO/i.test(error.code || '')) {
         resetCertificateVerification();
         updateCertificate();
         showStep(1);
@@ -1076,11 +1092,11 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
   form.addEventListener('submit', event => {
     event.preventDefault();
     if (accessMode || saving || !validateStep(step)) return;
-    if (step + 1 < steps.length) {
+    if (isAdmin() && step + 1 < steps.length) {
       furthest = Math.max(furthest, step + 1);
       showStep(step + 1);
     } else {
-      if (certificateFile.files[0] && !hasVerifiedCertificate()) {
+      if (isAdmin() && certificateFile.files[0] && !hasVerifiedCertificate()) {
         showStep(1);
         validateCertificate();
         return;

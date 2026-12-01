@@ -93,9 +93,37 @@ export function canPerform(user, module, action) {
   return !blocked.includes(action) && !blocked.includes(ACTION_PREREQUISITES.get(action));
 }
 
+const resourceActions = ['read', 'create', 'edit', 'delete'];
+
+function inheritedDossierAction(user, action) {
+  return DOSSIER_MODULES.some(module => canPerform(user, module, action));
+}
+
+export function resourcePermissionsFor(user) {
+  function resolve(resource, action) {
+    if (!user?.active) return false;
+    const explicit = user.resourceGrants?.[resource]?.[action];
+    if (typeof explicit === 'boolean') return explicit;
+    if (resource === 'clients') return user.role === 'admin';
+    return inheritedDossierAction(user, action === 'read' ? 'dossierRead' : 'dossierCreate');
+  }
+  return Object.fromEntries(['clients', 'dossiers'].map(resource => {
+    const read = resolve(resource, 'read');
+    return [resource, Object.fromEntries(resourceActions.map(action => [action, read && resolve(resource, action)]))];
+  }));
+}
+
 export function canPerformDossier(user, action) {
-  if (Object.hasOwn(DOSSIER_FEES_ACTIONS, action)) return canPerform(user, 'diretoria', action);
-  return Object.hasOwn(DOSSIER_ACTIONS, action) && DOSSIER_MODULES.some(module => canPerform(user, module, action));
+  const allowed = resourcePermissionsFor(user).dossiers;
+  const basic = { dossierRead: 'read', dossierCreate: 'create', dossierEdit: 'edit', dossierDelete: 'delete' };
+  if (Object.hasOwn(basic, action)) return allowed[basic[action]];
+  if (action === 'dossierLink') return allowed.read && inheritedDossierAction(user, action)
+    && user?.resourceGrants?.dossiers?.create !== false;
+  if (Object.hasOwn(DOSSIER_FEES_ACTIONS, action)) {
+    return allowed.read && (action !== 'dossierFees' || user?.resourceGrants?.dossiers?.edit !== false)
+      && canPerform(user, 'diretoria', action);
+  }
+  return false;
 }
 
 export function capabilitiesFor(user) {
@@ -112,7 +140,7 @@ export function canAccessCompany(user, cnpj) {
   return Boolean(user?.active && !user.hiddenCompanyCnpjs?.includes(cnpj) && (user.role === 'admin' || user.companyCnpjs?.includes(cnpj)));
 }
 
-export const INTERNAL_WORK_ITEM_MODULES = Object.freeze(['tecnologia', 'marketing', 'sucesso-do-cliente']);
+export const INTERNAL_WORK_ITEM_MODULES = Object.freeze(MODULES.map(module => module.id));
 
 export function canAccessWorkItemCompany(user, module, cnpj) {
   if (cnpj === null) return Boolean(user?.active && INTERNAL_WORK_ITEM_MODULES.includes(module));
@@ -127,6 +155,6 @@ export function publicUser(user) {
   if (!user) return null;
   const { _id, name, username, email, role, active, companyCnpjs, moduleGrants, createdAt } = user;
   return { id: _id, name, ...(username ? { username } : {}), email, role, active, accessPending: user.accessPending ?? !hasLoginCredentials(user),
-    companyCnpjs: companyCnpjs || [], moduleGrants: moduleGrants || {}, createdAt,
+    companyCnpjs: companyCnpjs || [], moduleGrants: moduleGrants || {}, resourceGrants: user.resourceGrants || {}, createdAt,
     tenureYears: user.tenureYears ?? completedTenureYears(user.admissionDate) };
 }

@@ -1,3 +1,4 @@
+import { readResourceGrants, renderResourceGrants } from './resource-permissions.js';
 const digits = value => value.replace(/\D/g, '');
 const searchText = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const usernamePart = value => searchText(value).replace(/[^a-z0-9]/g, '').slice(0, 35);
@@ -198,7 +199,7 @@ export function mountUserWizard({ request, renderGrants, readGrants, renderCompa
     let created;
     const email = fields.AccessEmail.value.trim().toLowerCase();
     const password = fields.Password.value;
-    const body = { ...(email ? { email } : {}), ...(password ? { password } : {}), role, companyCnpjs, moduleGrants, profile };
+    const body = { ...(email ? { email } : {}), ...(password ? { password } : {}), role, companyCnpjs, moduleGrants, resourceGrants: readResourceGrants(id('newUserResourceGrantOptions')), profile };
     try { created = await request('/users', { method: 'POST', body }); }
     catch (failure) { showError(failure.message); }
     finally { toggleSaving(false); }
@@ -249,6 +250,7 @@ export function mountUserWizard({ request, renderGrants, readGrants, renderCompa
     fields.BirthDate.max = latestBirthDate(today);
     fields.AdmissionDate.max = today;
     renderGrants(id('newUserGrantOptions'));
+    renderResourceGrants(id('newUserResourceGrantOptions'));
     renderCompanies(companyOptions);
     updateChildren();
     updateRole();

@@ -28,16 +28,21 @@ function crmSlug(section, campaignView) {
 }
 
 function activityPanel(sector) {
-  if (sector.id === 'fiscal') return 'obrigacoes';
-  return ['marketing', 'sucesso-do-cliente', 'rh'].includes(sector.id) ? 'tasks' : 'activities';
+  return sector.id === 'fiscal' && sector.companyKey ? 'obrigacoes' : 'tasks';
 }
 
 function sectionOptions(sector) {
   if (sector.id === 'rh') return rhNavigation(sector);
-  if (sector.id === 'fiscal') return fiscalNavigation({ activities: sector.activities });
+  if (sector.id === 'fiscal') {
+    const panels = fiscalNavigation({ activities: sector.activities });
+    if (sector.activities && !sector.companyKey) {
+      return [panels[0], { id: 'tasks', label: 'Tarefas', icon: 'list-task' }, ...panels.slice(1)];
+    }
+    return panels;
+  }
   const options = [{ id: 'overview', label: 'Visão geral' }];
   if (sector.id === 'tecnologia' && sector.clientApp) options.push({id:'app-cliente', label:'APP Cliente', divider:true});
-  if (sector.activities) options.push({ id: activityPanel(sector), label: activityPanel(sector) === 'tasks' ? 'Tarefas' : 'Atividades' });
+  if (sector.activities) options.push({ id: 'tasks', label: 'Tarefas' });
   if (sector.id === 'marketing') {
     if (sector.activities) options.push({ id: 'metrics', label: 'Métricas' });
     if (sector.crm) options.push({ id: 'crm', label: 'CRM' });
@@ -307,7 +312,7 @@ export function mountSectorNavigation() {
     if (!company) {
       if (id === 'overview') url.searchParams.delete('painel'); else url.searchParams.set('painel', id);
     }
-    if (id !== activityPanel(context)) url.searchParams.delete('atividade');
+    if (id !== activityPanel(context) && !(context.id === 'fiscal' && ['obrigacoes', 'entregas'].includes(id))) url.searchParams.delete('atividade');
     if (id === 'crm') url.searchParams.set('crm', crmSlug(crmSection, campaignView));
     else url.searchParams.delete('crm');
     url.searchParams.delete('pagina');

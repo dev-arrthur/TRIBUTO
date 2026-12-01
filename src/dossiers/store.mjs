@@ -181,12 +181,13 @@ async function getCompany(executor, cnpj, lock = false) {
 
 async function checkLiveLinkScope(executor, link, companyCnpj, lock = false) {
   const [[row]] = await executor.execute(
-    'SELECT id, role, active, company_cnpjs, module_grants FROM platform_users WHERE id = ?' + (lock ? ' FOR UPDATE' : ''),
+    'SELECT u.id, u.role, u.active, u.company_cnpjs, u.module_grants, rg.resource_grants FROM platform_users u LEFT JOIN platform_user_resource_grants rg ON rg.user_id=u.id WHERE u.id = ?' + (lock ? ' FOR UPDATE' : ''),
     [link.created_by]);
   if (!row) throw expiredLink();
   const issuer = {
     _id: row.id, role: row.role, active: Boolean(row.active),
     companyCnpjs: JSON.parse(row.company_cnpjs || '[]'), moduleGrants: JSON.parse(row.module_grants || '{}'),
+    resourceGrants: JSON.parse(row.resource_grants || '{}'),
   };
   if (!canPerformDossier(issuer, 'dossierLink')
     || (issuer.role !== 'admin' && !link.company_cnpj)
