@@ -18,7 +18,7 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
     assert.match(html.headers.get('content-type'), /text\/html/);
     assert.match(html.headers.get('content-security-policy'), /default-src 'self'/);
     assert.match(await html.text(), /<title>Central Maximum \| Maximum Contábil<\/title>/);
-    for (const path of ['/home', '/chamados', '/chamados/', '/maxhub', '/maxhub/', '/painel', '/setor/dp', '/setor/rh', '/setor/tecnologia', '/setor/marketing',
+    for (const path of ['/home', '/chamados', '/chamados/', '/maxhub', '/maxhub/', '/loja-maximum', '/loja-maximum/', '/painel', '/setor/dp', '/setor/rh', '/setor/tecnologia', '/setor/marketing',
       '/setor/societario', '/setor/contabil', '/setor/fiscal', '/setor/diretoria',
       '/clube', '/clube/check-in', '/clube/beneficios', '/clube/vantagens', '/clube/parceiros', '/clube/parceiros/']) {
       const dashboard = await fetch(`${origin}${path}`);
@@ -48,6 +48,7 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
     assert.equal((await fetch(`${origin}/clube/inexistente`)).status, 404);
     for (const asset of ['/styles.css', '/app.js', '/resource-permissions.js', '/fiscal-navigation.js', '/fiscal-area.js', '/fiscal-company-workspace.js', '/questor-status.js', '/fiscal-360.js', '/fiscal-360.css', '/gob-file-scan.js', '/gob-file-index.js', '/gob-zip.js', '/gob-fiscal.js', '/gob-fiscal.css', '/sector-tasks.js', '/sectors.js', '/sectors.css', '/technology-agents.js', '/technology-agents.css', '/support-tickets.js', '/support-tickets.css', '/company-consultations.js', '/company-consultations.css',
       '/maxhub.js', '/maxhub.css', '/maxhub-social.js', '/maxhub-social.css',
+      '/maximum-shop.js', '/maximum-shop.css', '/maximum-header.css',
       '/maxhub-meetings.css', '/maxhub-meetings.js',
       '/maxhub-objectives.css', '/maxhub-objectives.js',
       '/maxhub-assessments.css', '/maxhub-assessments.js',
@@ -68,6 +69,15 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
       assert.equal(guide.headers.get('content-type'), mime + '; charset=utf-8');
     }
     assert.equal((await fetch(`${origin}/healthz`)).status, 200);
+    for (const id of ['max-default', 'banner-merry-christmas', 'max-santa', 'max-snowman', 'max-elf', 'max-2026', 'frame-merry-christmas']) {
+      const result = await fetch(`${origin}/assets/maximum-shop/${id}.png`);
+      assert.equal(result.status, 200, id);
+      assert.equal(result.headers.get('content-type'), 'image/png');
+      const data = new Uint8Array(await result.arrayBuffer());
+      assert.deepEqual([...data.slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+    }
+    const clubPage = await fetch(`${origin}/clube/vantagens`);
+    assert.match(clubPage.headers.get('content-security-policy'), /frame-src https:\/\/www.google.com;/);
     assert.equal((await fetch(`${origin}/.env.example`)).status, 404);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });

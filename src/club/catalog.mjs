@@ -52,6 +52,13 @@ function numberForWhatsApp(value) {
   return normalized.replace(/^\+/, '');
 }
 
+function phoneNumber(value) {
+  const normalized = text('telefone', 40)(value);
+  if (!normalized) return '';
+  if (!/^\+?[\d().\s-]+$/.test(normalized) || !/^\d{8,15}$/.test(normalized.replace(/\D/g, ''))) invalid('telefone');
+  return normalized;
+}
+
 function benefitKind(value) {
   if (!['benefit', 'advantage'].includes(value)) invalid('tipo de benefício');
   return value;
@@ -77,7 +84,8 @@ const FIELDS = {
   },
   partners: {
     category: CATEGORY, address: text('endereço', 500), mapsUrl: MAPS,
-    websiteUrl: RESOURCE_URL, whatsapp: numberForWhatsApp, instagram: httpsUrl('Instagram'),
+    websiteUrl: RESOURCE_URL, phone: phoneNumber, whatsapp: numberForWhatsApp, instagram: httpsUrl('Instagram'),
+    locationNote: text('observações do local', 500), contactNote: text('observações de contato', 500),
   },
   events: {
     startAt: instant('início do evento', true), endAt: instant('fim do evento'),

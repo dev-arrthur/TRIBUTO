@@ -1,5 +1,6 @@
 import { mountMaxHubAssessments } from './maxhub-assessments.js';
 import { appendPersonName, tenureBadge } from './person-name.js';
+import { frameMaximumAvatar, maximumItem, maximumAppearance, SHOP_PATH, SHOP_EVENT } from './maximum-shop.js';
 
 const number = new Intl.NumberFormat('pt-BR');
 const month = new Intl.DateTimeFormat('pt-BR', { month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -28,6 +29,7 @@ const maxEducation = 30;
 const markup = `
   <section class="hub-profile" aria-labelledby="maxHubProfileTitle">
     <header class="hub-card hub-profile-overview">
+      <div class="hub-profile-cover" data-profile="cover" hidden></div>
       <button class="hub-profile-avatar-button" type="button" aria-label="Editar foto do perfil" data-profile="avatar" hidden>
         <span data-profile="avatarImage"></span>
         <span class="hub-profile-camera"><i class="bi bi-camera" aria-hidden="true"></i></span>
@@ -43,9 +45,14 @@ const markup = `
         </div>
         <p data-profile="sector" hidden></p>
       </div>
-      <aside class="profile-pet"><i class="bi bi-stars"></i> Pet Maximum <small>Em breve</small></aside>
+      <aside class="profile-pet" data-profile="pet"><img data-profile="petImage" src="/assets/maximum-shop/max-default.png" alt="Max, o mascote Maximum"><span data-profile="petName">Max Maximum</span><a href="/loja-maximum" data-profile="petLink"><i class="bi bi-stars" aria-hidden="true"></i> Personalizar</a></aside>
       <button type="button" class="hub-btn" data-profile="share" hidden>Compartilhar perfil</button>
     </header>
+
+    <div class="hub-profile-style-bar" data-profile="styleBar" hidden>
+      <div><i class="bi bi-gift" aria-hidden="true"></i><span>Seu perfil tem o seu jeito.<small>Escolha roupas, banners e contornos na Loja Maximum.</small></span></div>
+      <a href="/loja-maximum"><span data-profile="wallet"></span> Abrir loja <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+    </div>
 
     <div class="hub-info" role="status" data-profile="loadStatus">
       <p data-profile="loadText">Carregando perfil…</p>
@@ -270,6 +277,7 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
   let photoVersion = 0;
   let reading = false;
   let saving = false;
+  let viewingTeamProfile = false;
 
   for (const [value, label] of educationTypes) ui.educationType.append(new Option(label, value));
   ui.educationType.append(new Option('Outro tipo', 'other'));
@@ -281,13 +289,35 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
 
   function renderIdentity() {
     renderBehavioralBadge();
-    ui.avatarImage.replaceChildren(avatar(current, { large: true }));
+    ui.avatarImage.replaceChildren(frameMaximumAvatar(avatar(current, { large: true }), current.appearance?.frame, 'hub-profile-avatar-frame'));
+    ui.avatar.classList.toggle('hub-profile-avatar-framed', Boolean(maximumItem(current.appearance?.frame)));
     ui.name.replaceChildren();
     appendPersonName(ui.name, current.name, current.tenureYears);
     ui.sector.textContent = sectorNames[current.sector] || '';
     ui.sector.hidden = !ui.sector.textContent;
     ui.avatar.hidden = false;
     ui.share.hidden = false;
+    renderAppearance();
+  }
+
+  function renderAppearance() {
+    const banner = maximumItem(current.appearance?.banner);
+    const pet = maximumItem(current.appearance?.pet) || { name: 'Max Maximum', imageUrl: '/assets/maximum-shop/max-default.png' };
+    ui.cover.hidden = !banner;
+    ui.cover.replaceChildren();
+    if (banner) {
+      const image = el('img');
+      image.src = banner.imageUrl;
+      image.alt = banner.name || 'Banner do perfil';
+      ui.cover.append(image);
+    }
+    ui.petImage.src = pet.imageUrl;
+    ui.petImage.alt = pet.name || 'Max Maximum';
+    ui.petName.textContent = pet.name || 'Max Maximum';
+    ui.petLink.hidden = viewingTeamProfile;
+    ui.petLink.href = SHOP_PATH;
+    ui.styleBar.hidden = viewingTeamProfile;
+    ui.wallet.textContent = `${number.format(current.points || 0)} MaxCoins`;
   }
 
   function renderBadges() {
@@ -665,10 +695,12 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
     try {
       const id = new URLSearchParams(location.search).get('usuario');
       if (id && id !== (ctx.session.user.id || ctx.session.user._id)) {
+        viewingTeamProfile = true;
         current = await ctx.request('/maxhub/directory/'+encodeURIComponent(id));
         if (!ctx.active()) return;
         renderBehavioralBadge();
-        ui.avatar.replaceWith(avatar(current,{large:true}));
+        ui.avatar.replaceWith(frameMaximumAvatar(avatar(current,{large:true}), current.appearance?.frame, 'hub-profile-avatar-frame'));
+        renderAppearance();
         root.querySelector('#maxHubProfileTitle').textContent = 'Perfil da equipe';
         appendPersonName(ui.name,current.name,current.tenureYears);
         ui.sector.textContent = current.sector || '';
@@ -743,8 +775,17 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
     };
   };
   ui.retry.addEventListener('click', load);
+  const onShopChange = event => {
+    if (!current || viewingTeamProfile || !ctx.active() || !event.detail?.catalog) return;
+    current.appearance = event.detail.appearance || maximumAppearance(event.detail);
+    current.points = event.detail.wallet?.balance ?? current.points;
+    renderIdentity();
+    ctx.onProfileChange?.(current);
+  };
+  window.addEventListener(SHOP_EVENT, onShopChange);
   void load();
   return () => {
+    window.removeEventListener(SHOP_EVENT, onShopChange);
     cleanupAssessments?.();
     for (const dialog of [ui.photoDialog, ui.educationDialog]) if (dialog.open) dialog.close();
   };

@@ -43,6 +43,7 @@
 .club-shell .bi-plus-lg::before { content: "\f64d"; }
 .club-shell .bi-bookmark::before { content: "\f1a2"; }
 .club-shell .bi-bookmark-fill::before { content: "\f199"; }
+.club-shell .bi-telephone::before { content: "\f5c1"; }
 
 .app-shell[data-view="club"] #railClub { display: none; }
 .club-menu-toggle { border-color: var(--portal-edge); background: var(--portal-hover); color: var(--blue); }
@@ -223,6 +224,7 @@
   transition: box-shadow .2s ease;
 }
 .club-card:hover { box-shadow: 0 9px 20px var(--portal-aura); }
+.club-card-selected { border-color: var(--club-section-ink); box-shadow: 0 0 0 1px var(--club-section-ink); }
 .club-card-heading { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .club-card-savable .club-card-heading { align-items: flex-start; width: 100%; }
 .club-save-item { flex: none; width: 42px; min-height: 42px; margin-inline-start: auto; padding: 0; font-size: 17px; }
@@ -242,6 +244,37 @@
 .club-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 10px; min-width: 0; margin-top: auto; }
 .club-link { min-height: 38px; color: var(--club-section-ink); border-color: transparent; background: var(--club-section-soft); }
 .club-link .bi { flex: none; }
+.club-explore-button { border-color: var(--club-section-line); color: var(--club-section-ink); }
+.club-explore-button[aria-pressed="true"] { background: var(--club-section-fill); }
+
+.club-explorer {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  margin-bottom: 24px;
+  overflow: hidden;
+  border: 1px solid var(--club-section-line);
+  border-radius: 22px;
+  background: var(--club-surface);
+  box-shadow: 0 8px 30px rgb(54 16 26 / 5%);
+  scroll-margin-top: 95px;
+}
+.club-explorer[hidden] { display: none; }
+.club-map-canvas { min-width: 0; display: flex; flex-direction: column; background: var(--club-section-soft); }
+.club-map-frame { display: block; width: 100%; min-height: 360px; flex: 1; border: 0; background: var(--club-section-soft); }
+.club-map-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--club-section-line); }
+.club-map-footer .club-link { min-height: 32px; padding: 5px 8px; }
+.club-place-details { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; max-height: 540px; overflow-y: auto; padding: clamp(20px, 3cqw, 34px); }
+.club-place-details h2 { margin: 0; color: var(--ink); font-size: clamp(22px, 2.8cqw, 30px); line-height: 1.18; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.club-place-details h2:focus-visible { outline: 2px solid var(--club-accent); outline-offset: 5px; }
+.club-place-eyebrow { margin: 0; color: var(--club-section-ink); font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.club-place-conditions { margin: 0; font-size: 13px; color: var(--ink-soft); line-height: 1.75; white-space: pre-line; overflow-wrap: anywhere; }
+.club-place-details .club-offer { font-size: 15px !important; }
+.club-place-details .club-links { margin-top: 2px; }
+.club-location-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.club-map-unavailable { display: grid; align-content: center; justify-items: center; gap: 16px; min-height: 360px; height: 100%; padding: 30px; text-align: center; color: var(--club-section-ink); background: radial-gradient(circle at 20% 10%, var(--club-section-fill), transparent 70%), var(--club-section-soft); }
+.club-map-unavailable > .bi { display: grid; place-items: center; width: 70px; height: 70px; border: 1px solid var(--club-section-line); border-radius: 50%; font-size: 27px; }
+.club-map-unavailable strong { max-width: 22ch; font-size: 22px; line-height: 1.25; letter-spacing: -.025em; }
+.club-map-unavailable p { max-width: 34ch; margin: 0; font-size: 13px; line-height: 1.7; }
 .club-card-admin { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 7px; width: 100%; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--club-edge); }
 .club-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .club-card-actions .club-button { min-height: 34px; padding-inline: 8px; font-size: 11px; }
@@ -288,6 +321,10 @@
 @container (max-width: 670px) {
   .club-hero { background-position: 65% 30%; }
   .club-home-grid { grid-template-columns: minmax(0, 1fr); }
+  .club-explorer { grid-template-columns: minmax(0, 1fr); }
+  .club-place-details { grid-row: 1; max-height: none; }
+  .club-map-frame { min-height: 280px; }
+  .club-map-unavailable { min-height: 240px; }
 }
 
 @container (max-width: 520px) {

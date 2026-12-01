@@ -1,6 +1,7 @@
 import { MODULES, grantLevel } from '../platform/policy.mjs';
 import { completedTenureYears } from '../platform/employment.mjs';
 import { awardMaxcoin, MAXCOIN_RULES, maxcoinLabel } from './points.mjs';
+import { MaxHubShopStore } from './shop-store.mjs';
 
 const SCHEMAS = [
   `CREATE TABLE IF NOT EXISTS platform_maxhub_behavioral_profiles (
@@ -60,13 +61,15 @@ function storedList(value) {
 }
 
 export class MaxHubCoreStore {
-  constructor(platformStore) {
+  constructor(platformStore, { clock } = {}) {
     this.platformStore = platformStore;
     this.pool = platformStore.pool;
+    this.shop = new MaxHubShopStore(platformStore, { clock });
   }
 
   async initialize() {
     for (const schema of SCHEMAS) await this.pool.query(schema);
+    await this.shop.initialize();
     // Resolve the initial assignment once. Subsequent email and name changes do not move it.
     await this.pool.execute(`INSERT INTO platform_maxhub_behavioral_profiles (user_id, label, assignment_key)
       SELECT id, ?, ? FROM platform_users WHERE email = ? AND LOWER(TRIM(name)) = ? AND active = 1
@@ -107,8 +110,10 @@ export class MaxHubCoreStore {
       (SELECT SUM(points) FROM platform_maxhub_points WHERE user_id = ?) AS total
       FROM platform_maxhub_points entry WHERE entry.user_id = ?
       ORDER BY entry.created_at DESC, entry.action, entry.event_hash LIMIT 100`, [userId, userId]);
+    const wallet = await this.shop.wallet(userId);
+    const purchases = (await this.shop.inventory(userId)).filter(item => item.paidPrice > 0);
     return {
-      total: Number(rows[0]?.total ?? 0),
+      total: wallet.balance, lifetimePoints: wallet.earned, spent: wallet.spent, wallet, purchases,
       rules: MAXCOIN_RULES.filter(rule => rule.action !== 'celebrate'),
       entries: rows.map(row => ({
         action: row.action, label: maxcoinLabel(row.action), points: Number(row.points), createdAt: toIso(row.created_at),
@@ -125,14 +130,17 @@ export class MaxHubCoreStore {
       LEFT JOIN platform_maxhub_profile_details details ON details.user_id = person.id
       LEFT JOIN platform_user_employment employment ON employment.user_id = person.id
       WHERE person.id = ?`, [user._id, user._id]);
-    const points = Number(row?.points ?? 0);
+    const shop = await this.shop.snapshot(user._id);
+    const lifetimePoints = shop.wallet.earned;
     return {
       id: user._id, name: user.name, bio: row?.bio ?? '', hasAvatar: Number(row?.has_avatar) === 1,
       admissionDate: row?.admission_date ?? null, tenureYears: completedTenureYears(row?.admission_date),
       behavioralProfile: row?.behavioral_profile ?? null,
       skills: storedList(row?.skills_json), personalLinks: storedList(row?.links_json), education: storedList(row?.education_json),
-      badges: badges.filter(({ minimum }) => points >= minimum).map(({ label, description, icon }) => ({ label, description, icon })),
-      points, sector: userSector(user.moduleGrants),
+      badges: badges.filter(({ minimum }) => lifetimePoints >= minimum).map(({ label, description, icon }) => ({ label, description, icon })),
+      points: shop.wallet.balance, lifetimePoints, wallet: shop.wallet,
+      appearance: shop.appearance, equipped: shop.equipped, eligibility2026: shop.eligibility2026,
+      sector: userSector(user.moduleGrants),
     };
   }
 
@@ -193,7 +201,7 @@ export class MaxHubCoreStore {
       LEFT JOIN platform_maxhub_profile_details d ON d.user_id=u.id
       LEFT JOIN platform_user_employment e ON e.user_id=u.id WHERE u.id=? AND u.active=1`, [id]);
     if (!row) return null;
-    return {id, behavioralProfile:row.behavioral_profile ?? null, education:storedList(row.education_json), personalLinks:storedList(row.links_json), name:row.name, bio:row.bio, hasAvatar:Boolean(Number(row.has_avatar)), skills:storedList(row.skills_json),
+    return {id, appearance: await this.shop.publicAppearance(id), behavioralProfile:row.behavioral_profile ?? null, education:storedList(row.education_json), personalLinks:storedList(row.links_json), name:row.name, bio:row.bio, hasAvatar:Boolean(Number(row.has_avatar)), skills:storedList(row.skills_json),
       sector:sectors.find(s=>s.id===userSector(row.module_grants))?.label, tenureYears:completedTenureYears(row.admission_date)};
   }
 

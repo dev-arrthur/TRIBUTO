@@ -10,6 +10,12 @@ const ALLOWED = new Map([
   ['/home', ['index.html', 'text/html; charset=utf-8']],
   ['/maxhub', ['index.html', 'text/html; charset=utf-8']],
   ['/maxhub/', ['index.html', 'text/html; charset=utf-8']],
+  ['/loja-maximum', ['index.html', 'text/html; charset=utf-8']],
+  ['/loja-maximum/', ['index.html', 'text/html; charset=utf-8']],
+  ['/maximum-shop.js', ['maximum-shop.js', 'text/javascript; charset=utf-8']],
+  ['/maximum-shop.css', ['maximum-shop.css', 'text/css; charset=utf-8']],
+  ['/maximum-header.css', ['maximum-header.css', 'text/css; charset=utf-8']],
+  ...['max-default', 'banner-merry-christmas', 'max-santa', 'max-snowman', 'max-elf', 'max-2026', 'frame-merry-christmas'].map(id => [`/assets/maximum-shop/${id}.png`, [`assets/maximum-shop/${id}.png`, 'image/png']]),
   ['/clube/check-in', ['index.html', 'text/html; charset=utf-8']],
   ['/clube/check-in/', ['index.html', 'text/html; charset=utf-8']],
   ['/painel', ['index.html', 'text/html; charset=utf-8']],
@@ -139,11 +145,11 @@ export async function serveStatic(req, res, pathname) {
     const images = pathname === '/setor/marketing' ? "'self' data: https:" : "'self' data:";
     res.writeHead(200, {
       'content-type': asset[1],
-      'cache-control': 'no-store',
+      'cache-control': pathname.startsWith('/assets/maximum-shop/') ? 'public, max-age=86400' : 'no-store',
       'x-content-type-options': 'nosniff',
       'x-frame-options': 'DENY',
       'referrer-policy': asset[0] === 'dossier-public.html' ? 'no-referrer' : 'same-origin',
-      'content-security-policy': `default-src 'self'; script-src 'self'; style-src 'self'; img-src ${images}; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`
+      'content-security-policy': `default-src 'self'; script-src 'self'; style-src 'self'; img-src ${images}; connect-src 'self'; frame-src https://www.google.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`
     });
     res.end(req.method === 'HEAD' ? undefined : data);
   } catch (error) {

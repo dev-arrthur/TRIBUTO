@@ -1,0 +1,8 @@
+.portal-profile-portrait { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 36px; width: 36px; height: 36px; }
+.portal-profile-portrait > .portal-avatar, .portal-profile-portrait > .portal-avatar-image { width: 36px; height: 36px; flex: 0 0 auto; }
+.portal-profile-portrait.has-frame { flex-basis: 44px; width: 44px; height: 44px; }
+.portal-profile-portrait.has-frame > .portal-avatar, .portal-profile-portrait.has-frame > .portal-avatar-image { position: absolute; width: 68%; height: 68%; top: 10%; left: 16%; object-fit: cover; border-radius: 50%; }
+.portal-profile-frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.portal-shop-link > span { display: grid; gap: 2px; }
+.portal-shop-link small { font-size: 10px; color: var(--muted, #756d73); font-weight: 500; }
+.portal-shop-link small:empty { display: none; }

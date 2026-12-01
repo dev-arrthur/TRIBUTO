@@ -11,7 +11,7 @@ const sections = {
   },
   advantages: {
     label: 'Vantagens', singular: 'vantagem', title: 'Vantagens e descontos', icon: 'tag', collection: 'benefits', kind: 'advantage',
-    description: 'Explore as ofertas disponíveis e confira as condições antes de usar.',
+    description: 'Descubra seus próximos lugares favoritos. Selecione uma vantagem para ver as condições, o endereço e o caminho até lá.',
     summary: 'Descontos e condições especiais dos parceiros.',
     search: 'Buscar por oferta, categoria ou parceiro', empty: 'Nenhuma vantagem publicada',
   },
@@ -33,9 +33,12 @@ const extraFields = {
   partners: [
     { name: 'category', label: 'Segmento', max: 80, placeholder: 'Ex.: Alimentação' },
     { name: 'address', label: 'Endereço', max: 500, placeholder: 'Rua, número, bairro, cidade e UF' },
+    { name: 'locationNote', label: 'Observações do local', max: 500, placeholder: 'Ex.: Atendimento com hora marcada' },
     { name: 'mapsUrl', label: 'Link no mapa', type: 'url' },
     { name: 'websiteUrl', label: 'Site', type: 'url' },
+    { name: 'phone', label: 'Telefone para ligação', type: 'tel', max: 40, placeholder: 'Ex.: (32) 3333-3333' },
     { name: 'whatsapp', label: 'WhatsApp', type: 'tel', max: 32, placeholder: 'Ex.: +55 32 99999-9999' },
+    { name: 'contactNote', label: 'Observações de contato', max: 500 },
     { name: 'instagram', label: 'Link do Instagram', type: 'url' },
   ],
 };
@@ -104,6 +107,27 @@ function mapsUrl(address, title) {
   return `https://www.google.com/maps/search/?${params}`;
 }
 
+function mapDestination(partner) { return [partner.title, partner.address].filter(Boolean).join(', '); }
+
+function routeUrl(partner) {
+  if (!partner.address) return '';
+  return `https://www.google.com/maps/dir/?${new URLSearchParams({ api: '1', destination: mapDestination(partner) })}`;
+}
+
+function appendContacts(parent, partner) {
+  const digits = String(partner.phone || '').replace(/\D/g, '');
+  if (/^\d{8,15}$/.test(digits)) {
+    const link = element('a', 'club-link');
+    link.href = `tel:${partner.phone.trim().startsWith('+') ? '+' : ''}${digits}`;
+    link.append(icon('telephone'), document.createTextNode(partner.phone));
+    parent.append(link);
+  }
+  const whatsapp = String(partner.whatsapp || '').replace(/\D/g, '');
+  if (whatsapp) appendLink(parent, `https://wa.me/${whatsapp}`, 'WhatsApp', 'whatsapp');
+  appendLink(parent, partner.websiteUrl, 'Site', 'arrow-up-right');
+  appendLink(parent, partner.instagram, 'Instagram', 'arrow-up-right');
+}
+
 function appendDetail(parent, text, symbol) {
   if (!text) return;
   const line = element('p', 'club-card-detail');
@@ -111,7 +135,7 @@ function appendDetail(parent, text, symbol) {
   parent.append(line);
 }
 
-function decorateCard(card, item, section, partner) {
+function decorateCard(card, item, section, partner, explore) {
   const mark = element('span', 'club-card-mark');
   mark.setAttribute('aria-hidden', 'true');
   mark.append(icon(section.icon));
@@ -123,27 +147,36 @@ function decorateCard(card, item, section, partner) {
   card.append(heading);
 
   if (item.offer) card.append(element('p', 'club-offer', item.offer));
-  if (item.description) card.append(element('p', 'club-card-description', item.description));
+  if (item.description) {
+    const description = section.kind === 'advantage' && item.description.length > 180 ? `${item.description.slice(0, 177).trim()}…` : item.description;
+    card.append(element('p', 'club-card-description', description));
+  }
 
   const links = element('div', 'club-links');
   if (section.collection === 'partners') {
     appendDetail(card, item.address, 'geo-alt');
     appendLink(links, safeLink(item.mapsUrl) || mapsUrl(item.address, item.title), 'Ver no mapa', 'geo-alt');
-    appendLink(links, item.websiteUrl, 'Site', 'arrow-up-right');
-    const number = String(item.whatsapp || '').replace(/\D/g, '');
-    if (number) appendLink(links, `https://wa.me/${number}`, 'WhatsApp', 'whatsapp');
-    appendLink(links, item.instagram, 'Instagram', 'arrow-up-right');
+    appendContacts(links, item);
+    if (!item.address) appendDetail(card, item.locationNote || 'Local de atendimento a confirmar.', 'geo-alt');
+    if (item.contactNote) card.append(element('p', 'club-card-description', item.contactNote));
   } else {
     if (partner) {
-      appendDetail(card, partner.title, 'buildings');
-      appendLink(links, safeLink(partner.mapsUrl) || mapsUrl(partner.address, partner.title), 'Ver no mapa', 'geo-alt');
+      if (partner.title !== item.title) appendDetail(card, partner.title, 'buildings');
+      appendDetail(card, partner.address || partner.locationNote || 'Local de atendimento a confirmar.', 'geo-alt');
     }
-    if (item.rules) {
+    if (item.rules && section.kind !== 'advantage') {
       const rules = element('details', 'club-rules');
       rules.append(element('summary', '', 'Como usar e condições'), element('p', '', item.rules));
       card.append(rules);
     }
     appendLink(links, item.url, section.kind === 'advantage' ? 'Usar vantagem' : 'Acessar benefício', 'arrow-up-right');
+  }
+  if (explore) {
+    const details = button('Detalhes e localização', 'club-button club-explore-button', 'geo-alt');
+    details.dataset.exploreId = item.id;
+    details.setAttribute('aria-pressed', 'false');
+    details.addEventListener('click', () => explore(item));
+    links.prepend(details);
   }
   if (links.childElementCount) card.append(links);
 }
@@ -200,6 +233,8 @@ export function mountClub(root, { request, onAuthError }) {
   let panel = null;
   let savedIds = null;
   let savedVersion = 0;
+  let selectedPlaceId = null;
+  let renderedPlaceKey = '';
   const pendingSaved = new Set();
 
   root.classList.add('club-shell');
@@ -312,6 +347,10 @@ export function mountClub(root, { request, onAuthError }) {
         <p class="club-results" data-panel="results" role="status"></p>
       </div>
       <div data-panel="savedFeedback" class="club-saved-feedback" role="status" hidden></div>
+      ${['advantages', 'partners'].includes(key) ? `<section class="club-explorer" data-panel="explorer" aria-labelledby="clubPlaceTitle" hidden>
+        <div class="club-map-canvas" data-panel="map"></div>
+        <div class="club-place-details" data-panel="placeDetails"></div>
+      </section>` : ''}
       <div class="club-list" data-panel="list"></div>`;
     const refs = Object.fromEntries(Array.from(rootPanel.querySelectorAll('[data-panel]'), (node) => [node.dataset.panel, node]));
     refs.search.addEventListener('input', renderResults);
@@ -506,18 +545,39 @@ export function mountClub(root, { request, onAuthError }) {
     const favoritesOnly = savedFilter.getAttribute('aria-pressed') === 'true';
     const matching = entries.filter((item) => {
       if (favoritesOnly && !savedIds.has(item.id)) return false;
-      const words = [item.title, item.description, item.offer, item.address, item.category, partners.get(item.partnerId)?.title];
+      const partner = partners.get(item.partnerId);
+      const words = [item.title, item.description, item.offer, item.rules, item.address, item.category, partner?.title, partner?.address];
       return (!category.value || category.value === item.category) && (!term || matchText(words.join(' ')).includes(term));
     });
     results.textContent = `${matching.length} ${matching.length === 1 ? 'resultado' : 'resultados'}`;
     if (!matching.length) {
+      if (panel.explorer) panel.explorer.hidden = true;
       list.replaceChildren(emptyState(section, Boolean(term || category.value), favoritesOnly && !!entries.length));
       return;
+    }
+    if (panel.explorer) {
+      const selected = matching.find(item => item.id === selectedPlaceId) || matching[0];
+      selectedPlaceId = selected.id;
+      renderPlace(selected, section.collection === 'partners' ? selected : partners.get(selected.partnerId));
     }
     list.replaceChildren(...matching.map((item) => {
       const card = element('article', 'club-card');
       const partner = partners.get(item.partnerId);
-      decorateCard(card, item, section, partner);
+      decorateCard(card, item, section, partner, panel.explorer ? selected => {
+        selectedPlaceId = selected.id;
+        renderPlace(selected, section.collection === 'partners' ? selected : partners.get(selected.partnerId));
+        for (const control of list.querySelectorAll('[data-explore-id]')) {
+          const active = control.dataset.exploreId === selected.id;
+          control.setAttribute('aria-pressed', String(active));
+          control.closest('.club-card').classList.toggle('club-card-selected', active);
+        }
+        panel.placeDetails.querySelector('h2').focus({ preventScroll: true });
+        panel.explorer.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+      } : null);
+      if (panel.explorer && item.id === selectedPlaceId) {
+        card.classList.add('club-card-selected');
+        card.querySelector('[data-explore-id]').setAttribute('aria-pressed', 'true');
+      }
       if (savedIds && isPublished(item) && (!item.partnerId || (partner && isPublished(partner)))) {
         card.classList.add('club-card-savable');
         card.querySelector('.club-card-heading').append(saveControl(item));
@@ -525,6 +585,52 @@ export function mountClub(root, { request, onAuthError }) {
       if (managing) renderAdminActions(card, page, item);
       return card;
     }));
+  }
+
+  function renderPlace(item, partner) {
+    panel.explorer.hidden = false;
+    const key = JSON.stringify([page, item, partner]);
+    if (key === renderedPlaceKey) return;
+    renderedPlaceKey = key;
+    const details = panel.placeDetails;
+    const place = partner || {};
+    const heading = element('h2', '', place.title || item.title);
+    heading.id = 'clubPlaceTitle';
+    heading.tabIndex = -1;
+    details.replaceChildren(element('p', 'club-place-eyebrow', 'Seu Clube, mais perto'), heading);
+    if (item.category || place.category) details.append(element('p', 'club-card-category', item.category || place.category));
+    if (item.offer) details.append(element('p', 'club-offer', item.offer));
+    const description = item.rules || item.description || place.description;
+    if (description) details.append(element('p', 'club-place-conditions', description));
+    const address = place.address?.trim();
+    appendDetail(details, address || 'Endereço completo não informado.', 'geo-alt');
+    if (place.locationNote) details.append(element('p', 'club-location-note', place.locationNote));
+    const links = element('div', 'club-links');
+    appendLink(links, routeUrl(place), 'Como chegar', 'geo-alt');
+    appendLink(links, item.url, 'Usar vantagem', 'arrow-up-right');
+    appendContacts(links, place);
+    if (links.childElementCount) details.append(links);
+    if (place.contactNote) details.append(element('p', 'club-location-note', place.contactNote));
+    if (!place.phone && !place.whatsapp && !place.websiteUrl && !place.instagram && !place.contactNote) {
+      details.append(element('p', 'club-location-note', 'Precisa de ajuda? Consulte o RH para informações de contato e acesso à parceria.'));
+    }
+    panel.map.replaceChildren();
+    if (address) {
+      const iframe = element('iframe', 'club-map-frame');
+      iframe.title = `Mapa de ${place.title || item.title}`;
+      iframe.loading = 'lazy';
+      iframe.referrerPolicy = 'no-referrer';
+      iframe.allowFullscreen = true;
+      iframe.src = `https://www.google.com/maps?${new URLSearchParams({ q: mapDestination(place), output: 'embed' })}`;
+      const fallback = element('div', 'club-map-footer');
+      fallback.append(element('span', '', 'Mapa e rotas · Google Maps'));
+      appendLink(fallback, safeLink(place.mapsUrl) || mapsUrl(address, place.title), 'Abrir mapa', 'arrow-up-right');
+      panel.map.append(iframe, fallback);
+    } else {
+      const empty = element('div', 'club-map-unavailable');
+      empty.append(icon('geo-alt'), element('strong', '', 'Vamos combinar o melhor lugar?'), element('p', '', place.locationNote || 'Este parceiro ainda não informou o endereço. Use o contato disponível ou consulte o RH.'));
+      panel.map.append(empty);
+    }
   }
 
   function renderAdminActions(card, key, item) {
@@ -730,6 +836,8 @@ export function mountClub(root, { request, onAuthError }) {
     managing = false;
     rememberManagement(false);
     catalog = null;
+    selectedPlaceId = null;
+    renderedPlaceKey = '';
     panel = null;
     editing = null;
     activeMutation = null;

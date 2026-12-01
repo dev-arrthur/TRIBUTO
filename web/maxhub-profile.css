@@ -303,3 +303,39 @@
   font-weight: 600;
 }
 .hub-behavioral-badge[hidden] { display: none; }
+
+.hub-profile-cover {
+  position: relative;
+  grid-column: 1 / -1;
+  width: 100%;
+  aspect-ratio: 3 / 1;
+  max-height: 290px;
+  overflow: hidden;
+  border: 1px solid var(--hub-edge);
+  border-radius: 13px;
+  background: var(--hub-hover);
+}
+.hub-profile-cover img { position: absolute; inset: 0; height: 100%; width: 100%; object-fit: cover; }
+.hub-profile-avatar-framed { padding: 0; border-radius: 17px; background: transparent; }
+.hub-profile-avatar-frame { width: clamp(90px, 12cqi, 125px); height: clamp(90px, 12cqi, 125px); }
+.hub-profile-avatar-framed .hub-profile-camera { right: 5px; bottom: 4px; }
+.hub-profile-overview .profile-pet { gap: 5px; padding: 0; max-width: 134px; text-align: center; }
+.profile-pet > img { display: block; width: 91px; height: 116px; object-fit: contain; filter: drop-shadow(0 4px 4px #2f162411); }
+.profile-pet > span { max-width: 126px; color: var(--muted); font-size: 9px; line-height: 1.4; }
+.profile-pet > a { display: inline-flex; align-items: center; gap: 4px; color: var(--hub-accent); font-size: 10px; font-weight: 600; text-decoration: none; }
+.profile-pet > a:hover { text-decoration: underline; }
+.hub-profile-style-bar { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 14px 18px; border: 1px solid var(--hub-edge); border-radius: 12px; background: var(--hub-surface); }
+.hub-profile-style-bar > div { display: flex; align-items: center; gap: 11px; color: var(--hub-accent); }
+.hub-profile-style-bar > div > .bi { font-size: 21px; }
+.hub-profile-style-bar > div > span { color: var(--ink); font-size: 12px; font-weight: 600; }
+.hub-profile-style-bar small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; font-weight: 400; }
+.hub-profile-style-bar > a { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; color: var(--hub-accent); font-size: 11px; font-weight: 600; text-decoration: none; }
+.hub-profile-style-bar > a:hover { text-decoration: underline; }
+.hub-profile-style-bar > a > span { margin-right: 6px; padding: 5px 8px; border-radius: 7px; background: var(--hub-gold-soft); color: var(--hub-gold); font-size: 10px; }
+@media (max-width: 700px) {
+  .hub-profile-overview .profile-pet { grid-column: 1; margin: 0; justify-self: center; }
+  .hub-profile-overview .profile-pet > img { width: 75px; height: 96px; }
+  .hub-profile-overview > [data-profile="share"] { justify-self: start; font-size: 11px; }
+  .hub-profile-style-bar { flex-wrap: wrap; gap: 13px; }
+  .hub-profile-style-bar > a { margin-left: 32px; }
+}

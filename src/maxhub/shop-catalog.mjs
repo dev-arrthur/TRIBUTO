@@ -1,0 +1,62 @@
+import { ApiError } from '../api/validation.mjs';
+
+export const SHOP_CATEGORIES = Object.freeze(['pet', 'banner', 'frame']);
+export const DEFAULT_MAX_ID = 'max-default';
+export const GIFT_2026_ID = 'max-2026';
+export const GIFT_2026_CUTOFF = '2026-12-31';
+
+const items = [
+  { id: DEFAULT_MAX_ID, name: 'Max Maximum', category: 'pet', price: 0,
+    description: 'O seu companheiro da Maximum. Disponível gratuitamente para toda a equipe.', included: true },
+  { id: 'banner-merry-christmas', name: 'Merry Christmas', category: 'banner', price: 600,
+    description: 'Neve, renas e presentes para deixar o seu perfil no clima do Natal.' },
+  { id: 'max-santa', name: 'Papai Noel · Merry Christmas', category: 'pet', price: 800,
+    description: 'O Max de Papai Noel, com um saco cheio de presentes.' },
+  { id: 'max-snowman', name: 'SnowMan', category: 'pet', price: 900,
+    description: 'Um boneco de neve cheio de personalidade, com cartola e cachecol.' },
+  { id: 'max-elf', name: 'Ajudante de Papai Noel', category: 'pet', price: 1100,
+    description: 'Vista o Max de elfo e espalhe a alegria do Natal.' },
+  { id: GIFT_2026_ID, name: 'Max 2026', category: 'pet', price: 0,
+    description: 'Um presente permanente para quem tem admissão na Maximum até 31/12/2026.', exclusive: true },
+  { id: 'frame-merry-christmas', name: 'Merry Christmas · Globo de neve', category: 'frame', price: 300,
+    description: 'Um globo de neve para emoldurar a sua foto de perfil.' },
+];
+
+export const SHOP_CATALOG = Object.freeze(items.map(item => Object.freeze({
+  ...item, imageUrl: `/assets/maximum-shop/${item.id}.png`, permanent: true,
+})));
+
+const byId = new Map(SHOP_CATALOG.map(item => [item.id, item]));
+
+export function shopItem(id) {
+  if (typeof id !== 'string' || !byId.has(id)) {
+    throw new ApiError(400, 'MAXHUB_SHOP_ITEM', 'Selecione um item disponível na Loja Maximum.');
+  }
+  return byId.get(id);
+}
+
+export function shopCategory(value) {
+  if (!SHOP_CATEGORIES.includes(value)) {
+    throw new ApiError(400, 'MAXHUB_SHOP_CATEGORY', 'Selecione roupas para o Max, banners ou contornos de foto.');
+  }
+  return value;
+}
+
+export function admissionDay(value) {
+  const day = value instanceof Date && !Number.isNaN(value.getTime()) ? value.toISOString().slice(0, 10) : value;
+  if (typeof day !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(day)) return null;
+  const parsed = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day ? day : null;
+}
+
+export function gift2026Eligibility(admission, today, owned = false) {
+  const admissionDate = admissionDay(admission);
+  const eligible = Boolean(admissionDate && admissionDate <= GIFT_2026_CUTOFF && admissionDate <= today);
+  let reason = '';
+  if (owned) reason = 'Este presente já é seu e ficará no seu inventário para sempre.';
+  else if (!admissionDate) reason = 'Peça ao RH para completar a sua data de admissão e verificar o presente 2026.';
+  else if (admissionDate > GIFT_2026_CUTOFF) reason = 'Presente exclusivo para quem tem admissão até 31/12/2026.';
+  else if (admissionDate > today) reason = 'O presente ficará disponível a partir da sua data de admissão.';
+  else reason = 'Presente gratuito e permanente para você que faz parte da Maximum até 2026.';
+  return { eligible, owned, admissionDate, reason };
+}

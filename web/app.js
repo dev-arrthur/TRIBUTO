@@ -14,6 +14,7 @@ import { mountMarketingMetrics } from './marketing-metrics.js';
 import { mountMarketingCrm } from './marketing-crm.js';
 import { mountCrmPageBuilder } from './crm-page-builder.js';
 import { mountClub } from './club.js';
+import { SHOP_PATH, SHOP_EVENT, mountMaximumShop, mountMaximumPet, maximumAppearance, maximumItem } from './maximum-shop.js';
 import { CLUB_PATHS, clubPageFromPath } from './club-routes.js';
 import { mountClubRhMood } from './club-rh-mood.js';
 import { rhNavigation } from './maxhub-navigation.js';
@@ -65,7 +66,7 @@ const viewLabels = {
   overview: 'Início', ...Object.fromEntries(allModules.map(({ id, label }) => [id, label])),
   dossies: 'Dossiês', companies: 'Empresas/Clientes', 'company-detail': 'Ficha fiscal da empresa', 'client-detail': 'Cadastro do cliente', 'client-fiscal': 'Fiscal da empresa',
   users: 'Equipe e acessos', agents: 'Agentes de coleta',
-  maxhub: 'MaxHub', chamados: 'Chamados de TI',
+  maxhub: 'MaxHub', chamados: 'Chamados de TI', 'maximum-shop': 'Loja Maximum',
 };
 const clubTitles = {
   home: 'Clube Maximum', benefits: 'Benefícios | Clube Maximum',
@@ -428,6 +429,7 @@ function isRecent(value) { return !!value && Number.isFinite(new Date(value).get
 function companyName(cnpj) { return state.companies.find((company) => company.cnpj === cnpj)?.name || cnpjLabel(cnpj); }
 
 function viewFromLocation() {
+  if (location.pathname.replace(/\/$/, '') === SHOP_PATH) return 'maximum-shop';
   if (fiscalCompanyRoute(location.pathname, location.search)) return location.pathname + location.search;
   if (location.pathname.replace(/\/$/, '') === '/chamados') return 'chamados';
   if (isMaxHubPath(location.pathname)) return 'maxhub';
@@ -439,6 +441,7 @@ function viewFromLocation() {
 }
 
 function viewUrl(view) {
+  if (view === 'maximum-shop') return SHOP_PATH;
   const company = parseCompanyRoute(view);
   if (company?.view === 'client-fiscal') return fiscalCompanyTabUrl(company.key, company.tab, company.period, company.area, company.noteKey);
   if (view === 'chamados') return '/chamados';
@@ -456,7 +459,7 @@ function setPortalContext(view) {
     : isAdmin() ? 'Administração'
       : assignedSectors.length > 1 ? 'Multissetorial' : 'Central Maximum';
   const companyWorkspace = view === 'companies' || view === 'client-detail' || (view === 'company-detail' && isAdmin() && canResource('clients'));
-  const label = view === 'dossies' ? 'Dossiês' : companyWorkspace ? 'Empresas & Clientes' : view === 'chamados' ? 'Chamados de TI' : view === 'maxhub' ? 'MaxHub' : currentSector?.label || profileSector;
+  const label = view === 'maximum-shop' ? 'Loja Maximum' : view === 'dossies' ? 'Dossiês' : companyWorkspace ? 'Empresas & Clientes' : view === 'chamados' ? 'Chamados de TI' : view === 'maxhub' ? 'MaxHub' : currentSector?.label || profileSector;
   $('portalSector').textContent = label;
   $('portalSector').title = label;
   $('appView').dataset.view = view;
@@ -512,7 +515,7 @@ function preservePortalLink(query = new URLSearchParams(location.search)) {
   if (location.pathname.startsWith(SECTOR_PREFIX) && (query.has('atividade') || ['tasks', 'activities'].includes(query.get('painel')))) return true;
   if (location.pathname.startsWith(SECTOR_PREFIX) && ['talk', 'whatsapp'].includes(query.get('aba'))) return true;
   const panel = query.get('painel');
-  return location.pathname.replace(/\/$/, '') === '/chamados' || isMaxHubPath(location.pathname) || Boolean(clubPageFromPath(location.pathname)) || location.pathname === `${SECTOR_PREFIX}rh`
+  return location.pathname.replace(/\/$/, '') === SHOP_PATH || location.pathname.replace(/\/$/, '') === '/chamados' || isMaxHubPath(location.pathname) || Boolean(clubPageFromPath(location.pathname)) || location.pathname === `${SECTOR_PREFIX}rh`
     || location.pathname === SECTOR_PREFIX + 'fiscal' || Boolean(fiscalCompanyRoute(location.pathname, location.search))
     || (location.pathname.startsWith(SECTOR_PREFIX) && panel === 'dossier'
       && Object.hasOwn(dossierWorkspaces, location.pathname.slice(SECTOR_PREFIX.length)))
@@ -524,6 +527,13 @@ function showAuth(setupRequired, message = '', preserveRoute = false) {
   $('successWorkspace').replaceChildren();
   club.close();
   maxhub.close();
+  closeMaximumShop();
+  maximumPet?.destroy();
+  maximumPet = undefined;
+  $('profileFrame').hidden = true;
+  $('profileFrame').removeAttribute('src');
+  $('profilePortrait').classList.remove('has-frame');
+  $('profileWallet').textContent = '';
   destroyChat();
   closeTechClientApp();
   sectorNavigation.leave();
@@ -622,6 +632,7 @@ function applySession(session) {
   $('profileRole').textContent = isAdmin() ? 'Administrador' : 'Equipe';
   $('profileAvatar').hidden = true;
   $('profileAvatar').removeAttribute('src');
+  $('railDossiers').hidden = !canResource('dossiers');
   $('todayLabel').textContent = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Sao_Paulo' }).format(new Date());
   for (const button of document.querySelectorAll('.nav-link')) {
     const view = button.dataset.view;
@@ -664,6 +675,8 @@ function applySession(session) {
   $('rhMoodShortcut').hidden = !canUse('rh', 'clubMoodRead');
   document.querySelector('[data-go="tecnologia"]').hidden = !canView('tecnologia');
   renderModuleCards();
+  maximumPet?.destroy();
+  maximumPet = mountMaximumPet({ request, onAuthError: displayError });
   void request('/maxhub/visit', { method: 'POST', body: {} }).then(({ awarded }) => {
     if (awarded && state.session === session && state.view === 'maxhub') window.dispatchEvent(new Event('maxhub:points-change'));
   }).catch(() => {});
@@ -744,7 +757,7 @@ function navigate(view, { replace = false } = {}) {
   }
   const detail = !!companyRoute && canUse('fiscal', 'fiscalDocumentsRead');
   const clientDetail = clientRoute?.view === 'client-detail';
-  const valid = detail || clientRoute || (view === 'dossies' && canResource('dossiers')) || view === 'overview' || view === 'club' || view === 'maxhub' || view === 'chamados'
+  const valid = detail || clientRoute || (view === 'dossies' && canResource('dossiers')) || view === 'overview' || view === 'club' || view === 'maxhub' || view === 'chamados' || view === 'maximum-shop'
     || (adminViews.has(view) ? isAdmin() : allModules.some(({ id }) => id === view && canView(id)));
   const route = valid ? view : 'overview';
   const targetUrl = viewUrl(route);
@@ -760,6 +773,7 @@ function navigate(view, { replace = false } = {}) {
   state.view = detail ? 'company-detail' : clientRoute?.view || route;
   if (previousView === 'client-fiscal') closeFiscalWorkspace();
   if (previousView === 'dossies' && state.view !== 'dossies') closeStandaloneDossiers();
+  if (previousView === 'maximum-shop' && state.view !== 'maximum-shop') closeMaximumShop();
   if (previousView === 'companies' && state.view !== 'companies') { companyDirectory.close(); companyImport.close(); }
   const clubPage = state.view === 'club' ? clubPageFromPath(location.pathname) : undefined;
   document.title = clubPage ? clubTitles[clubPage]
@@ -814,7 +828,7 @@ function navigate(view, { replace = false } = {}) {
     renderCompanySidebar($('companyModuleSidebar'), key, detail ? 'nfse' : fiscalWorkspace && ['nfe','nfce','cte','nfse'].includes(clientRoute.tab) ? clientRoute.tab : clientRoute.module, clientRoute?.step, isAdmin());
   } else $('companyModuleSidebar').replaceChildren();
   setPortalContext(state.view);
-  const railLinks = { railHome: 'overview', railClub: 'club', railCompanies: 'companies', railMaxHub: 'maxhub', railTickets: 'chamados' };
+  const railLinks = { railHome: 'overview', railClub: 'club', railCompanies: 'companies', railDossiers: 'dossies', railMaxHub: 'maxhub', railTickets: 'chamados' };
   for (const [id, destination] of Object.entries(railLinks)) {
     const active = destination === activeView || (id === 'railCompanies' && state.view === 'company-detail');
     if (active) $(id).setAttribute('aria-current', 'page');
@@ -859,6 +873,7 @@ function navigate(view, { replace = false } = {}) {
   else club.close();
   if (state.view === 'maxhub') maxhub.open(state.session);
   else maxhub.close();
+  if (state.view === 'maximum-shop') maximumShopCleanup ??= mountMaximumShop({ root: $('maximumShopRoot'), request, onAuthError: displayError, notify: notice, onWalletChange: syncMaximumWallet });
   if (state.view === 'chamados') tickets.show();
   else if (previousView === 'chamados') tickets.hide();
   if (state.view === 'users') void loadUsers().catch(displayError);
@@ -880,7 +895,36 @@ function syncProfileAvatar(profile) {
   if (profile.hasAvatar && state.session?.user?.id) {
     avatar.src = `${API}/maxhub/avatar/${encodeURIComponent(state.session.user.id)}?v=${Date.now()}`;
   } else avatar.removeAttribute('src');
+  syncMaximumFrame(profile.appearance?.frame);
+  syncMaximumWallet(profile.wallet || { balance: profile.points });
 }
+
+let maximumShopCleanup;
+let maximumPet;
+function closeMaximumShop() {
+  maximumShopCleanup?.();
+  maximumShopCleanup = undefined;
+}
+
+function syncMaximumWallet(wallet) {
+  if (!state.session) return;
+  const value = Number(wallet?.balance);
+  $('profileWallet').textContent = Number.isFinite(value) ? `${new Intl.NumberFormat('pt-BR').format(value)} MaxCoins` : '';
+}
+
+function syncMaximumFrame(value) {
+  const frame = maximumItem(value);
+  $('profilePortrait').classList.toggle('has-frame', Boolean(frame));
+  $('profileFrame').hidden = !frame;
+  if (frame) $('profileFrame').src = frame.imageUrl;
+  else $('profileFrame').removeAttribute('src');
+}
+
+window.addEventListener(SHOP_EVENT, event => {
+  if (!state.session || !event.detail) return;
+  syncMaximumWallet(event.detail.wallet);
+  syncMaximumFrame(maximumAppearance(event.detail).frame);
+});
 
 let standaloneDossierCleanup;
 function closeStandaloneDossiers() {
@@ -1286,8 +1330,6 @@ function renderModuleCards() {
   const target = $('moduleCards');
   target.replaceChildren();
   const accessible = modules.filter((module) => canView(module.id));
-  if (canResource('clients')) accessible.push({ id: 'companies', label: 'Empresas e Clientes', icon: 'buildings' });
-  if (canResource('dossiers')) accessible.push({ id: 'dossies', label: 'Dossiês', icon: 'folder2-open' });
   if (!accessible.length) return appendEmpty(target, 'Nenhum módulo liberado', 'Peça ao administrador acesso às áreas da sua carteira.', '◈');
   for (const module of accessible) {
     const tile = node('a', 'portal-tile');

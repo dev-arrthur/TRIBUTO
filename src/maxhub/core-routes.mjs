@@ -2,6 +2,7 @@ import { ApiError } from '../api/validation.mjs';
 import { normalizeAttachments } from '../chat/attachments.mjs';
 import { maxHubDay } from './points.mjs';
 import { profileDetails } from './profile-fields.mjs';
+import { createMaxHubShopRouter } from './shop-routes.mjs';
 
 const AVATAR = /^\/maxhub\/avatar\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 const IMAGE_BYTES = 450 * 1024;
@@ -60,9 +61,13 @@ function profileFields(input) {
 }
 
 export function createMaxHubCoreRouter(store, { clock = () => new Date() } = {}) {
+  const shop = store.shop ? createMaxHubShopRouter(store.shop) : null;
   return {
     async handleHttp({ req, res, route, user, send, readBody }) {
       const { method } = req;
+      if (shop && (route === '/maxhub/shop' || route.startsWith('/maxhub/shop/'))) {
+        return shop.handleHttp({ req, res, route, user, send, readBody });
+      }
       if (route === '/maxhub/visit' && method === 'POST') {
         const awarded = await store.visit(user._id, maxHubDay(clock()));
         return send(res, 200, { awarded });

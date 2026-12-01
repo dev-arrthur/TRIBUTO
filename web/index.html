@@ -35,6 +35,8 @@
   <link rel="stylesheet" href="/maxhub.css">
   <link rel="stylesheet" href="/maxhub-social.css">
   <link rel="stylesheet" href="/maxhub-profile.css">
+  <link rel="stylesheet" href="/maximum-shop.css">
+  <link rel="stylesheet" href="/maximum-header.css">
   <link rel="stylesheet" href="/people.css">
   <link rel="stylesheet" href="/maxhub-people.css">
   <link rel="stylesheet" href="/maxhub-meetings.css">
@@ -135,10 +137,11 @@
           </div>
         </details>
         <details class="portal-popover" data-portal-popover>
-          <summary class="portal-profile" aria-label="Perfil"><span id="profileInitials" class="portal-avatar">MC</span><img id="profileAvatar" class="portal-avatar-image" alt="" hidden><span id="profileShortName" class="portal-profile-name">Equipe</span><i class="bi bi-chevron-down" aria-hidden="true"></i></summary>
+          <summary class="portal-profile" aria-label="Perfil"><span id="profilePortrait" class="portal-profile-portrait"><span id="profileInitials" class="portal-avatar">MC</span><img id="profileAvatar" class="portal-avatar-image" alt="" hidden><img id="profileFrame" class="portal-profile-frame" alt="" hidden></span><span id="profileShortName" class="portal-profile-name">Equipe</span><i class="bi bi-chevron-down" aria-hidden="true"></i></summary>
           <div class="portal-popover-panel">
             <div class="portal-profile-info"><strong id="profileName">Equipe Maximum</strong><small id="profileRole">Acesso</small></div>
             <a class="portal-profile-link" href="/maxhub?area=perfil"><i class="bi bi-person-circle" aria-hidden="true"></i> Meu perfil</a>
+            <a class="portal-profile-link portal-shop-link" href="/loja-maximum"><i class="bi bi-bag" aria-hidden="true"></i><span>Loja Maximum<small id="profileWallet"></small></span></a>
             <button id="logoutButton" type="button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sair da plataforma</button>
           </div>
         </details>
@@ -165,6 +168,9 @@
           </a>
           <a id="railCompanies" class="sector-rail-button" href="/home#companies" title="Empresas &amp; Clientes" aria-label="Empresas &amp; Clientes" hidden>
             <i class="bi bi-buildings" aria-hidden="true"></i><span class="rail-label">Empresas &amp; Clientes</span>
+          </a>
+          <a id="railDossiers" class="sector-rail-button" href="/home#dossies" title="Dossiês" aria-label="Dossiês" hidden>
+            <i class="bi bi-folder2-open" aria-hidden="true"></i><span class="rail-label">Dossiês</span>
           </a>
           <a id="railTickets" class="sector-rail-button" href="/chamados" title="Chamados de TI" aria-label="Chamados de TI">
             <i class="bi bi-laptop" aria-hidden="true"></i><span class="rail-label">Chamados de TI</span>
@@ -396,6 +402,7 @@
 
         <section class="view" id="view-club" aria-labelledby="clubTitle" hidden><div id="clubRoot"></div></section>
         <section class="view" id="view-maxhub" aria-label="MaxHub" hidden><div id="maxHubRoot"></div></section>
+        <section class="view" id="view-maximum-shop" aria-label="Loja Maximum" hidden><div id="maximumShopRoot"></div></section>
 
         <section class="view" id="view-fiscal" aria-label="Fiscal" hidden>
           <section id="fiscalDashboard" class="fiscal-dashboard" aria-labelledby="fiscalDashboardTitle" hidden></section>

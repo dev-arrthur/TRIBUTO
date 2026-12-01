@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { completedTenureYears } from '../platform/employment.mjs';
 import { applyClubFields, CLUB_COLLECTIONS } from './catalog.mjs';
+import { MAXIMUM_CLUB_SEED_VERSION, planMaximumClubSeed } from './maximum-seed.mjs';
 
 const SCHEMAS = [`CREATE TABLE IF NOT EXISTS platform_club_catalog (
   id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
@@ -44,6 +45,11 @@ const SCHEMAS = [`CREATE TABLE IF NOT EXISTS platform_club_catalog (
   user_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   item_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   PRIMARY KEY (user_id, item_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+`CREATE TABLE IF NOT EXISTS platform_club_seed_versions (
+  seed_version VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+  applied_at DATETIME(3) NULL,
+  summary_json LONGTEXT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`];
 
 const CATALOG_WITH_PARTNER = `FROM platform_club_catalog item
@@ -110,6 +116,38 @@ export class ClubMySqlStore {
 
   async initialize() {
     for (const schema of SCHEMAS) await this.platformStore.pool.query(schema);
+    await this.seedMaximumCatalog();
+  }
+
+  async seedMaximumCatalog() {
+    return this.platformStore.transaction(async connection => {
+      // Lock the version row across the entire migration, including concurrent startups.
+      await connection.execute(`INSERT INTO platform_club_seed_versions (seed_version, applied_at)
+        VALUES (?, NULL) ON DUPLICATE KEY UPDATE seed_version = VALUES(seed_version)`, [MAXIMUM_CLUB_SEED_VERSION]);
+      const [[version]] = await connection.execute(`SELECT applied_at FROM platform_club_seed_versions
+        WHERE seed_version = ? FOR UPDATE`, [MAXIMUM_CLUB_SEED_VERSION]);
+      if (version.applied_at) return { skipped: true };
+      const [rows] = await connection.execute('SELECT * FROM platform_club_catalog FOR UPDATE');
+      const existing = rows.map(row => ({ ...asRecord(row), collection: row.collection, deletedAt: utcIso(row.deleted_at) }));
+      const actions = planMaximumClubSeed(existing);
+      const now = new Date();
+      const summary = { inserted: 0, reconciled: 0 };
+      for (const { type, collection, record } of actions) {
+        if (type === 'insert') {
+          await insertRecord(connection, collection, record, now);
+          summary.inserted += 1;
+        } else {
+          await lockPartner(connection, record.partnerId);
+          await connection.execute(`UPDATE platform_club_catalog SET title = ?, description = ?, active = ?,
+            partner_id = ?, starts_at = ?, details_json = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+          [...sqlValues(record), now, record.id]);
+          summary.reconciled += 1;
+        }
+      }
+      await connection.execute(`UPDATE platform_club_seed_versions SET applied_at = ?, summary_json = ?
+        WHERE seed_version = ?`, [now, JSON.stringify(summary), MAXIMUM_CLUB_SEED_VERSION]);
+      return summary;
+    });
   }
 
   async list(includeInactive) {
