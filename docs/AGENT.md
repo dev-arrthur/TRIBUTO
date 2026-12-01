@@ -4,9 +4,12 @@
 
 Abra **Tecnologia → Agentes → Gerenciar**. O painel oferece dois agentes iniciais, **Questor Desktop · Servidor local** e **Questor ZEN · Cadastro de empresas**. Abra as informações de cada agente, confira seus vínculos e atribua somente as empresas e fontes que ele deverá consultar.
 
-Em **Baixar**, o TRIBUTO gera um ZIP daquela instalação. Extraia-o em uma pasta permanente no Windows com Python 3.10 ou superior e execute `Iniciar.cmd` dentro de 20 minutos. Se outro pacote for baixado ou os vínculos forem alterados antes da ativação, baixe novamente. O endereço da Central e o identificador do agente já vêm preenchidos. A credencial da instalação é gerada no computador. O arquivo `LEIA-ME.txt` traz os comandos para configurar o Questor e para iniciar automaticamente no logon da conta Windows.
+1. Clique em **Baixar**, extraia o ZIP em uma pasta permanente do servidor Windows e abra `Iniciar.cmd` com Python 3.10 ou superior instalado. Na primeira instalação, faça isso em até 20 minutos após o download. Cada ZIP já identifica a Central e o agente.
+2. No painel que abre no navegador do servidor, preencha os campos do seu perfil. O **Desktop** pede o endereço nWeb e o TokenApi. O **Novo ZEN** pede a origem HTTPS da API e o JWT. Para testar o ZEN, informe um CNPJ que o escritório esteja autorizado a consultar.
+3. Teste a conexão e salve. Para iniciar a coleta Desktop, cadastre também o mapeamento das consultas fiscais. O agente usa as empresas e as fontes atribuídas na Central. A tela local informa o último sinal confirmado e a última consulta recebida nesta execução.
+4. Para trocar um token ou consultar o estado, abra `Iniciar.cmd` novamente na mesma conta Windows. A coleta continua ao fechar a aba. Para execução automática no logon, consulte `LEIA-ME.txt` no ZIP.
 
-No Desktop, use `Iniciar.cmd configurar` para o TokenApi e `Iniciar.cmd diagnosticar` para identificar as consultas de leitura disponíveis no nWeb. No ZEN, use `Iniciar.cmd configurar-zen` com a origem da API v2 e o JWT do escritório. A [configuração do Questor](QUESTOR.md) detalha os vínculos e os campos de cada integração.
+O navegador se comunica com o processo local. As credenciais salvas ficam protegidas pelo Windows. Se o primeiro vínculo expirar, baixe um novo pacote daquele agente. As opções de terminal continuam disponíveis. A [configuração do Questor](QUESTOR.md) detalha os vínculos e os campos de cada integração.
 
 Em **Agentes → Visão Geral**, selecione a frota ou um agente e o período. A disponibilidade começa no primeiro contato e registra as interrupções. A média considera os agentes com tempo observado. Em **Informações**, o histórico mostra empresa, fonte, horário e resultado das consultas registradas. **Excluir** revoga as instalações vinculadas e retira o agente da lista operacional. A revogação preserva os eventos já registrados.
 

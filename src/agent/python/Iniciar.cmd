@@ -2,6 +2,8 @@
 setlocal
 cd /d "%~dp0"
 set "TRIBUTO_ACAO=iniciar"
+if /i "%~1"=="painel" set "TRIBUTO_ACAO=iniciar"
+if /i "%~1"=="--background" set "TRIBUTO_ACAO=iniciar --background"
 if /i "%~1"=="instalar" set "TRIBUTO_ACAO=instalar"
 if /i "%~1"=="remover" set "TRIBUTO_ACAO=remover"
 if /i "%~1"=="configurar" set "TRIBUTO_ACAO=configurar"

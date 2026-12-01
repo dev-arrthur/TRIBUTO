@@ -163,7 +163,11 @@ test('pacote contém somente instalador, conector e manifesto com ativação ef�
   assert.equal(res.headers['content-type'], 'application/zip');
   assert.match(res.headers['cache-control'], /no-store/);
   const entries = unpack(res.body);
-  assert.deepEqual([...entries.keys()].sort(), ['agente.py','windows_agent.py','questor_desktop.py','questor_runner.py','zen.py','Iniciar.cmd','LEIA-ME.txt','questor.json','agent-package.json'].sort());
+  assert.deepEqual([...entries.keys()].sort(), [
+    'agente.py', 'windows_agent.py', 'questor_desktop.py', 'questor_runner.py', 'zen.py',
+    'local_panel.py', 'painel_config.py', 'zen_panel_test.py', 'panel.html', 'panel.css', 'panel.js',
+    'Iniciar.cmd', 'LEIA-ME.txt', 'questor.json', 'agent-package.json',
+  ].sort());
   const manifest = JSON.parse(entries.get('agent-package.json'));
   assert.deepEqual(Object.keys(manifest).sort(), ['schemaVersion','agentId','name','profile','apiBaseUrl','activationTicket','expiresAt'].sort());
   assert.equal(manifest.apiBaseUrl, agentPublicOrigin());

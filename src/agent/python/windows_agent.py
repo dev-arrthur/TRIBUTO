@@ -19,6 +19,10 @@ class SetupError(RuntimeError):
     """Mensagem local que pode ser apresentada ao operador sem expor credenciais."""
 
 
+class AlreadyRunning(SetupError):
+    """Outro processo detém a trava desta instalação."""
+
+
 def atomic_file(path, data):
     path = Path(path)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -35,6 +39,10 @@ def atomic_file(path, data):
 
 def write_json(path, value):
     atomic_file(path, json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+
+def secret_key(product, origin):
+    return product + "-" + hashlib.sha256(origin.rstrip("/").encode("utf-8")).hexdigest()[:20]
 
 
 def state_directory(agent_id, origin):
@@ -105,8 +113,13 @@ def single_instance(directory):
             else:
                 import fcntl
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise SetupError("Este agente já está em execução nesta conta.") from None
+        except BlockingIOError:
+            raise AlreadyRunning("Este agente já está em execução nesta conta.") from None
+        except PermissionError as error:
+            # msvcrt reports lock contention with EACCES instead of EAGAIN.
+            if os.name == "nt":
+                raise AlreadyRunning("Este agente já está em execução nesta conta.") from error
+            raise
         yield
 
 
@@ -141,7 +154,7 @@ def scheduled_task(agent_id, script, remove=False):
     execute = ET.SubElement(ET.SubElement(task, "Actions", Context="Autor"), "Exec")
     pythonw = Path(sys.executable).with_name("pythonw.exe")
     ET.SubElement(execute, "Command").text = str(pythonw if pythonw.exists() else Path(sys.executable))
-    ET.SubElement(execute, "Arguments").text = subprocess.list2cmdline(["-E", "-s", "-B", str(script), "iniciar"])
+    ET.SubElement(execute, "Arguments").text = subprocess.list2cmdline(["-E", "-s", "-B", str(script), "iniciar", "--background"])
     ET.SubElement(execute, "WorkingDirectory").text = str(script.parent)
     with tempfile.TemporaryDirectory() as folder:
         xml = Path(folder) / "tarefa.xml"

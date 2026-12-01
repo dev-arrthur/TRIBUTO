@@ -33,7 +33,11 @@ const SCHEMA = [
 ];
 
 const ARTIFACTS = [
-  ...['agente.py', 'windows_agent.py', 'questor_desktop.py', 'questor_runner.py', 'zen.py', 'Iniciar.cmd', 'LEIA-ME.txt'].map(name => [name, '../agent/python/' + name]),
+  ...[
+    'agente.py', 'windows_agent.py', 'questor_desktop.py', 'questor_runner.py', 'zen.py',
+    'local_panel.py', 'painel_config.py', 'zen_panel_test.py', 'panel.html', 'panel.css', 'panel.js',
+    'Iniciar.cmd', 'LEIA-ME.txt',
+  ].map(name => [name, '../agent/python/' + name]),
   ['questor.json', '../../config/questor.example.json'],
 ];
 

@@ -17,15 +17,15 @@ As consultas genéricas do nWeb não comprovam, por si, que todos os XMLs esteja
 
 ## Verificar CNPJs no Novo ZEN pelo agente Python
 
-Em **Tecnologia → Agentes**, escolha o perfil **Novo ZEN**, atribua as empresas e baixe o pacote desse agente. No servidor Windows, extraia o ZIP e execute `Iniciar.cmd configurar-zen`. Informe a origem HTTPS da API v2 confirmada para o escritório e o JWT de acesso no campo oculto. A página `/empresa/inicio` é o endereço informado para acesso pelo navegador. Confirme com a Questor a geração do produto e a origem da API antes de informar a credencial.
+Em **Tecnologia → Agentes**, escolha o perfil **Novo ZEN**, atribua as empresas e baixe o pacote desse agente. No servidor Windows, extraia o ZIP e execute `Iniciar.cmd`. No painel local, informe a origem HTTPS da API v2 confirmada para o escritório e o JWT de acesso. Informe um CNPJ autorizado para testar a conexão e salve a configuração. A página `/empresa/inicio` é o endereço informado para acesso pelo navegador. Confirme com a Questor a geração do produto e a origem da API antes de informar a credencial.
 
-Execute `Iniciar.cmd` e acompanhe a ativação do agente no painel. A cada ciclo ele consulta cada CNPJ atribuído e verifica se a resposta identifica exatamente uma empresa com a mesma inscrição. O histórico distingue cadastro confirmado, cadastro ausente ou ambíguo, divergência de CNPJ, falha de autenticação e indisponibilidade da API. O painel recebe o CNPJ, o resultado e a contagem de cadastros confirmados. Quando o JWT expirar, obtenha uma nova credencial autorizada e repita `Iniciar.cmd configurar-zen` na mesma conta Windows.
+Acompanhe a ativação do agente pelo sinal confirmado no painel. A cada ciclo ele consulta cada CNPJ atribuído e verifica se a resposta identifica exatamente uma empresa com a mesma inscrição. O histórico distingue cadastro confirmado, cadastro ausente ou ambíguo, divergência de CNPJ, falha de autenticação e indisponibilidade da API. O painel recebe o CNPJ, o resultado e a contagem de cadastros confirmados. Quando o JWT expirar, obtenha uma nova credencial autorizada e atualize o token no painel local pela mesma conta Windows.
 
 ## 1. Descobrir a instalação real
 
 No próprio servidor onde o Questor está instalado, confirme que o **nWeb está em execução** e qual é a porta. O exemplo usa `http://127.0.0.1:8080`, acessível somente pelo servidor. Não é necessário publicar o nWeb na internet para este agente.
 
-Copie [questor.example.json](../config/questor.example.json) para `C:\Maximum\Coletor\questor.json`. Preencha `desktop.baseUrl` com o endereço real do nWeb. O JSON contém o **nome** da variável de autenticação; não coloque o TokenApi nem senhas dentro dele.
+No pacote Python, informe o endereço no painel local. Para o diagnóstico por PowerShell descrito a seguir, copie [questor.example.json](../config/questor.example.json) para `C:\Maximum\Coletor\questor.json`. Preencha `desktop.baseUrl` com o endereço real do nWeb. O JSON contém o **nome** da variável de autenticação; não coloque o TokenApi nem senhas dentro dele.
 
 No PowerShell, a partir da raiz do repositório extraído, execute:
 

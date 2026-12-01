@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Painel do agente | TRIBUTO</title>
+  <link rel="stylesheet" href="/panel.css">
+  <script type="module" src="/panel.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Ir ao conteúdo</a>
+  <header class="mast">
+    <div class="wrap mast-inner">
+      <span class="wordmark">Maximum<span>.</span></span>
+      <span class="product">TRIBUTO</span>
+      <a id="centralLink" class="central-link" target="_blank" rel="noopener noreferrer" hidden>Abrir TRIBUTO <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <main id="main" class="wrap" tabindex="-1">
+    <div class="page-title">
+      <p class="context">Tecnologia <span aria-hidden="true">/</span> Agentes</p>
+      <h1>Painel do agente</h1>
+      <p id="identity" class="subtitle">Conectando ao agente deste computador…</p>
+    </div>
+    <div id="connectionNotice" class="notice" role="status" hidden>
+      <span id="connectionMessage"></span><button id="retry" type="button" class="text-button" hidden>Tentar novamente</button>
+    </div>
+    <noscript><p class="notice">Habilite o JavaScript neste navegador para configurar o agente.</p></noscript>
+    <div id="workspace" class="workspace" hidden>
+      <section class="card settings" aria-labelledby="settingsTitle">
+        <header class="card-head">
+          <div class="head-line"><h2 id="settingsTitle">Configuração do Questor</h2><span id="profile" class="profile"></span></div>
+          <p id="sourceDescription"></p>
+        </header>
+        <form id="configForm" autocomplete="off" novalidate>
+          <fieldset id="editor">
+            <legend class="sr-only">Dados de conexão</legend>
+            <div class="field">
+              <label id="originLabel" for="origin">Endereço da API</label>
+              <input id="origin" type="url" required maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="originHelp">
+              <p class="help" id="originHelp"></p>
+            </div>
+            <div class="field">
+              <label id="tokenLabel" for="token">Token de acesso</label>
+              <input id="token" type="password" autocomplete="off" spellcheck="false" maxlength="16384" aria-describedby="tokenHelp">
+              <p class="help" id="tokenHelp"></p>
+            </div>
+            <div id="zenTestField" class="field" hidden>
+              <label for="testCnpj">CNPJ para teste <small>Somente para testar</small></label>
+              <input id="testCnpj" type="text" inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00" aria-describedby="cnpjHelp" autocomplete="off">
+              <p class="help" id="cnpjHelp">Informe uma empresa autorizada para testar a consulta cadastral no Novo ZEN.</p>
+            </div>
+            <details id="desktopAdvanced" class="advanced" hidden>
+              <summary>Configuração avançada do nWeb</summary>
+              <div class="advanced-body">
+                <div class="field">
+                  <label for="queries">Mapeamento de consultas <small>JSON · opcional</small></label>
+                  <p class="help" id="queryHelp">Inclua uma rotina homologada por modelo fiscal. Uma lista vazia permite testar o catálogo antes de configurar a coleta.</p>
+                  <textarea id="queries" rows="6" spellcheck="false" autocomplete="off" aria-describedby="queryHelp"></textarea>
+                  <details class="example"><summary>Ver exemplo de mapeamento</summary>
+                    <p class="help">Substitua os nomes de exemplo pelos nomes reais da rotina, das colunas e dos valores de situação da sua instalação.</p>
+                    <pre tabindex="0" aria-label="Exemplo de consulta NF-e"><code>[
+  {
+    "source": "NFE",
+    "action": "NOME_REAL_DA_CONSULTA",
+    "companyFilter": "CAMPO_REAL_DE_FILTRO_CNPJ",
+    "filters": {},
+    "fields": {
+      "documentKey": "COLUNA_REAL_CHAVE",
+      "number": "COLUNA_REAL_NUMERO",
+      "issuedAt": "COLUNA_REAL_EMISSAO",
+      "providerCnpj": "COLUNA_REAL_EMITENTE",
+      "recipientCnpj": "COLUNA_REAL_DESTINATARIO",
+      "amount": "COLUNA_REAL_VALOR",
+      "status": "COLUNA_REAL_SITUACAO"
+    },
+    "statusValues": {
+      "active": ["VALOR_REAL_NORMAL"],
+      "cancelled": ["VALOR_REAL_CANCELADA"]
+    },
+    "issuedAtFormat": "iso",
+    "decimalSeparator": ","
+  }
+]</code></pre>
+                  </details>
+                </div>
+                <label class="check"><input type="checkbox" id="allowPrivateHttp"><span>Permitir HTTP em um IP da rede privada</span></label>
+                <label class="check"><input type="checkbox" id="withoutToken"><span>Usar nWeb sem TokenApi neste computador <small>Somente para endereço de loopback.</small></span></label>
+              </div>
+            </details>
+            <div class="actions">
+              <button class="primary" id="saveConfig" type="submit">Salvar configuração</button>
+              <button id="testConnection" type="button">Testar conexão</button>
+            </div>
+          </fieldset>
+          <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>
+          <details id="catalog" class="catalog" hidden><summary id="catalogTitle">Consultas disponíveis</summary><ul id="catalogItems"></ul></details>
+        </form>
+      </section>
+      <aside class="card monitor" aria-labelledby="monitorTitle">
+        <header class="card-head"><h2 id="monitorTitle">Monitoramento</h2><p>Confirmações do TRIBUTO nesta execução.</p></header>
+        <div class="monitor-body">
+          <div class="metric"><h3>Situação na Central</h3><p id="centralStatus" class="badge" data-tone="neutral" role="status">Aguardando</p><p id="centralDetail" class="help"></p></div>
+          <div class="metric"><h3>Último sinal confirmado</h3><p id="lastHeartbeat" class="metric-value">Aguardando confirmação</p></div>
+          <div class="metric"><h3>Última consulta confirmada pelo TRIBUTO</h3><p id="lastQuery" class="metric-value">Aguardando confirmação</p><p id="queryResult" class="help" hidden></p></div>
+          <div class="metric"><h3>Vínculos no último ciclo</h3><p id="jobs" class="metric-value">Aguardando sincronização</p>
+            <p id="jobsHelp" class="help" hidden>Atribua empresas e fontes a este agente. <a id="manageLink" target="_blank" rel="noopener noreferrer">Gerenciar no TRIBUTO ↗</a></p></div>
+        </div>
+        <footer class="monitor-footer"><span id="updatedAt"></span><button id="refresh" type="button" class="text-button">Atualizar</button></footer>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

@@ -3,36 +3,36 @@ CENTRAL MAXIMUM — AGENTE PYTHON PARA WINDOWS
 1. Em Tecnologia > Agentes, confira o nome, o perfil e os CNPJs do agente.
 2. No computador que executará o agente, instale o Python 3.10 ou mais recente.
 3. Extraia todo o ZIP em uma pasta fixa da sua conta Windows, por exemplo C:\Maximum\Agente-Desktop. Use uma pasta separada para cada agente.
-4. Abra Iniciar.cmd antes do vencimento indicado no painel. O agente já contém o endereço da Central e seu código individual. O CMD informa quando a conexão estiver confirmada.
-5. Deixe o agente aberto e confira o estado e o último contato na Central. O heartbeat ocorre a cada 20 segundos, inclusive enquanto o Questor processa uma consulta.
-
-PRIMEIRA CONEXÃO
-
-Não é necessário instalar bibliotecas via pip ou preencher a URL da Central. A ativação depende de internet e do pacote válido dessa instalação. Se o código vencer, baixe um novo pacote do mesmo agente. Proteja o ZIP e apague sua cópia compactada após a ativação. A credencial gerada fica protegida por DPAPI na conta Windows que fez a instalação. Evite copiar a pasta de estado entre contas ou computadores.
-
-Aparecer online confirma a conexão do computador com a Central. A consulta de dados depende da configuração local do perfil e dos vínculos cadastrados na Central.
+4. Dê dois cliques em Iniciar.cmd. O navegador desse computador abrirá a configuração do agente. Na primeira instalação, abra o pacote em até 20 minutos após o download. O vínculo com o TRIBUTO usa a ativação que veio no ZIP.
+5. Preencha os campos do seu perfil no navegador, teste a conexão e salve. Você pode voltar à mesma tela abrindo Iniciar.cmd novamente. Fechar a aba mantém o agente em execução enquanto o processo estiver aberto.
 
 QUESTOR DESKTOP / NWEB
 
-• No servidor do Questor, confirme que o nWeb está em execução e qual porta utiliza.
-• Abra questor.json em um editor de texto. Preencha desktop.baseUrl. O exemplo usa http://127.0.0.1:8080. O campo tokenEnv indica o nome da variável do TokenApi.
-• Na pasta do pacote, abra o CMD e execute Iniciar.cmd configurar. Digite o TokenApi quando solicitado. Ele fica protegido para a conta atual e para o endereço configurado.
-• Execute Iniciar.cmd diagnosticar para listar consultas disponíveis. Para detalhar uma consulta do catálogo, use py -3 agente.py diagnosticar --consulta NOME_INTERNO.
-• Configure em desktop.queries somente consultas fiscais de leitura homologadas na sua instalação. A configuração inicial vem com queries vazio. Cada entrada precisa de source (NFE, NFCE, CTE ou NFSE), action (rotina do catálogo), companyFilter (campo real de CNPJ), fields (mapeamento de colunas) e statusValues (códigos confirmados). A documentação do repositório em docs/QUESTOR.md traz um exemplo completo.
-• No cadastro da empresa, selecione Questor como origem das notas e habilite os horários por modelo. Na Central, atribua também os CNPJs e fontes ao agente.
+Informe o endereço do nWeb que atende o escritório e o TokenApi. No próprio servidor, um endereço típico é http://127.0.0.1:8080. Confira a porta da sua instalação. O teste consulta o catálogo de leitura do nWeb.
 
-NOVO ZEN — CADASTRO DAS EMPRESAS
+Para coletar notas, preencha o mapeamento avançado com as consultas fiscais homologadas para os modelos que utiliza. Cada entrada identifica o modelo (NFE, NFCE, CTE ou NFSE), a rotina do catálogo, o campo real de filtro por CNPJ e as colunas fiscais. A documentação em docs/QUESTOR.md traz um exemplo. A configuração inicial permite testar o catálogo antes de mapear as consultas.
 
-• Use o ZIP identificado como ZEN. Confirme com o responsável pelo Questor a origem HTTPS da API e o token de acesso com permissão de consulta.
-• Na pasta do pacote, execute Iniciar.cmd configurar-zen e informe a origem da API e o token de acesso. Digite o endereço sem caminho, sem parâmetros e sem credenciais. O endereço web que termina em /empresa/inicio é uma página do portal.
-• Iniciar.cmd diagnosticar confere a configuração local. A execução normal consulta os cadastros dos CNPJs com a fonte ZEN_EMPRESA autorizada na Central e registra o resultado da conferência.
-• O agente Desktop cuida da coleta das notas. O agente ZEN cuida da conferência cadastral.
+Em Empresas & Clientes, selecione Questor como origem das notas e habilite os horários por modelo. Em Tecnologia > Agentes > Gerenciar, atribua os CNPJs e as fontes a esse agente.
+
+NOVO ZEN / CADASTRO DE EMPRESAS
+
+Informe a origem HTTPS da API do Novo ZEN habilitada para o escritório e o token de acesso (JWT). Use apenas o endereço da origem, sem o caminho da página de login ou /empresa/inicio. Para testar a credencial, informe o CNPJ de uma empresa que o escritório tenha autorização para consultar. O teste faz uma conferência cadastral de leitura.
+
+Em Tecnologia > Agentes > Gerenciar, atribua os CNPJs e a fonte ZEN_EMPRESA a esse agente. Quando o JWT expirar, abra o painel na mesma conta Windows, informe o novo token e salve.
+
+ACOMPANHAMENTO
+
+O sinal de vida é enviado ao TRIBUTO a cada 20 segundos. A tela local mostra quando o TRIBUTO confirmou o sinal e recebeu um resultado de consulta. Em Tecnologia > Agentes > Gerenciar > Informações você pode consultar o histórico de cada agente.
+
+O painel abre apenas no próprio computador e usa os componentes do Python. O Windows protege os tokens salvos para a conta que fez a configuração. Se a primeira ativação vencer, extraia um novo pacote do mesmo agente. Para uma atualização de versão, encerre primeiro o agente antigo (CMD ou Agendador de Tarefas) e preserve seu questor.json homologado e a pasta de estado.
+
+Os comandos Iniciar.cmd configurar, configurar-zen e diagnosticar continuam disponíveis para operação pelo terminal. Para detalhar uma consulta Desktop do catálogo, use py -3 agente.py diagnosticar --consulta NOME_INTERNO.
 
 INICIALIZAÇÃO AUTOMÁTICA OPCIONAL
 
-Na pasta definitiva, execute Iniciar.cmd instalar. O comando registra uma tarefa “Maximum TRIBUTO <id>” que inicia imediatamente e nos próximos logons desta conta Windows. Após reiniciar o computador, é necessário entrar na conta para que a tarefa inicie. A tarefa continua em execução quando a sessão é bloqueada. Não mova a pasta após instalar. Para atualizar os arquivos, preserve seu questor.json homologado. Se mudar a pasta, execute instalar na pasta nova.
+Na pasta definitiva, execute Iniciar.cmd instalar. O comando registra uma tarefa “Maximum TRIBUTO <id>” que inicia imediatamente e nos próximos logons desta conta Windows. Após reiniciar o computador, é necessário entrar na conta para que a tarefa inicie. A tarefa continua em execução quando a sessão é bloqueada. Não mova a pasta após instalar. Se mudar a pasta, execute instalar na pasta nova.
 
-Para retirar a inicialização automática, use Iniciar.cmd remover. Para encerrar uma execução manual, pressione Ctrl+C. Para interromper a tarefa já em execução, use “Finalizar” no Agendador de Tarefas. Ao revogar o agente na Central, a API bloqueia novas operações e o agente em execução encerra ao receber a rejeição da credencial.
+Para retirar a inicialização automática, use Iniciar.cmd remover. Para encerrar uma execução manual, pressione Ctrl+C. Para interromper a tarefa já em execução, use “Finalizar” no Agendador de Tarefas. Ao revogar o agente na Central, a API bloqueia novas operações e a coleta para assim que o agente recebe a rejeição da credencial.
 
 DIAGNÓSTICO
 

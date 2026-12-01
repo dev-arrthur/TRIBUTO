@@ -152,7 +152,7 @@ def _safe_code(error):
     return "QUESTOR_SYNC_FAILED"
 
 
-def _collect(config, db, request, env, log, max_pages, clock, adapter):
+def _collect(config, db, request, env, log, max_pages, clock, adapter, should_stop):
     stats = {"failures":0, "quarantinedCount":0, "added":0, "delivered":0, "queuedBatches":0}
     failed = set()
     jobs = _jobs(request(JOBS))
@@ -198,6 +198,8 @@ def _collect(config, db, request, env, log, max_pages, clock, adapter):
         stats["delivered"] += 1
     replayed = False
     for row in db.execute("SELECT scope,batch_id,payload FROM outbox ORDER BY scope").fetchall():
+        if should_stop():
+            break
         scope, job = row["scope"], jobs.get(row["scope"])
         if not job or skip(scope):
             continue
@@ -219,9 +221,11 @@ def _collect(config, db, request, env, log, max_pages, clock, adapter):
                 replayed = True
             else:
                 fail(scope, job, exc, "delivery_failed")
-    if replayed:
+    if replayed and not should_stop():
         jobs = _jobs(request(JOBS))
     for scope, job in jobs.items():
+        if should_stop():
+            break
         if not job["inCollectionWindow"] or skip(scope) or db.execute("SELECT 1 FROM outbox WHERE scope=?", (scope,)).fetchone():
             continue
         receipt = db.execute("SELECT * FROM receipts WHERE scope=?", (scope,)).fetchone()
@@ -229,6 +233,8 @@ def _collect(config, db, request, env, log, max_pages, clock, adapter):
                 and clock() < receipt["last_complete"] + config.get("pollEveryMs",3600000) / 1000):
             continue
         for page_number in range(max_pages):
+            if should_stop():
+                break
             try:
                 if page_number:
                     scoped = JOBS + "&" + urlencode({"companyCnpj":job["companyCnpj"], "source":job["source"]})
@@ -239,6 +245,8 @@ def _collect(config, db, request, env, log, max_pages, clock, adapter):
                     adapter = Desktop(config["desktop"], env=env)
             except Exception as exc:
                 fail(scope, jobs[scope], exc, "delivery_failed")
+                break
+            if should_stop():
                 break
             try:
                 page = adapter.read_page(job)
@@ -252,6 +260,8 @@ def _collect(config, db, request, env, log, max_pages, clock, adapter):
                 with db:
                     db.execute("INSERT INTO outbox VALUES(?,?,?)", (scope,batch["batchId"],compact(batch)))
                 stats["added"] += 1
+                if should_stop():
+                    break
                 deliver(scope, batch)
             except Exception as exc:
                 fail(scope, job, exc, "delivery_failed")
@@ -263,7 +273,8 @@ def _collect(config, db, request, env, log, max_pages, clock, adapter):
     return stats
 
 
-def collect_questor_jobs(config, state_directory, request, *, env=None, log=None, max_pages=4, clock=time.time, adapter=None):
+def collect_questor_jobs(config, state_directory, request, *, env=None, log=None, max_pages=4, clock=time.time, adapter=None,
+                         should_stop=None):
     """Collect only explicitly authorized jobs; request(path, method='GET', body=None) is the Central transport."""
     check(isinstance(config,dict) and config.get("provider") == "desktop", "QUESTOR_CONFIG_INVALID")
     folder = Path(state_directory)
@@ -274,6 +285,6 @@ def collect_questor_jobs(config, state_directory, request, *, env=None, log=None
             return {"failures":0, "quarantinedCount":0, "added":0, "delivered":0, "queuedBatches":0, "busy":True}
         db = _open_database(folder)
         try:
-            return _collect(config, db, request, env, log or (lambda *_:None), max_pages, clock, adapter)
+            return _collect(config, db, request, env, log or (lambda *_:None), max_pages, clock, adapter, should_stop or (lambda:False))
         finally:
             db.close()

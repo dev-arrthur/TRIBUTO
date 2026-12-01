@@ -7,7 +7,7 @@ for (const file of ['../web/index.html', '../web/styles.css', '../web/app.js', '
   '../web/maxhub.js', '../web/maxhub.css', '../web/maxhub-social.js', '../web/maxhub-social.css', '../web/maxhub-people.js', '../web/maxhub-people.css',
   '../web/virtual-assistant.js', '../web/virtual-assistant.css', '../web/company-groups.js', '../web/company-import.js', '../web/company-directory.js', '../web/company-visibility.js', '../web/company-fiscal.js', '../web/fiscal-dashboard.js',
   '../web/fiscal-navigation.js', '../web/fiscal-area.js', '../web/fiscal-company-workspace.js', '../web/fiscal-360.js', '../web/fiscal-360.css', '../web/gob-fiscal.js', '../web/gob-fiscal.css', '../web/company-consultations.js', '../web/company-consultations.css', '../web/tech-client.js', '../web/client-registration.js', '../web/resource-permissions.js', '../web/client-wizard.js', '../web/client-wizard.css', '../web/client-portal.html', '../web/client-portal.js', '../web/client-portal.css', '../web/client-modules.js',
-  '../web/technology-agents.js', '../web/technology-agents.css',
+  '../web/technology-agents.js', '../web/technology-agents.css', '../src/agent/python/panel.html', '../src/agent/python/panel.css',
   '../web/support-tickets.js', '../web/support-tickets.css',
   '../web/dossier-form.js', '../web/dossier.js', '../web/dossier.css', '../web/dossier-public.html', '../web/dossier-public.js', '../web/smtp-notifications.js', '../web/smtp-notifications.css',
   '../web/feedback-analytics.js', '../web/feedback-analytics.css',
@@ -26,4 +26,5 @@ const web = new URL('../web/', import.meta.url);
 for (const name of await readdir(web)) {
   if (name.endsWith('.js')) execFileSync(process.execPath, ['--check', fileURLToPath(new URL(name, web))], { stdio: 'inherit' });
 }
+execFileSync(process.execPath, ['--check', fileURLToPath(new URL('../src/agent/python/panel.js', import.meta.url))], { stdio: 'inherit' });
 console.log('Painel e API prontos para publicação.');

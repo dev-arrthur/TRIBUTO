@@ -21,9 +21,9 @@ from urllib.parse import urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from uuid import UUID, uuid4
 
-from windows_agent import SecretStore, SetupError, scheduled_task, single_instance, state_directory, write_json
+from windows_agent import AlreadyRunning, SecretStore, SetupError, scheduled_task, secret_key, single_instance, state_directory, write_json
 
-VERSION = "python-1.0"
+VERSION = "python-1.1"
 BASE = Path(__file__).resolve().parent
 HEARTBEAT = "/v1/agent/heartbeat"
 ACTIVATE = "/v1/agent/activate"
@@ -201,12 +201,13 @@ class MonitorQueue:
         with self.connect() as db:
             db.execute("INSERT OR IGNORE INTO events(id,body) VALUES(?,?)", (event["id"], json.dumps(event, separators=(",", ":"))))
 
-    def drain(self, central):
+    def drain(self, central, on_ack=None):
         with self.connect() as db:
             rows = db.execute("SELECT id,body FROM events WHERE blocked=0 ORDER BY rowid LIMIT 20").fetchall()
         for key, body in rows:
             try:
-                response = central.call(EVENTS, "POST", {"events": [json.loads(body)]})
+                event = json.loads(body)
+                response = central.call(EVENTS, "POST", {"events": [event]})
                 if not isinstance(response, dict) or response.get("ok") is not True or response.get("accepted") != 1:
                     raise CentralError(200, "MONITOR_ACK")
             except CentralError as error:
@@ -218,6 +219,8 @@ class MonitorQueue:
                 continue
             with self.connect() as db:
                 db.execute("DELETE FROM events WHERE id=?", (key,))
+            if on_ack:
+                on_ack(event)
 
 
 def diagnostic_log(level, _message, details):
@@ -245,9 +248,37 @@ class Supervisor:
         self.next_zen = 0
         self.stop = threading.Event()
         self.ready = threading.Event()
+        self.config_changed = threading.Event()
+        self.config_lock = threading.RLock()
         self.queue = MonitorQueue(directory)
         self.queued_batches = 0
         self.started = time.monotonic()
+        self.status_lock = threading.Lock()
+        self.status = {"centralStatus": "connecting", "centralCode": "", "lastHeartbeat": None,
+                       "lastQuery": None, "lastQueryStatus": None, "authorizedJobs": None}
+
+    def runtime_status(self):
+        with self.status_lock:
+            return self.status.copy()
+
+    def connection(self, status, code="", **confirmed):
+        with self.status_lock:
+            self.status.update(centralStatus=status, centralCode=code, **confirmed)
+
+    def jobs_received(self, count):
+        with self.status_lock:
+            self.status["authorizedJobs"] = count
+
+    def query_received(self, event):
+        # A retried outbox can confirm an older read after a newer one.
+        observed = datetime.fromisoformat(event["observedAt"].replace("Z", "+00:00"))
+        timestamp = observed.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        with self.status_lock:
+            if self.status["lastQuery"] is None or timestamp >= self.status["lastQuery"]:
+                self.status.update(lastQuery=timestamp, lastQueryStatus=event["status"])
+
+    def should_pause(self):
+        return self.stop.is_set() or self.central.revoked.is_set() or not self.ready.is_set()
 
     def log(self, level, message, details):
         event = telemetry(details)
@@ -263,6 +294,7 @@ class Supervisor:
         if response.get("active") is False:
             self.central.revoked.set()
             raise CentralError(401, "AGENT_REVOKED")
+        self.connection("online", lastHeartbeat=stamp())
 
     def zen_report(self, cnpj, source, ok, code, records):
         event = {"id": str(uuid4()), "companyCnpj": cnpj, "source": source, "provider": "zen",
@@ -276,20 +308,31 @@ class Supervisor:
         if time.monotonic() < self.next_zen:
             return
         jobs = self.central.call(ZEN_JOBS)
-        if jobs.get("jobs"):
-            origin, token = zen_credentials(self.directory, self.store)
-            run_zen_cycle(origin, token, jobs, self.zen_report,
-                          should_stop=lambda: self.stop.is_set() or self.central.revoked.is_set() or not self.ready.is_set())
+        if not isinstance(jobs, dict) or not isinstance(jobs.get("jobs"), list):
+            raise CentralError(200, "ZEN_JOBS_INVALID")
+        count = sum(1 for job in jobs["jobs"] if job.get("enabled") is True and job.get("source") == "ZEN_EMPRESA")
+        self.jobs_received(count)
+        if count:
+            with self.config_lock:
+                origin, token = zen_credentials(self.directory, self.store)
+            run_zen_cycle(origin, token, jobs, self.zen_report, should_stop=self.should_pause)
         interval = jobs.get("pollEverySeconds", 3600)
         self.next_zen = time.monotonic() + (max(60, min(86400, interval)) if type(interval) is int else 3600)
 
     def desktop_cycle(self):
+        from painel_config import effective_desktop_path
         from questor_runner import collect_questor_jobs, load_questor_config
         jobs = self.central.call(JOBS)["jobs"]
-        if not any(job.get("notesProvider") == "questor" or job.get("questorManaged") for job in jobs):
+        count = sum(1 for job in jobs if job.get("enabled") is not False and job.get("source") in ("NFE", "NFCE", "CTE", "NFSE")
+                    and (job.get("notesProvider") == "questor" or job.get("questorManaged")))
+        self.jobs_received(count)
+        if not count or self.should_pause():
             return
-        config = load_questor_config(str(self.config_path))
-        stats = collect_questor_jobs(config, self.directory, self.central.call, env=connector_env(config, self.store), log=self.log)
+        with self.config_lock:
+            config = load_questor_config(str(effective_desktop_path(self.directory, self.config_path)))
+            environment = connector_env(config, self.store)
+        stats = collect_questor_jobs(config, self.directory, self.central.call, env=environment,
+                                     log=self.log, should_stop=self.should_pause)
         self.queued_batches = int(stats.get("queuedBatches", 0))
 
     def work(self):
@@ -298,22 +341,25 @@ class Supervisor:
                 continue
             if self.stop.is_set() or self.central.revoked.is_set():
                 return
+            if self.config_changed.is_set():
+                self.config_changed.clear()
+                self.next_zen = 0
             try:
                 if self.profile == "zen":
                     self.zen_cycle()
                 else:
                     self.desktop_cycle()
-                self.queue.drain(self.central)
+                self.queue.drain(self.central, self.query_received)
             except Exception as error:
                 if self.central.revoked.is_set():
                     return
                 code = str(getattr(error, "code", "") or "")
                 LOG.warning("Ciclo pendente (%s). Verifique a conexão e a configuração Questor.", code if CODE_RE.fullmatch(code) else "CONFIGURACAO_LOCAL")
                 try:
-                    self.queue.drain(self.central)
+                    self.queue.drain(self.central, self.query_received)
                 except (CentralError, OSError, sqlite3.Error):
                     pass
-            self.stop.wait(20)
+            self.config_changed.wait(20)
 
     def run(self, heartbeat_seconds=20):
         worker = threading.Thread(target=self.work, name="questor", daemon=True)
@@ -331,19 +377,19 @@ class Supervisor:
                     self.ready.clear()
                     if self.central.revoked.is_set():
                         break
+                    self.connection("offline", error.code)
                     online = False
                     LOG.warning("Sem confirmação da Central (%s). Nova tentativa em 20 segundos.", error.code)
                 self.central.revoked.wait(heartbeat_seconds)
         finally:
             self.stop.set()
             self.ready.set()
+            self.config_changed.set()
             # Do not wait for a stalled nWeb call on revocation. SQLite recovers the outbox on the next authorized run.
             worker.join(timeout=1)
+        if self.central.revoked.is_set():
+            self.connection("revoked", "AGENT_REVOKED")
         return self.central.revoked.is_set()
-
-
-def secret_key(product, origin):
-    return product + "-" + hashlib.sha256(origin.rstrip("/").encode("utf-8")).hexdigest()[:20]
 
 
 def zen_credentials(directory, store):
@@ -397,15 +443,91 @@ def logger(directory):
         LOG.addHandler(logging.StreamHandler(sys.stdout))
 
 
+def keep_panel_open():
+    LOG.info("Painel disponível sem coleta. Para usar um novo pacote, pressione Ctrl+C nesta janela "
+             "ou encerre a tarefa Maximum TRIBUTO deste agente no Agendador do Windows.")
+    while True:
+        time.sleep(1)
+
+
+def run_agent(package, directory, store, config_path, open_browser):
+    from local_panel import reopen_panel, start_panel
+    from painel_config import PanelController
+    profile = package["profile"]
+    # The collector and its old credentials stay bound to the same Central/agent.
+    # A package for a different profile must never open this panel by mistake.
+    panel_directory = directory / ("painel-" + profile)
+    try:
+        with single_instance(directory):
+            logger(directory)
+            panel_directory.mkdir(mode=0o700, exist_ok=True)
+            central = Central(package["apiBaseUrl"])
+            supervisor = Supervisor(central, directory, store, config_path, profile)
+            controller = PanelController(package, directory, store, config_path,
+                                         supervisor.runtime_status, supervisor.config_changed.set)
+            # A panel save can update both the credentials and the config file.
+            supervisor.config_lock = controller.lock
+            panel = start_panel(controller, panel_directory, open_browser=open_browser)
+            try:
+                LOG.info("Agente %s | Central %s | Perfil %s | Registro %s",
+                         package["agentId"], package["apiBaseUrl"], profile, directory / "agente.log")
+                run_collection(package, directory / "identidade.json", store, supervisor)
+            finally:
+                panel.close()
+    except AlreadyRunning:
+        if open_browser:
+            # The owner can hold the lock for a moment before publishing the panel.
+            deadline = time.monotonic() + 4
+            while not reopen_panel(panel_directory, open_browser=True):
+                if time.monotonic() >= deadline:
+                    raise SetupError("Já existe uma execução deste agente sem um painel disponível. "
+                                     "Encerre a versão anterior com Ctrl+C na janela que a iniciou ou use Encerrar "
+                                     "na tarefa Maximum TRIBUTO deste agente no Agendador do Windows. "
+                                     "Em seguida, abra Iniciar.cmd no pacote atualizado.") from None
+                time.sleep(0.15)
+    return 0
+
+
+def run_collection(package, state, store, supervisor):
+    central = supervisor.central
+    while True:
+        try:
+            activate(package, state, store, central, os.environ.get("TRIBUTO_AGENT_TOKEN"))
+            break
+        except CentralError as error:
+            if error.code == "AGENT_REVOKED":
+                supervisor.connection("revoked", error.code)
+                LOG.warning("Agente revogado. Coleta e heartbeat encerrados.")
+            elif error.status in (0, 429) or error.status >= 500:
+                supervisor.connection("offline", error.code)
+                LOG.warning("Ativação pendente (%s). Nova tentativa em 20 segundos.", error.code)
+                time.sleep(20)
+                continue
+            else:
+                supervisor.connection("activation_error", error.code)
+                LOG.error("Falha de ativação (%s). Baixe um pacote válido na Central.", error.code)
+            return keep_panel_open()
+        except (SetupError, OSError, ValueError):
+            supervisor.connection("activation_error", "LOCAL_IDENTITY")
+            LOG.error("Não foi possível ler ou registrar a identidade local. Confira a conta Windows e a pasta do agente.")
+            return keep_panel_open()
+    if supervisor.run():
+        previous = identity_state(state)
+        write_json(state, {**previous, "status": "revoked"})
+        LOG.warning("Credencial revogada pela Central. Coleta e heartbeat encerrados.")
+        keep_panel_open()
+
+
 def main(argv=None):
+    from painel_config import effective_desktop_path
     parser = argparse.ArgumentParser(description="Agente individual da Central Maximum")
     parser.add_argument("comando", choices=("iniciar", "instalar", "remover", "configurar", "configurar-zen", "diagnosticar"), default="iniciar", nargs="?")
     parser.add_argument("--configurar-zen", action="store_true")
+    parser.add_argument("--background", action="store_true", help="Executar o agente sem abrir o navegador.")
     parser.add_argument("--consulta", help="Nome interno da consulta no catálogo do Questor Desktop")
     args = parser.parse_args(argv)
     package = load_package(BASE / "agent-package.json")
     directory = state_directory(package["agentId"], package["apiBaseUrl"])
-    logger(directory)
     store = SecretStore(directory, package["apiBaseUrl"] + "/" + package["agentId"] + "/")
     config_path = BASE / "questor.json"
     profile = package["profile"]
@@ -413,7 +535,7 @@ def main(argv=None):
     if command in ("configurar", "configurar-zen"):
         if command == "configurar-zen" and profile != "zen":
             raise SetupError("Abra o pacote de perfil Novo ZEN para configurar a API desse agente.")
-        configure(profile, directory, store, config_path)
+        configure(profile, directory, store, effective_desktop_path(directory, config_path) if profile == "desktop" else config_path)
         return 0
     if command == "diagnosticar":
         if profile == "zen":
@@ -421,7 +543,7 @@ def main(argv=None):
             print("A origem da API e o token estão configurados. A consulta aos CNPJs ocorre ao iniciar.")
         else:
             from questor_runner import discover_questor, load_questor_config
-            cfg = load_questor_config(str(config_path))
+            cfg = load_questor_config(str(effective_desktop_path(directory, config_path)))
             result = discover_questor(cfg, [args.consulta] if args.consulta else [], env=connector_env(cfg, store))
             print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
@@ -429,29 +551,9 @@ def main(argv=None):
         scheduled_task(package["agentId"], Path(__file__).resolve(), remove=command == "remover")
         print("Tarefa removida." if command == "remover" else "Tarefa registrada e iniciada para esta conta Windows.")
         return 0
-    with single_instance(directory):
-        state = directory / "identidade.json"
-        central = Central(package["apiBaseUrl"])
-        LOG.info("Agente %s | Central %s | Perfil %s | Registro %s", package["agentId"], package["apiBaseUrl"], profile, directory / "agente.log")
-        while True:
-            try:
-                activate(package, state, store, central, os.environ.get("TRIBUTO_AGENT_TOKEN"))
-                break
-            except CentralError as error:
-                if error.code == "AGENT_REVOKED":
-                    LOG.warning("Agente revogado. Execução encerrada.")
-                    return 0
-                if error.status in (0, 429) or error.status >= 500:
-                    LOG.warning("Ativação pendente (%s). Nova tentativa em 20 segundos.", error.code)
-                    time.sleep(20)
-                    continue
-                LOG.error("Falha de ativação (%s). Confira o agente e baixe um pacote válido na Central.", error.code)
-                return 2
-        if Supervisor(central, directory, store, config_path, profile).run():
-            previous = identity_state(state)
-            write_json(state, {**previous, "status": "revoked"})
-            LOG.warning("Credencial revogada pela Central. Coleta e heartbeat encerrados.")
-    return 0
+    # Installed tasks created by older versions used pythonw without --background.
+    open_browser = not args.background and sys.stdout is not None and Path(sys.executable).name.lower() != "pythonw.exe"
+    return run_agent(package, directory, store, config_path, open_browser)
 
 
 if __name__ == "__main__":

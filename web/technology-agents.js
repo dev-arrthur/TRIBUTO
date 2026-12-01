@@ -263,7 +263,7 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
         setTimeout(() => URL.revokeObjectURL(url), 30000);
       }
       notify(
-        'Download iniciado. Extraia o ZIP no Windows, leia LEIA-ME.txt e execute Iniciar.cmd. A ativação inicial expira em 20 minutos.'
+        'Extraia o ZIP no servidor Windows e abra Iniciar.cmd. O navegador abrirá o painel de configuração do Questor. Na primeira instalação, inicie em até 20 minutos após o download.'
       );
     } catch (error) {
       if (active && !authenticate(error)) notify(error.message);
@@ -684,7 +684,7 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
             el(
               'p',
               '',
-              'Baixe e extraia o ZIP no servidor Windows do Questor. Siga o LEIA-ME.txt e execute Iniciar.cmd para concluir a configuração local e o primeiro vínculo em até 20 minutos.'
+              'Extraia o ZIP no servidor Windows do Questor e abra Iniciar.cmd em até 20 minutos. No navegador desse servidor, informe o endereço e o token do Questor, teste a conexão e salve.'
             ),
             downloadButton(response.agent),
             report
