@@ -17,6 +17,8 @@ import { MAXHUB_PATH, isMaxHubPath, legacyMaxHubUrl, mountMaxHub } from './maxhu
 
 import { profileTrigger, appendPersonName } from './person-name.js';
 import { companyRoute as parseCompanyRoute, clientUrl, renderCompanySidebar, renderConsultations } from './company-consultations.js';
+import { fiscalPanel as fiscalNavigationPanel } from './fiscal-navigation.js';
+import { mountFiscalArea } from './fiscal-area.js';
 import { mountCompanyFiscal } from './company-fiscal.js';
 import { mountClientWizard, renderClientProfile } from './client-wizard.js';
 import { mountCompanyDirectory } from './company-directory.js';
@@ -868,7 +870,27 @@ const fiscalPanels = {
   carteira: ['Minha Carteira', 'Consulte as empresas às quais você tem acesso no Fiscal.'],
 };
 
+let closeFiscalArea;
+let fiscalAreaPanel;
 function showFiscalPanel(panel) {
+  const area = !['overview', 'obrigacoes', 'entregas', 'carteira'].includes(panel) && fiscalNavigationPanel(panel);
+  $('fiscalArea').hidden = !area;
+  if (fiscalAreaPanel !== panel || !area) {
+    closeFiscalArea?.();
+    closeFiscalArea = undefined;
+    fiscalAreaPanel = undefined;
+  }
+  if (area) {
+    document.title = area.label + ' · Fiscal | Central Maximum';
+    if (!closeFiscalArea) {
+      fiscalAreaPanel = panel;
+      closeFiscalArea = mountFiscalArea($('fiscalArea'), {
+        panel: area, request, clientUrl, admin: isAdmin(),
+        canRead: canUse('fiscal', 'fiscalDocumentsRead'), canReadWork: canUse('fiscal', 'workItemRead'),
+        goTo: value => sectorNavigation.selectPanel(value), onUnauthorized: displayError,
+      });
+    }
+  }
   if (panel !== fiscalPanel) fiscalWorkPage = 1;
   fiscalPanel = panel;
   const dashboard = $('fiscalDashboard');
