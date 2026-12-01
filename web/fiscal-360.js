@@ -125,7 +125,7 @@ export function mountFiscal360(root, { key, snapshot: startingSnapshot, request,
       regularity.lastCheckedAt ? 'Fontes locais · ' + date(regularity.lastCheckedAt, true) : 'Fontes locais ainda sem consulta confirmada.', regularity.status || 'unknown'),
       fact('Documentos no histórico', facts.documents.count == null ? '—' : numbers.format(facts.documents.count),
         `${facts.documents.observedModels} de ${facts.documents.totalModels} modelos com dados recebidos.`),
-      fact('Valor dos documentos vigentes', facts.documents.amountCents == null ? '—' : money(facts.documents.amountCents), 'Soma dos modelos com dados recebidos; histórico completo.'),
+      fact('Valor dos documentos vigentes', facts.documents.amountCents == null ? '—' : money(facts.documents.amountCents), 'Soma dos documentos armazenados dos modelos com dados recebidos.'),
       fact('Certificado A1', facts.certificate.label, facts.certificate.detail, facts.certificate.status));
     const identity = el('section', null, 'f360-card surface');
     identity.append(el('h2', 'Dados da empresa'));

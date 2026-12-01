@@ -6,7 +6,7 @@ import { taxCategories, taxRegularity } from './fiscal-regularity.mjs';
 const sources = ['NFE', 'NFCE', 'CTE', 'NFSE'];
 const statuses = ['regular', 'pending', 'overdue', 'unknown'];
 const roles = { issued: 'provider_cnpj', received: 'recipient_cnpj', intermediary: 'intermediary_cnpj' };
-const companyPath = /^\/fiscal\/companies\/(\d{14}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/(summary|issues|documents|collection)(?:\/(NFE|NFCE|CTE|NFSE)\/(\d{44}|\d{50})\/events)?$/;
+const companyPath = /^\/fiscal\/companies\/(\d{14}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/(summary|issues|documents|collection)(?:\/(NFE|NFCE|CTE|NFSE)\/(\d{44}|\d{50}|QNFSE_[a-f\d]{64})\/events)?$/;
 const jsonValue = (value, empty) => typeof value === 'string' ? JSON.parse(value) : value ?? empty;
 const asIso = value => value instanceof Date ? value.toISOString() : new Date(value.replace(' ', 'T') + 'Z').toISOString();
 
@@ -176,7 +176,7 @@ async function readEvents(store, cnpj, source, documentKey, { page, limit }) {
   return { events, total, page, hasMore: offset + rows.length < total };
 }
 
-export function createFiscalReader({ clients, certificates, store, adnCollection, clock = () => new Date() }) {
+export function createFiscalReader({ clients, certificates, store, adnCollection, questor, clock = () => new Date() }) {
   return async ({ req, res, route, user, send, readBody }) => {
     if (!canPerform(user, 'fiscal', 'fiscalDocumentsRead')) fail(403, 'FORBIDDEN', 'Sem acesso à consulta fiscal.');
     const force = req.method === 'POST' && route.endsWith('/collection');
@@ -187,7 +187,7 @@ export function createFiscalReader({ clients, certificates, store, adnCollection
     const match = companyPath.exec(route);
     if (!match) fail(404, 'NOT_FOUND', 'Consulta não encontrada.');
     const [, key, action, source, documentKey] = match;
-    if (source && (action !== 'documents' || documentKey.length !== (source === 'NFSE' ? 50 : 44))) {
+    if (source && (action !== 'documents' || (source === 'NFSE' ? !/^(?:\d{50}|QNFSE_[a-f\d]{64})$/.test(documentKey) : !/^\d{44}$/.test(documentKey)))) {
       fail(404, 'NOT_FOUND', 'Documento não encontrado.');
     }
     const section = source ? 'events' : action;
@@ -208,8 +208,12 @@ export function createFiscalReader({ clients, certificates, store, adnCollection
       return send(res, force ? 202 : 200, { collection: await adnCollection.status(client, admin) });
     }
     const filters = readFilters(req, section);
-    if (section === 'events') return send(res, 200, await readEvents(store, cnpj, source, documentKey, filters));
-    if (section === 'documents') return send(res, 200, await readDocuments(store, cnpj, filters));
+    if (section === 'events') return send(res, 200, questor ? await questor.readEvents(cnpj, source, documentKey, filters) : await readEvents(store, cnpj, source, documentKey, filters));
+    if (section === 'documents') {
+      const data = await readDocuments(store, cnpj, filters);
+      if (questor && cnpj) data.documents = await questor.decorateDocuments(cnpj, data.documents);
+      return send(res, 200, data);
+    }
     const snapshots = await readSnapshots(store, cnpj);
     if (section === 'issues') {
       const items = taxCategories.filter(category => !filters.category || filters.category === category).flatMap(category => {
@@ -221,12 +225,23 @@ export function createFiscalReader({ clients, certificates, store, adnCollection
       return send(res, 200, pageData(items, filters, 'items'));
     }
     const [metrics, certificate] = await Promise.all([documentMetrics(store, cnpj, filters), certificates.status(client.id)]);
-    const { id, type, document, name, state, code, active } = client;
+    if (questor && cnpj) {
+      const integration = await questor.status(client);
+      for (const model of metrics) {
+        const streams = integration.streams.filter(stream => stream.source === model.source && stream.lastReceivedAt);
+        const last = streams.map(stream => stream.lastReceivedAt).sort().at(-1);
+        if (last && (!model.lastSeenAt || last > model.lastSeenAt)) model.lastSeenAt = last;
+        if (model.count == null && streams.some(stream => stream.complete)) {
+          model.count = 0; model.amountCents = '0'; model.cancelledCount = 0;
+        }
+      }
+    }
+    const { id, type, document, name, state, code, active, notesProvider = 'legacy' } = client;
     const categories = taxCategories.map(category => {
       const snap = snapshots.get(category);
       return { category, available: !!snap, count: snap?.items.length ?? null, source: snap?.source ?? null, collectedAt: snap?.collectedAt ?? null };
     });
-    return send(res, 200, { company: { id, type, cnpj, document, name, state, code, active }, sources: metrics,
+    return send(res, 200, { company: { id, type, cnpj, document, name, state, code, active, notesProvider }, sources: metrics,
       certificate: certificate ? { expiresAt: certificate.expiresAt, createdAt: certificate.createdAt } : null,
       regularity: taxRegularity(snapshots, clock()), categories });
   };

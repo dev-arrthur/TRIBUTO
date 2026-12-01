@@ -172,6 +172,10 @@ export function clientFields(input, { partial = false } = {}) {
   if (supplied('code')) data.code = text(input.code, 'Código', 24);
   if (supplied('consumerSchedule')) data.consumerSchedule = schedule(input.consumerSchedule, 'NFC-e');
   if (supplied('gobSchedule')) data.gobSchedule = gobSchedule(input.gobSchedule);
+  if (supplied('notesProvider')) {
+    check(input.notesProvider == null || ['legacy', 'questor'].includes(input.notesProvider), 'Selecione uma origem válida para as notas fiscais.');
+    data.notesProvider = input.notesProvider ?? 'legacy';
+  }
   if (supplied('nickname')) data.nickname = text(input.nickname, 'Apelido', 120, true);
   if (supplied('tradeName')) data.tradeName = data.type && data.type !== 'pj' ? null : text(input.tradeName, 'Nome fantasia', 160);
   if (supplied('legalName')) data.legalName = text(input.legalName, data.type && data.type !== 'pj' ? 'Nome completo' : 'Razão social', 160, Boolean(data.type && data.type !== 'pj'));

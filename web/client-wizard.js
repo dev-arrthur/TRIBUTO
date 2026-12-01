@@ -164,6 +164,7 @@ export function renderClientProfile(target, client, { modules = CLIENT_MODULES }
     ['Módulos no Portal do Cliente', enabledModules.join(', ') || 'Nenhum módulo liberado'],
     ['NFC-e', scheduleSummary(client.consumerSchedule)], ['NF-e e CT-e', scheduleSummary(client.invoiceSchedule)], ['Notas de serviço', scheduleSummary(client.serviceInvoiceSchedule)],
     ['Consultas e coleta GOB', gobScheduleSummary(client.gobSchedule)],
+    ['Origem das notas fiscais', client.notesProvider === 'questor' ? 'Questor · agente local' : 'Coletor atual'],
   ]);
   target.append(details);
   if (!client.contacts?.length) return;
@@ -574,6 +575,10 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
   const invoice = schedulePanel(0);
   const serviceInvoice = schedulePanel(1);
   const gob = gobSchedulePanel();
+  const notesProvider = select([['legacy', 'Coletor atual'], ['questor', 'Questor · agente local']]);
+  notesProvider.id = 'client-notes-provider';
+  panels[3].append(field('Origem das notas fiscais', notesProvider),
+    el('p', 'client-wizard-note', 'Configure e teste o agente Questor antes de trocar a origem. Ao selecionar Questor, esta empresa passa a receber notas pelo agente local, nos horários ativos abaixo. O histórico recebido permanece disponível.'));
   panels[3].append(el('p', 'client-wizard-description', 'Defina o período previsto para consultar notas fiscais.'), ...invoice.elements, el('h3', '', 'Captura de NFC-e'), ...consumer.elements);
   panels[3].append(gob.group);
   panels[4].append(el('p', 'client-wizard-description', 'Defina o período previsto para consultar notas fiscais de serviço (NFS-e).'), ...serviceInvoice.elements);
@@ -737,6 +742,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
     invoice.set(record?.invoiceSchedule || undefined);
     serviceInvoice.set(record?.serviceInvoiceSchedule || undefined);
     gob.set(record?.gobSchedule || undefined);
+    notesProvider.value = record?.notesProvider === 'questor' ? 'questor' : 'legacy';
     for (const module of moduleInputs) module.checked = Boolean(record?.modules?.includes(module.value));
     updateModuleCount();
     updateType();
@@ -881,6 +887,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
       contacts: contacts.values(), modules: moduleInputs.filter(module => module.checked).map(module => module.value),
       consumerSchedule: consumer.value(), invoiceSchedule: invoice.value(), serviceInvoiceSchedule: serviceInvoice.value(), active: status.value === 'true',
       gobSchedule: gob.value(),
+      notesProvider: notesProvider.value,
     };
     const file = certificateFile.files[0];
     if (file) {

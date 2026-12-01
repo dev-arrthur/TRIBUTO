@@ -264,17 +264,22 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
     pair(info, 'CNPJ do emitente / prestador', documentLabel(doc.providerCnpj));
     pair(info, 'CNPJ do destinatário / tomador', documentLabel(doc.recipientCnpj));
     if (doc.intermediaryCnpj) pair(info, 'CNPJ do intermediário', documentLabel(doc.intermediaryCnpj));
-    pair(info, 'Último NSU', doc.nsu);
+    if (doc.nsu != null) pair(info, 'Último NSU', doc.nsu);
+    if (doc.integration === 'questor') pair(info, 'Origem da sincronização', 'Questor · agente local');
+    for (const integration of doc.integrations || []) {
+      pair(info, integration.provider === 'zen' ? 'Questor ZEN' : 'Questor Desktop', when(integration.receivedAt));
+      if (integration.providerDocumentId) pair(info, 'Identificador na origem', integration.providerDocumentId);
+    }
     pair(info, 'Atualizado na Central', when(doc.updatedAt || doc.receivedAt));
     const keyBox = el('section', null, 'fiscal-company-key');
-    keyBox.append(el('h3', 'Chave de acesso'), el('p', doc.documentKey || 'Sem chave disponível'));
+    keyBox.append(el('h3', 'Chave de acesso'), el('p', doc.documentKey || 'Chave nacional não disponibilizada pela origem'));
     const actions = el('div', null, 'fiscal-company-actions');
     const notice = feedback('');
     if (doc.documentKey) actions.append(button('Copiar chave', async () => {
       try { await navigator.clipboard.writeText(doc.documentKey); notice.textContent = 'Chave copiada.'; }
       catch { notice.textContent = 'Selecione e copie a chave exibida acima.'; }
     }));
-    if (doc.source === 'NFSE') actions.append(external('Consulta pública de NFS-e ↗', publicLookup));
+    if (doc.source === 'NFSE' && /^\d{50}$/.test(doc.documentKey || '')) actions.append(external('Consulta pública de NFS-e ↗', publicLookup));
     keyBox.append(actions, notice);
     const events = el('section', null, 'fiscal-company-events');
     const eventRows = el('div', null, 'fiscal-company-results');
@@ -287,7 +292,7 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
       const current = ++eventSerial;
       eventRows.replaceChildren(feedback('Consultando histórico…'));
       try {
-        const result = await get('/documents/' + encodeURIComponent(doc.source) + '/' + encodeURIComponent(doc.documentKey) + '/events?page=' + page);
+        const result = await get('/documents/' + encodeURIComponent(doc.source) + '/' + encodeURIComponent(doc.documentKey || doc.localReference) + '/events?page=' + page);
         if (controller.signal.aborted || !eventRows.isConnected || current !== eventSerial) return;
         eventRows.replaceChildren();
         for (const event of result.events) {
@@ -296,7 +301,7 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
           description.append(el('strong', labels[event.eventType] || 'Evento fiscal'),
             el('small', 'Recebido em ' + when(event.receivedAt)));
           if (event.reviewReason) description.append(el('small', event.reviewReason));
-          line.append(description, el('span', 'NSU ' + event.nsu));
+          line.append(description, el('span', event.nsu == null ? 'Questor' : 'NSU ' + event.nsu));
           eventRows.append(line);
         }
         if (!result.events.length) eventRows.append(feedback('Nenhum evento recebido para esta chave.'));

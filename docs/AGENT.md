@@ -1,5 +1,7 @@
 # Agente Windows do TRIBUTO
 
+O agente também possui integração de leitura com o Questor Desktop/nWeb, com fila e cursores próprios. Consulte [configuração e troca da origem das notas](QUESTOR.md). O cadastro precisa selecionar a origem Questor e habilitar os horários dos modelos; a descoberta das consultas reais da instalação precede a migração.
+
 O agente Node.js roda no servidor do escritório e abre conexões HTTPS de saída para a Central. Ele comunica sua disponibilidade, recebe os vínculos autorizados e transmite metadados fiscais preparados localmente. Com o [conector ADN configurado](ADN.md), também consulta automaticamente as NFS-e dos CNPJs habilitados, na janela de coleta de cada empresa.
 
 ## Ciclo de sincronização

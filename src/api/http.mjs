@@ -48,7 +48,7 @@ function permitted(agent, companyCnpj, source) {
   if (!agent.companies.includes(companyCnpj) || !agent.sources.includes(source)) throw new ApiError(403, 'FORBIDDEN_SCOPE', 'CNPJ ou fonte fora do escopo do agente');
 }
 
-export function createApiServer({ store, agents, jobs = [], agentRegistry, platformRouter, whatsapp, publicCrm, clientPortal, publicDossier, bioStore, clientSchedules, centralAdnCompanies, consultationStore, logger = console }) {
+export function createApiServer({ store, agents, jobs = [], agentRegistry, platformRouter, whatsapp, publicCrm, clientPortal, publicDossier, bioStore, clientSchedules, centralAdnCompanies, consultationStore, questorAgent, logger = console }) {
   if (agentRegistry) {
     if (agents) throw new Error('Escolha agentRegistry ou agents estáticos');
   } else validateConfig(agents, jobs);
@@ -74,6 +74,12 @@ export function createApiServer({ store, agents, jobs = [], agentRegistry, platf
       if (await serveStatic(req, res, pathname)) return;
       if (!pathname.startsWith('/v1/agent/')) return send(res, 404, { error: 'NOT_FOUND', message: 'Rota inexistente' });
       const agent = await resolveAgent(req, agents, agentRegistry);
+      if (questorAgent && pathname.startsWith('/v1/agent/questor/')) {
+        const questorJobs = agentRegistry ? (agent.assignments || []).map(item => ({ ...item, enabled: item.enabled !== false }))
+          : jobs.filter(job => agent.companies.includes(job.companyCnpj) && agent.sources.includes(job.source));
+        if (await questorAgent({ req, res, route: pathname, agent, assignedJobs: questorJobs, send, readJson })) return;
+        return send(res, 404, { error: 'NOT_FOUND', message: 'Rota Questor inexistente' });
+      }
       const assignedJobs = agentRegistry ? await agentRegistry.listAgentJobs(agent.id) : jobs;
 
       if (req.method === 'GET' && pathname === '/v1/agent/jobs') {
@@ -87,6 +93,7 @@ export function createApiServer({ store, agents, jobs = [], agentRegistry, platf
         ]);
         const now = new Date();
         return send(res, 200, { jobs: result.map(job => {
+          if (schedules?.get(job.companyCnpj)?.notesProvider === 'questor') return { ...job, notesProvider: 'questor', inCollectionWindow: false, questorManaged: true };
           if (job.source === 'NFSE' && central?.has(job.companyCnpj)) return { ...job, inCollectionWindow: false, centralAdnManaged: true };
           return scheduleAgentJob(job, schedules?.get(job.companyCnpj), now);
         }) });

@@ -308,7 +308,7 @@ async function validateTaskAssignee(store, assigneeId, module, companyCnpj) {
   }
 }
 
-export function createPlatformRouter({ store, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, clientAdmin, fiscalReader, gob, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
+export function createPlatformRouter({ store, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, clientAdmin, fiscalReader, gob, questor, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
   function loginKey(req, address) { return sha256(`${req.socket.remoteAddress || 'unknown'}:${address}`); }
   async function startSession(res, user, rememberMe = false) {
     const token = newSecret();
@@ -375,6 +375,10 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       }
       if (gob && route.startsWith('/fiscal/gob/')) {
         return await gob({ req, res, route, user, send, readBody: body });
+      }
+      if (questor && route.startsWith('/fiscal/questor/')) {
+        if (await questor({ req, res, route, user, send, readBody: body })) return;
+        throw new ApiError(404, 'NOT_FOUND', 'Consulta Questor inexistente.');
       }
       if (fiscalReader && (route === '/fiscal/portfolio' || route.startsWith('/fiscal/companies/'))) {
         return await fiscalReader({ req, res, route, user, send, readBody: body });

@@ -22,7 +22,7 @@ if ($existing) {
 }
 # Delete the installation's token and executable/configuration, but preserve
 # queue, checkpoints, quarantine and logs for recovery or audit.
-foreach ($name in @('agent-token.dpapi', 'settings.json', 'Run-TributoAgent.ps1')) {
+foreach ($name in @('agent-token.dpapi', 'questor-token.dpapi', 'questor-config.json', 'settings.json', 'Run-TributoAgent.ps1')) {
     Remove-Item -LiteralPath (Join-Path $InstallRoot $name) -Force -ErrorAction SilentlyContinue
 }
 Remove-Item -LiteralPath (Join-Path $InstallRoot 'bin') -Recurse -Force -ErrorAction SilentlyContinue

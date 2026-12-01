@@ -2,6 +2,7 @@ import { mountCompanyFiscal } from './company-fiscal.js';
 import { fiscalPanel, fiscalCompanyTab, fiscalCompanyTabUrl } from './fiscal-navigation.js';
 import { mountGobFiscal, mountGobCollectionStatus } from './gob-fiscal.js';
 import { mountFiscal360 } from './fiscal-360.js';
+import { mountQuestorStatus } from './questor-status.js';
 
 function el(tag, text, cls) {
   const item = document.createElement(tag);
@@ -132,6 +133,11 @@ export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab
       document.title = (panel === 'overview' ? 'Visão 360°' : metadata?.label || 'Fiscal') + ' · ' + (company.name || 'Empresa') + ' | Central Maximum';
       onCompany?.(company);
       content.replaceChildren();
+      if (panel === 'overview' || panel.startsWith('notas-') || tab === 'documentos') {
+        const questorStatus = el('section');
+        content.append(questorStatus);
+        cleanups.push(mountQuestorStatus(questorStatus, { key, request, onUnauthorized: onSessionExpired }));
+      }
       if (panel !== 'overview') {
         const collectionStatus = el('section', null, 'fiscal-gob-collection');
         content.append(collectionStatus);
@@ -139,7 +145,7 @@ export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab
       }
       if (panel.startsWith('notas-') || tab === 'documentos') {
         local(tab === 'documentos' ? tab : fiscalCompanyTab(panel));
-        content.append(el('p', 'Fonte: documentos fiscais recebidos pelo TRIBUTO. A API GOB documentada não oferece consulta de notas fiscais.', 'pagination-note'));
+        content.append(el('p', 'Documentos recebidos pelas integrações do TRIBUTO. Cada nota identifica sua origem; a troca de coletor preserva o histórico.', 'pagination-note'));
       } else if (panel === 'overview') {
         const mount = el('section', null, 'fiscal-360-content');
         content.append(mount);

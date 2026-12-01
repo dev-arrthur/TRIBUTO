@@ -56,6 +56,7 @@ function clientDetail(row) {
     consumerSchedule: details.consumerSchedule ?? inactiveSchedule, invoiceSchedule: details.invoiceSchedule ?? inactiveSchedule,
     serviceInvoiceSchedule: details.serviceInvoiceSchedule ?? inactiveSchedule,
     gobSchedule: normalizeGobSchedule(details.gobSchedule),
+    notesProvider: details.notesProvider === 'questor' ? 'questor' : 'legacy',
   };
 }
 
@@ -361,13 +362,14 @@ export class ClientMySqlStore {
     const cnpjs = [...new Set(documents.filter(value => typeof value === 'string' && numericCnpj.test(value)))];
     if (!cnpjs.length) return new Map();
     const [rows] = await this.pool.execute(
-      'SELECT company.cnpj, company.active, profile.detail_json FROM platform_companies company ' +
+      'SELECT company.id, company.cnpj, company.active, profile.detail_json FROM platform_companies company ' +
       'LEFT JOIN platform_client_profiles profile ON company.cnpj = profile.fiscal_cnpj WHERE (profile.id IS NOT NULL OR company.active=0) AND company.cnpj IN (' + cnpjs.map(() => '?').join(', ') + ')', cnpjs,
     );
     return new Map(rows.map(row => {
       const details = detailsOf(row);
-      return [row.cnpj, { active: Number(row.active) === 1, consumerSchedule: details.consumerSchedule ?? inactiveSchedule, invoiceSchedule: details.invoiceSchedule ?? inactiveSchedule,
-        serviceInvoiceSchedule: details.serviceInvoiceSchedule ?? inactiveSchedule, gobSchedule: normalizeGobSchedule(details.gobSchedule) }];
+      return [row.cnpj, { id: row.id, document: row.cnpj, cnpj: row.cnpj, active: Number(row.active) === 1, consumerSchedule: details.consumerSchedule ?? inactiveSchedule, invoiceSchedule: details.invoiceSchedule ?? inactiveSchedule,
+        serviceInvoiceSchedule: details.serviceInvoiceSchedule ?? inactiveSchedule, gobSchedule: normalizeGobSchedule(details.gobSchedule),
+        notesProvider: details.notesProvider === 'questor' ? 'questor' : 'legacy' }];
     }));
   }
 }

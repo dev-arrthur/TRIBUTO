@@ -86,6 +86,7 @@ const ALLOWED = new Map([
   ['/fiscal-navigation.js', ['fiscal-navigation.js', 'text/javascript; charset=utf-8']],
   ['/fiscal-area.js', ['fiscal-area.js', 'text/javascript; charset=utf-8']],
   ['/fiscal-company-workspace.js', ['fiscal-company-workspace.js', 'text/javascript; charset=utf-8']],
+  ['/questor-status.js', ['questor-status.js', 'text/javascript; charset=utf-8']],
   ['/gob-fiscal.js', ['gob-fiscal.js', 'text/javascript; charset=utf-8']],
   ['/gob-fiscal.css', ['gob-fiscal.css', 'text/css; charset=utf-8']],
   ['/fiscal-360.js', ['fiscal-360.js', 'text/javascript; charset=utf-8']],

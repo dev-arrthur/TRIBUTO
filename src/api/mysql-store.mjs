@@ -50,7 +50,9 @@ export function batchDigest(batch) {
 async function verifyAdnOwner(connection, cnpj, clientId) {
   const [owners] = await connection.execute(`SELECT c.id FROM platform_companies c
     JOIN platform_client_certificates cert ON cert.client_id=c.id
-    WHERE c.cnpj=? AND c.active=1 AND cert.expires_at>UTC_TIMESTAMP(3) FOR UPDATE`, [cnpj]);
+    LEFT JOIN platform_client_profiles qp ON qp.fiscal_cnpj=c.cnpj
+    WHERE c.cnpj=? AND c.active=1 AND cert.expires_at>UTC_TIMESTAMP(3)
+      AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(qp.detail_json,'$.notesProvider')),'legacy')<>'questor' FOR UPDATE`, [cnpj]);
   if (clientId && owners[0]?.id !== clientId) {
     throw new ApiError(409, 'ADN_OWNER_CHANGED', 'Empresa ou certificado indisponível para a coleta central.');
   }
@@ -143,6 +145,12 @@ export class MySqlStore {
     const connection = await this.pool.getConnection();
     try {
       await connection.beginTransaction();
+      if (this.clientStore) {
+        const client = await this.clientStore.find(connection, batch.companyCnpj, false, true);
+        if (!client || client.active === false || client.notesProvider === 'questor') {
+          throw new ApiError(409, 'NOTES_PROVIDER_CHANGED', 'A coleta anterior está pausada para esta empresa. O lote permanece na origem.');
+        }
+      }
       if (batch.source === 'NFSE' && (adnClientId || this.centralAdnEnabled)) {
         await verifyAdnOwner(connection, batch.companyCnpj, adnClientId);
       }

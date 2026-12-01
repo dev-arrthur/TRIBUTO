@@ -4,6 +4,8 @@ import { createFiscalReader } from '../clients/fiscal-reader.mjs';
 import { createGobRouter } from '../integrations/gob-routes.mjs';
 import { createGobService } from '../integrations/gob-service.mjs';
 import { GobCollectionService, startGobCollection } from '../integrations/gob-collection.mjs';
+import { QuestorStore } from '../integrations/questor-store.mjs';
+import { createQuestorAgentRouter, createQuestorPlatformRouter } from '../integrations/questor-routes.mjs';
 import { createApiServer } from './http.mjs';
 import { MySqlStore } from './mysql-store.mjs';
 import { PlatformMySqlStore } from '../platform/mysql-store.mjs';
@@ -61,6 +63,7 @@ await platformStore.initialize();
 const supportStore = new SupportTicketStore(platformStore);
 await supportStore.initialize();
 const clients = new ClientMySqlStore(platformStore);
+store.clientStore = clients;
 const workspaceStore = new ClientWorkspaceStore(platformStore);
 const certificates = new ClientCertificateStore(store.pool);
 const accessStore = new ClientAccessStore(platformStore);
@@ -72,6 +75,8 @@ await ensureMaximumOffice(clients);
 const gobService = createGobService();
 const gobCollection = new GobCollectionService({ platformStore, clients, service: gobService });
 await gobCollection.initialize();
+const questor = new QuestorStore({ platformStore, clients });
+await questor.initialize();
 const secureCookies = process.env.COOKIE_SECURE !== 'false';
 const accessAdmin = createClientAccessAdminRouter({ accessStore, clientStore: clients });
 const clientAdmin = createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore });
@@ -112,9 +117,11 @@ const whatsapp = createWhatsAppService({ config: whatsappConfig, store: whatsapp
 const platformRouter = createPlatformRouter({ store: platformStore, chat, whatsapp, club: createClubRouter(clubStore),
   crm: createMarketingCrmRouter(marketingCrmStore), people: createPeopleRouter(peopleStore),
   maxhubCore: createMaxHubCoreRouter(maxhubCore), maxhubFeed: createMaxHubFeedRouter(maxhubFeed),
-  bootstrapTokenSha256, secureCookies, clientAdmin, fiscalReader: createFiscalReader({ clients, certificates, store: platformStore, adnCollection }),
+  bootstrapTokenSha256, secureCookies, clientAdmin, fiscalReader: createFiscalReader({ clients, certificates, store: platformStore, adnCollection, questor }),
+  questor: createQuestorPlatformRouter({ store: questor, clients }),
   gob: createGobRouter({ clients, service: gobService, collection: gobCollection }), dossierRouter, smtpNotifications, support: createSupportRouter(supportStore) });
 const server = createApiServer({ store, consultationStore: clients, agentRegistry: platformStore, platformRouter, whatsapp,
+  questorAgent: createQuestorAgentRouter({ store: questor, clientSchedules: documents => clients.collectionSchedules(documents) }),
   publicCrm: createPublicCrmRouter(marketingCrmStore, crmMail), clientPortal, publicDossier, bioStore:maxhubCore,
   centralAdnCompanies: documents => adnCollection.centralCompanies(documents),
   clientSchedules: documents => clients.collectionSchedules(documents) });

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "provider": "desktop",
+  "pollEveryMs": 3600000,
+  "desktop": {
+    "baseUrl": "http://127.0.0.1:8080",
+    "tokenEnv": "QUESTOR_DESKTOP_TOKEN",
+    "pageSize": 100,
+    "queries": []
+  }
+}

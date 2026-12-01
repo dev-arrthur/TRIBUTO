@@ -9,6 +9,8 @@ param(
     [string]$InstallRoot = (Join-Path $env:ProgramData 'TRIBUTO'),
     [string]$TaskName = 'TRIBUTO Agent',
     [AllowEmptyString()][string]$AdnConfigFile,
+    [AllowEmptyString()][string]$QuestorConfigFile,
+    [switch]$ReplaceQuestorToken,
     [string]$ConsultationDirectory,
     [string]$FiscalInbox,
     [string]$NodePath
@@ -144,6 +146,9 @@ $secureToken = Read-Host 'Token do agente' -AsSecureString
 $tokenBstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
 $plainToken = $null
 $tokenBytes = $null
+$questorTokenBytes = $null
+$questorTokenBstr = [IntPtr]::Zero
+$plainQuestorToken = $null
 try {
     $plainToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenBstr)
     if ($plainToken -cnotmatch '^[A-Za-z0-9._~-]{32,256}$') { throw 'O token não tem o formato esperado.' }
@@ -170,14 +175,21 @@ try {
     Protect-InstallTree -Root $InstallRoot -State $stateDir -Logs $logsDir
     $agentBinDir = Join-Path $binDir 'agent'
     $apiBinDir = Join-Path $binDir 'api'
-    foreach ($directory in @($binDir, $agentBinDir, $apiBinDir, $stateDir, $logsDir)) {
+    $integrationsBinDir = Join-Path $binDir 'integrations'
+    foreach ($directory in @($binDir, $agentBinDir, $apiBinDir, $integrationsBinDir, $stateDir, $logsDir)) {
         $null = New-Item -ItemType Directory -Path $directory -Force
     }
 
     $settingsPath = Join-Path $InstallRoot 'settings.json'
-    if (-not $PSBoundParameters.ContainsKey('AdnConfigFile') -and (Test-Path -LiteralPath $settingsPath)) {
-        $old = Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($old.PSObject.Properties['AdnConfigFile']) { $AdnConfigFile = $old.AdnConfigFile }
+    $priorSettings = $null
+    if (Test-Path -LiteralPath $settingsPath) {
+        $priorSettings = Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    }
+    if (-not $PSBoundParameters.ContainsKey('AdnConfigFile') -and $priorSettings -and $priorSettings.PSObject.Properties['AdnConfigFile']) {
+        $AdnConfigFile = $priorSettings.AdnConfigFile
+    }
+    if (-not $PSBoundParameters.ContainsKey('QuestorConfigFile') -and $priorSettings -and $priorSettings.PSObject.Properties['QuestorConfigFile']) {
+        $QuestorConfigFile = $priorSettings.QuestorConfigFile
     }
     if ($AdnConfigFile) {
         if ($AdnConfigFile -notmatch '^(?:[a-zA-Z]:[\\/]|\\\\[^\\]+\\[^\\]+\\)' -or
@@ -188,14 +200,91 @@ try {
         Install-AdnRuntime -Directory $agentBinDir -Connector (Join-Path (Split-Path $sourceAgent) 'adn-connector.mjs') -Node $NodePath
     }
 
+    $questorSecretPath = Join-Path $InstallRoot 'questor-token.dpapi'
+    if ($QuestorConfigFile) {
+        if ($QuestorConfigFile -notmatch '^(?:[a-zA-Z]:[\\/]|\\\\[^\\]+\\[^\\]+\\)' -or
+            -not (Test-Path -LiteralPath $QuestorConfigFile -PathType Leaf)) {
+            throw 'QuestorConfigFile deve indicar um arquivo JSON existente por caminho absoluto.'
+        }
+        $QuestorConfigFile = [IO.Path]::GetFullPath($QuestorConfigFile)
+        $questorInput = Get-Item -LiteralPath $QuestorConfigFile -Force
+        if (($questorInput.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $questorInput.Length -gt 1048576) {
+            throw 'A configuração Questor deve ser um JSON regular de até 1 MB.'
+        }
+        $questorJson = Get-Content -LiteralPath $QuestorConfigFile -Raw -Encoding UTF8
+        # Secrets belong to DPAPI, never the JSON copied into the installation.
+        if ($questorJson -match '"(?:token|TokenApi|password|senha|secret|apiKey)"\s*:') {
+            throw 'Remova senhas e tokens do JSON Questor; use somente tokenEnv.'
+        }
+        try { $questorConfig = $questorJson | ConvertFrom-Json }
+        catch { throw 'O arquivo Questor não contém um JSON válido.' }
+        if (-not $questorConfig.PSObject.Properties['version'] -or $questorConfig.version -ne 1 -or
+            -not $questorConfig.PSObject.Properties['provider'] -or $questorConfig.provider -cne 'desktop' -or
+            -not $questorConfig.PSObject.Properties['desktop'] -or -not $questorConfig.desktop) {
+            throw 'Use a configuração Questor versão 1 com provider desktop. A leitura ZEN ainda exige contrato homologado.'
+        }
+        $questorDesktop = $questorConfig.desktop
+        if (-not $questorDesktop.PSObject.Properties['baseUrl'] -or -not $questorDesktop.baseUrl) {
+            throw 'Informe desktop.baseUrl na configuração Questor.'
+        }
+        $questorTokenEnv = 'QUESTOR_DESKTOP_TOKEN'
+        if ($questorDesktop.PSObject.Properties['tokenEnv']) { $questorTokenEnv = $questorDesktop.tokenEnv }
+        if ($null -ne $questorTokenEnv -and $questorTokenEnv -cnotmatch '^QUESTOR_[A-Z0-9_]{1,71}$') {
+            throw 'tokenEnv deve ser nulo ou um nome de variável iniciado por QUESTOR_, como QUESTOR_DESKTOP_TOKEN.'
+        }
+        $headers = @{ Authorization = "Bearer $plainToken" }
+        try {
+            $questorPreflight = Invoke-WebRequest -Uri "$ApiBaseUrl/v1/agent/questor/jobs?provider=desktop" -Method Get -Headers $headers `
+                -TimeoutSec 20 -MaximumRedirection 0 -UseBasicParsing
+            if ([int]$questorPreflight.StatusCode -ne 200 -or $questorPreflight.Headers['Content-Type'] -notlike 'application/json*') {
+                throw 'A API ainda não confirmou a rota do coletor Questor.'
+            }
+        } finally { $headers.Clear() }
+
+        if ($null -ne $questorTokenEnv) {
+            $needQuestorToken = $ReplaceQuestorToken -or $PSBoundParameters.ContainsKey('QuestorConfigFile') -or
+                -not (Test-Path -LiteralPath $questorSecretPath -PathType Leaf)
+            if ($needQuestorToken) {
+                Write-Host 'Digite o TokenApi do nWeb. Ele ficará cifrado localmente e não será enviado ao painel.'
+                $secureQuestorToken = Read-Host 'TokenApi Questor Desktop' -AsSecureString
+                $questorTokenBstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureQuestorToken)
+                $plainQuestorToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($questorTokenBstr)
+                if (-not $plainQuestorToken -or $plainQuestorToken.Length -gt 512 -or $plainQuestorToken -match '[\x00-\x20\x7f]') {
+                    throw 'O TokenApi Questor deve conter de 1 a 512 caracteres, sem espaços ou controles.'
+                }
+                Add-Type -AssemblyName System.Security
+                $questorSecret = [ordered]@{ version = 1; tokenEnv = $questorTokenEnv; baseUrl = $questorDesktop.baseUrl; token = $plainQuestorToken }
+                $questorTokenBytes = [Text.Encoding]::UTF8.GetBytes(($questorSecret | ConvertTo-Json -Compress))
+                $questorEntropy = [Text.Encoding]::UTF8.GetBytes('TRIBUTO-QUESTOR-V1')
+                $protectedQuestorToken = [Security.Cryptography.ProtectedData]::Protect(
+                    $questorTokenBytes, $questorEntropy, [Security.Cryptography.DataProtectionScope]::LocalMachine
+                )
+                [IO.File]::WriteAllBytes($questorSecretPath, $protectedQuestorToken)
+                $questorSecret.token = $null
+                $plainQuestorToken = $null
+            }
+        } elseif (Test-Path -LiteralPath $questorSecretPath) {
+            Remove-Item -LiteralPath $questorSecretPath -Force
+        }
+        $installedQuestorConfig = Join-Path $InstallRoot 'questor-config.json'
+        if ($QuestorConfigFile -ine $installedQuestorConfig) {
+            Copy-Item -LiteralPath $QuestorConfigFile -Destination $installedQuestorConfig -Force
+        }
+        $QuestorConfigFile = $installedQuestorConfig
+    } elseif ($PSBoundParameters.ContainsKey('QuestorConfigFile')) {
+        # Explicitly disabling the connector removes its local credential only.
+        Remove-Item -LiteralPath $questorSecretPath -Force -ErrorAction SilentlyContinue
+    }
+
     $agentPath = Join-Path $agentBinDir 'agent.mjs'
     $runnerPath = Join-Path $InstallRoot 'Run-TributoAgent.ps1'
     Copy-Item -LiteralPath (Join-Path (Split-Path $sourceAgent) 'adn-runner.mjs') -Destination $agentBinDir -Force
     Copy-Item -LiteralPath $sourceAgent -Destination $agentPath -Force
-    foreach ($moduleName in @('consultation-inbox.mjs','fiscal-inbox.mjs','provider-export.mjs')) {
+    foreach ($moduleName in @('consultation-inbox.mjs','fiscal-inbox.mjs','provider-export.mjs','questor-runner.mjs','questor-desktop.mjs')) {
         Copy-Item -LiteralPath (Join-Path (Split-Path $sourceAgent) $moduleName) -Destination $agentBinDir -Force
     }
     Copy-Item -LiteralPath $sourceValidation -Destination (Join-Path $apiBinDir 'validation.mjs') -Force
+    Copy-Item -LiteralPath (Join-Path (Split-Path $sourceValidation) '..\integrations\questor-validation.mjs') -Destination $integrationsBinDir -Force
     Copy-Item -LiteralPath $sourceRunner -Destination $runnerPath -Force
     # Check module resolution from the installed layout, before registering
     # a task that would otherwise restart forever with ERR_MODULE_NOT_FOUND.
@@ -205,14 +294,11 @@ try {
     $settings = [ordered]@{
         ApiBaseUrl = $ApiBaseUrl
         AdnConfigFile = $AdnConfigFile
+        QuestorConfigFile = $QuestorConfigFile
         NodePath = $NodePath
         AgentPath = $agentPath
         StateDir = $stateDir
         LogsDir = $logsDir
-    }
-    $priorSettings = $null
-    if (Test-Path -LiteralPath $settingsPath) {
-        $priorSettings = Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
     }
     foreach ($folderSetting in @('ConsultationDirectory','FiscalInbox')) {
         if ($PSBoundParameters.ContainsKey($folderSetting)) {
@@ -262,6 +348,9 @@ try {
     Write-Host "Logs: $logsDir"
 } finally {
     if ($tokenBytes) { [Array]::Clear($tokenBytes, 0, $tokenBytes.Length) }
+    if ($questorTokenBytes) { [Array]::Clear($questorTokenBytes, 0, $questorTokenBytes.Length) }
+    if ($questorTokenBstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($questorTokenBstr) }
     if ($tokenBstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tokenBstr) }
     $plainToken = $null
+    $plainQuestorToken = $null
 }

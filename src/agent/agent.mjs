@@ -7,11 +7,12 @@ import os from 'node:os';
 import { collectFiscalExports } from './fiscal-inbox.mjs';
 import { checkAdnAccess, collectAdnJobs, readAdnConfiguration } from './adn-runner.mjs';
 import { collectConsultations } from './consultation-inbox.mjs';
+import { collectQuestorJobs, countQuestorQueue, discoverQuestor, readQuestorConfiguration } from './questor-runner.mjs';
 import path from 'node:path';
 import { validateBatch as validateMetadataBatch } from '../api/validation.mjs';
 
 const consultationReceipts = new Map();
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const MAX_BATCH_FILE_BYTES = 1_000_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const DEFAULT_POLL_MS = 60_000;
@@ -233,12 +234,13 @@ async function oneCycle(config, agentId) {
     agentId,
     hostname: os.hostname(),
     version: VERSION,
-    queuedBatches: pending.length,
+    queuedBatches: pending.length + await countQuestorQueue(stateDir),
     checkpoints: await readJson(checkpointsFile, {}),
     at: new Date().toISOString(),
   });
   const jobsResponse = await apiRequest(config, '/v1/agent/jobs');
   const jobs = Array.isArray(jobsResponse?.jobs) ? jobsResponse.jobs : [];
+  const legacyJobs = jobs.filter(job => job.notesProvider !== 'questor');
   const adnFile = process.env.AGENT_ADN_CONFIG;
   let adnCompanies;
   let adnFailures = 0;
@@ -248,7 +250,7 @@ async function oneCycle(config, agentId) {
     log('error', 'Revise o arquivo de configuração ADN e as permissões de leitura do serviço.');
   }
   // Each NFSE cursor has one local source. An unreadable ADN config cannot safely select a fallback.
-  const inboxJobs = jobs.filter(job => job.source !== 'NFSE' || (adnCompanies && !adnCompanies.has(job.companyCnpj)));
+  const inboxJobs = legacyJobs.filter(job => job.source !== 'NFSE' || (adnCompanies && !adnCompanies.has(job.companyCnpj)));
   const inbox = await collectFiscalExports({ directory: process.env.AGENT_FISCAL_INBOX, jobs: inboxJobs, pending, enqueueBatch,
     onFailure: (scope, error) => log('error', 'Exportação fiscal não sincronizada', { scope, error })
   });
@@ -256,10 +258,12 @@ async function oneCycle(config, agentId) {
   // A server-managed company can still have unacknowledged local exports.
   // Keep those files for a future reassignment without resubmitting every poll.
   const pausedCompanies = new Set(jobs.filter(job => job.source === 'NFSE' && job.centralAdnManaged).map(job => job.companyCnpj));
+  const questorPairs = new Set(jobs.filter(job => job.notesProvider === 'questor').map(job => `${job.source}:${job.companyCnpj}`));
   const failedPairs = new Set();
   for (const entry of pending) {
     if (entry.source === 'NFSE' && pausedCompanies.has(entry.companyCnpj)) continue;
     const pair = `${entry.source}:${entry.companyCnpj}`;
+    if (questorPairs.has(pair)) continue;
     if (failedPairs.has(pair)) continue;
     try {
       await deliverBatch(config, entry.name);
@@ -278,7 +282,7 @@ async function oneCycle(config, agentId) {
       // Refresh the authoritative cursors/schedule after any queued batches delivered above.
       const current = await apiRequest(config, '/v1/agent/jobs');
       if (!Array.isArray(current?.jobs)) throw new Error('JOBS');
-      adnFailures += await collectAdnJobs({ companies: adnCompanies, jobs: current.jobs, skipPairs: failedPairs,
+      adnFailures += await collectAdnJobs({ companies: adnCompanies, jobs: current.jobs.filter(job => job.notesProvider !== 'questor'), skipPairs: failedPairs,
         stateFile: path.join(stateDir, 'adn-retry.json'), readJson, atomicWrite, enqueueBatch, log,
         deliver: batch => deliverBatch(config, `batch-${batch.batchId}.json`) });
     } catch {
@@ -291,16 +295,39 @@ async function oneCycle(config, agentId) {
     post: snapshot => apiRequest(config, '/v1/agent/consultations', 'POST', snapshot),
     onFailure: (scope, error) => log('error', 'Consulta não sincronizada', { scope, error })
   });
-  return { failedPairs: inbox.failures + failedPairs.size + adnFailures + consultationFailures, quarantinedCount };
+  let questorFailures = 0;
+  if (process.env.AGENT_QUESTOR_CONFIG) {
+    try {
+      const configuration = await readQuestorConfiguration(process.env.AGENT_QUESTOR_CONFIG);
+      const result = await collectQuestorJobs({ configuration, stateDirectory: stateDir,
+        request: (endpoint, method, body) => apiRequest(config, endpoint, method, body), log });
+      questorFailures = result.failures;
+      quarantinedCount += result.quarantinedCount;
+    } catch (error) {
+      questorFailures++;
+      log('error', 'A coleta Questor não pôde iniciar; confira configuração, conexão e permissões.', {
+        code: /^QUESTOR_[A-Z_0-9]{1,70}$/.test(error?.code || '') ? error.code : 'QUESTOR_SYNC_FAILED',
+      });
+    }
+  } else if (questorPairs.size) {
+    questorFailures++;
+    log('error', 'Há empresas atribuídas ao Questor; configure AGENT_QUESTOR_CONFIG neste servidor.');
+  }
+  return { failedPairs: inbox.failures + failedPairs.size + adnFailures + consultationFailures + questorFailures, quarantinedCount };
 }
 
 function usage() {
-  process.stdout.write('Uso: node src/agent/agent.mjs [--once | --test-adn CNPJ | --enqueue caminho-do-lote.json | --help]\n');
+  process.stdout.write('Uso: node src/agent/agent.mjs [--once | --questor-discover [NOME_DA_CONSULTA] | --test-adn CNPJ | --enqueue caminho-do-lote.json | --help]\n');
 }
 
 async function main() {
   const args = process.argv.slice(2);
   if (args.length === 1 && args[0] === '--help') return usage();
+  if ((args.length === 1 || args.length === 2) && args[0] === '--questor-discover') {
+    const configuration = await readQuestorConfiguration(process.env.AGENT_QUESTOR_CONFIG);
+    process.stdout.write(JSON.stringify(await discoverQuestor(configuration, { actions: args[1] ? [args[1]] : [] }), null, 2) + '\n');
+    return;
+  }
   if (args.length === 2 && args[0] === '--test-adn') {
     process.stdout.write(await checkAdnAccess(args[1]) + '\n');
     return;
@@ -343,6 +370,7 @@ async function main() {
 }
 
 main().catch((error) => {
-  log('error', 'Agente não iniciou ou ciclo único falhou', { error: error.message });
+  log('error', 'Agente não iniciou ou ciclo único falhou', { error: error.message,
+    ...(/^QUESTOR_[A-Z_0-9]{1,70}$/.test(error?.code || '') ? { code: error.code } : {}) });
   process.exitCode = 1;
 });

@@ -16,6 +16,8 @@ Em **Empresas & Clientes → ficha da empresa → Módulos → Fiscal**, a equip
 
 Em **Coleta e certificado**, o administrador com acesso à empresa cadastra o arquivo A1 e a senha. O servidor consulta o ADN às **22h de Brasília** enquanto o Web App estiver em execução. **Buscar agora** solicita uma coleta fora do horário e respeita a espera registrada para o CNPJ. A primeira consulta percorre o histórico disponível a partir do NSU zero. Confira o último NSU confirmado, a última conclusão e as notas em **Documentos fiscais**. [Operação do ADN](docs/ADN.md)
 
+A origem das notas pode ser migrada por empresa para **Questor · agente local**, no cadastro. O conector lê consultas homologadas do Desktop/nWeb, preserva o histórico e separa seus recibos dos NSUs anteriores. A instalação real e os campos da consulta fiscal precisam ser validados no servidor do escritório antes da troca. [Guia Questor](docs/QUESTOR.md)
+
 Em **Empresas & Clientes → Visibilidade**, selecione **Somente os participantes selecionados** para restringir uma empresa. Para colaboradores, a carteira e a permissão de leitura do módulo continuam necessárias. A regra protege a ficha e os dados coletados sob seu CNPJ. Documentos próprios de outra empresa podem identificá-la como contraparte. A lista vazia oculta os dados da empresa para toda a equipe, inclusive administradores. O administrador que criou a restrição pode revisar a lista em **Visibilidade**, mesmo depois de retirar o próprio acesso à ficha. A consulta automática é executada pelo serviço e continua para empresas ativas que tenham um certificado válido.
 
 ## Arquitetura

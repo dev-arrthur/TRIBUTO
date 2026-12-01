@@ -41,8 +41,9 @@ function iso(value) {
   return value instanceof Date ? value.toISOString() : new Date(value.replace(' ', 'T') + 'Z').toISOString();
 }
 
-const eligible = `FROM platform_companies c JOIN platform_client_certificates cert ON cert.client_id=c.id`;
-const active = 'c.active=1 AND cert.expires_at>UTC_TIMESTAMP(3)';
+const eligible = `FROM platform_companies c JOIN platform_client_certificates cert ON cert.client_id=c.id
+  LEFT JOIN platform_client_profiles qp ON qp.fiscal_cnpj=c.cnpj`;
+const active = "c.active=1 AND cert.expires_at>UTC_TIMESTAMP(3) AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(qp.detail_json,'$.notesProvider')),'legacy')<>'questor'";
 
 function failureMessage(error) {
   const sourceCode = /\((E\d{3,6}|HTTP_\d{3})\)/.exec(error?.message || '')?.[1];
@@ -81,7 +82,7 @@ export class AdnCollectionService {
       client.cnpj ? this.transport.getCheckpoint(client.cnpj, 'ADN') : null,
     ]);
     const row = rows[0][0];
-    const configured = this.certificates.configured && client.active && new Date(iso(row?.expires_at)).getTime() > now.getTime();
+    const configured = client.notesProvider !== 'questor' && this.certificates.configured && client.active && new Date(iso(row?.expires_at)).getTime() > now.getTime();
     const status = configured ? row?.state || 'idle' : 'not_configured';
     const availableAt = iso(row?.available_at);
     const cooling = availableAt && new Date(availableAt) > now;

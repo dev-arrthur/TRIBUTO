@@ -679,8 +679,10 @@ export class PlatformMySqlStore {
     return { documents: rows.slice(0, limit).map((row) => this.mapFiscalDocument(row)), page, hasMore: rows.length > limit };
   }
   mapFiscalDocument(row) {
+    const localIdentity = /^QNFSE_[a-f\d]{64}$/.test(row.document_key || '');
     return { id: row.id, companyCnpj: row.company_cnpj, source: row.source,
-      nsu: String(row.last_nsu), documentKey: row.document_key,
+      nsu: localIdentity && String(row.last_nsu) === '0' ? null : String(row.last_nsu), documentKey: localIdentity ? null : row.document_key,
+      ...(localIdentity ? { localReference: row.document_key, nationalKeyAvailable: false } : {}),
       sha256: row.metadata_sha256, receivedAt: sqlDate(row.received_at), updatedAt: sqlDate(row.updated_at),
       issuedAt: sqlDate(row.issued_at), competence: row.competence, number: row.number,
       providerCnpj: row.provider_cnpj, recipientCnpj: row.recipient_cnpj, intermediaryCnpj: row.intermediary_cnpj ?? null,
