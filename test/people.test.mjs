@@ -118,10 +118,12 @@ test('Pessoas usa a sessão e o CSRF da Central, preserva o titular e protege a 
       pending = false;
       return { id, status: 'responded', response: fields };
     },
+    async rhFeedbackOverview(month) { return { month }; },
+    async rhPlans(query, status, offset, limit) { return { query, status, offset, limit }; },
     async listSurveys() { return []; },
-    async createSurvey(actor, fields) { assert.equal(actor, admin._id); return { id: surveyId, ...fields, results: null }; },
+    async createSurvey(actor, fields) { assert.ok([admin._id, rh._id].includes(actor)); return { id: surveyId, ...fields, results: null }; },
     async closeSurvey(actor, id) { assert.equal(actor, admin._id); return { id, status: 'closed', results: null }; },
-    async respondToSurvey(actor, id, rating) { assert.equal(actor, person._id); return { id, myRating: rating, results: null }; },
+    async respondToSurvey(actor, id, rating) { assert.equal(actor, rhViewer._id); return { id, myRating: rating, results: null }; },
   });
   const router = createPlatformRouter({ people, store: {
     async findSession(hash) { return sessions.find(session => sha256(session.token) === hash); },
@@ -164,8 +166,9 @@ test('Pessoas usa a sessão e o CSRF da Central, preserva o titular e protege a 
     assert.deepEqual((await request('/feedback/analytics?month=2026-01&userId=other', personSession)).data,
       {owner: person._id, month:'2026-01'});
     const review = { recipientId: person._id, title: 'Desenvolvimento', text: 'Próximos passos' };
+    assert.equal((await request('/reviews?scope=all', personSession)).status, 403);
+    assert.equal((await request('/reviews?scope=all', rhViewerSession)).status, 200);
     for (const session of [personSession, rhViewerSession]) {
-      assert.equal((await request('/reviews?scope=all', session)).status, 403);
       assert.equal((await request('/reviews', session, { method: 'POST', body: review })).status, 403);
     }
     assert.equal((await request('/reviews', rhSession, { method: 'POST', body: review })).status, 201);
@@ -187,9 +190,23 @@ test('Pessoas usa a sessão e o CSRF da Central, preserva o titular e protege a 
     assert.equal((await request('/surveys', personSession, { method: 'POST', body: survey })).status, 403);
     assert.equal((await request('/surveys', adminSession, { method: 'POST', body: survey })).status, 201);
     assert.equal((await request('/surveys', adminSession, { method: 'POST', body: { ...survey, kind: 'super_survey' } })).data.item.kind, 'super_survey');
-    assert.equal((await request('/surveys', personSession)).data.minResponses, 3);
+    assert.equal((await request('/surveys', personSession)).status, 403);
+    assert.equal((await request('/surveys', rhViewerSession)).data.minResponses, 3);
+    assert.equal((await request('/surveys', rhViewerSession, { method: 'POST', body: survey })).status, 403);
+    assert.equal((await request('/surveys', rhSession, { method: 'POST', body: survey })).status, 201);
     const path = `/surveys/${surveyId}`;
-    assert.equal((await request(`${path}/response`, personSession, { method: 'PUT', body: { rating: 4 } })).data.item.myRating, 4);
+    assert.equal((await request(`${path}/response`, personSession, { method: 'PUT', body: { rating: 4 } })).status, 403);
+    assert.equal((await request(`${path}/response`, rhViewerSession, { method: 'PUT', body: { rating: 4 } })).data.item.myRating, 4);
+    for (const section of ['feedback','plans','gamification']) {
+      assert.equal((await request('/rh/' + section, personSession)).status, 403);
+    }
+    assert.equal((await request('/rh/feedback?month=bad', rhViewerSession)).status, 400);
+    assert.deepEqual((await request('/rh/feedback?month=2026-11', rhViewerSession)).data, { month:'2026-11' });
+    assert.deepEqual((await request('/rh/plans?page=2&q=ana&status=active', rhViewerSession)).data,
+      { query: 'ana', status: 'active', offset: 40, limit: 40 });
+    assert.equal((await request('/rh/plans?status=hidden', adminSession)).status, 400);
+    assert.equal((await request('/rh/plans?page=-1', adminSession)).status, 400);
+    assert.equal((await request('/rh/gamification?person=other', adminSession)).status, 400);
     assert.equal((await request(path, personSession, { method: 'PATCH', body: { status: 'closed' } })).status, 403);
     assert.equal((await request(path, adminSession, { method: 'PATCH', body: { status: 'open' } })).status, 400);
     assert.equal((await request(path, adminSession, { method: 'PATCH', body: { status: 'closed' } })).data.item.status, 'closed');

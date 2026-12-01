@@ -339,6 +339,7 @@ textarea.hub-input { resize: vertical; }
 .hub-rank-position, .hub-rank-points { color: var(--rank-ink, var(--ink-soft)); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .hub-rank-position { display: grid; min-height: 24px; padding-inline: 3px; place-items: center; border-radius: 7px; background: var(--rank-badge, var(--hub-floor)); }
 .hub-rank-person { min-width: 0; color: var(--ink); font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
+.hub-gamification { display: grid; grid-template-columns: minmax(260px, .8fr) minmax(0, 1.5fr); align-items: start; gap: clamp(12px, 2cqi, 24px); }
 .hub-history, .hub-history-results, .hub-history-entries, .hub-history-rules { display: grid; min-width: 0; gap: 10px; }
 .hub-history-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; gap: clamp(13px, 3cqi, 33px); }
 .hub-history-grid h3 { font-size: 14px; }
@@ -348,7 +349,7 @@ textarea.hub-input { resize: vertical; }
 .hub-rules { margin: 0; }
 .hub-history-amount, .hub-rule-row dd { color: var(--hub-gold); font-weight: 700; }
 @container (max-width: 680px) {
-  .hub-feed-layout, .hub-history-grid { grid-template-columns: minmax(0, 1fr); }
+  .hub-feed-layout, .hub-history-grid, .hub-gamification { grid-template-columns: minmax(0, 1fr); }
   .hub-rank-aside { position: static; }
 }
 @container (max-width: 355px) {

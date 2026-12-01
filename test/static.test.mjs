@@ -48,6 +48,11 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
     assert.equal((await fetch(`${origin}/clube/inexistente`)).status, 404);
     for (const asset of ['/styles.css', '/app.js', '/fiscal-navigation.js', '/fiscal-area.js', '/fiscal-company-workspace.js', '/questor-status.js', '/fiscal-360.js', '/fiscal-360.css', '/gob-fiscal.js', '/gob-fiscal.css', '/sectors.js', '/sectors.css', '/support-tickets.js', '/support-tickets.css', '/company-consultations.js', '/company-consultations.css',
       '/maxhub.js', '/maxhub.css', '/maxhub-social.js', '/maxhub-social.css',
+      '/maxhub-meetings.css', '/maxhub-meetings.js',
+      '/maxhub-objectives.css', '/maxhub-objectives.js',
+      '/maxhub-assessments.css', '/maxhub-assessments.js',
+      '/maxhub-rh-insights.css', '/maxhub-rh-insights.js',
+      '/maxhub-navigation.js',
       '/maxhub-people.js', '/maxhub-people.css', '/club-routes.js', '/club-check-in.js', '/club-check-in.css', '/club-rh-mood.js', '/club-rh-mood.css']) {
       assert.equal((await fetch(`${origin}${asset}`)).status, 200);
     }

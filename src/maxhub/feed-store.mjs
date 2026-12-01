@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { completedTenureYears } from '../platform/employment.mjs';
 import { grantLevel, LEVELS, MODULES } from '../platform/policy.mjs';
-import { awardMaxcoin, revokeMaxcoin } from './points.mjs';
+import { revokeMaxcoin } from './points.mjs';
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS platform_maxhub_feed (
@@ -322,7 +322,6 @@ export class MaxHubFeedStore {
           await connection.execute(`INSERT INTO platform_maxhub_feed_mentions (post_id, user_id, ordinal)
             VALUES ${mentions.map(() => '(?, ?, ?)').join(', ')}`, mentions.flatMap((userId, index) => [id, userId, index]));
         }
-        if (kind === 'celebration') await awardMaxcoin(connection, viewer._id, 'celebrate', id);
         return createdPost(connection, viewer, id);
       });
     } catch (error) {

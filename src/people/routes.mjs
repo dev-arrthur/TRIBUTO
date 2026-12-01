@@ -2,6 +2,7 @@ import { ApiError } from '../api/validation.mjs';
 import { canAccess } from '../platform/policy.mjs';
 import { closeSurveyFields, completeMeetingFields, goalCheckInFields, goalFields,
   meetingFields, noteFields, planFields, reviewResponseFields, surveyFields, surveyRating } from './fields.mjs';
+import { rhInsights } from '../maxhub/rh-insights.mjs';
 import { MIN_SURVEY_RESPONSES } from './mysql-store.mjs';
 
 const GOAL = /^\/people\/goals\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})(\/check-in)?$/i;
@@ -15,15 +16,19 @@ function found(item) {
   return item;
 }
 
-function requireRhEditor(user) {
-  if (!canAccess(user, 'rh', 'edit')) throw new ApiError(403, 'FORBIDDEN', 'Acesso restrito à equipe autorizada de Recursos Humanos.');
+function requireRhAccess(user, level = 'edit') {
+  if (!canAccess(user, 'rh', level)) throw new ApiError(403, 'FORBIDDEN', 'Acesso restrito à equipe autorizada de Recursos Humanos.');
 }
 
 export function createPeopleRouter(store) {
   return {
-    async handleHttp({ req, res, route, user, send, readBody, requireAdmin, logger = console }) {
+    async handleHttp({ req, res, route, user, send, readBody, logger = console }) {
       try {
         const { _id: userId } = user;
+        if (route.startsWith('/people/rh/') && req.method === 'GET') {
+          requireRhAccess(user, 'view');
+          return send(res, 200, await rhInsights(store, route, new URL(req.url, 'http://localhost').searchParams));
+        }
         if (route === '/people/goals') {
           if (req.method === 'GET') return send(res, 200, { items: await store.listGoals(userId) });
           if (req.method === 'POST') return send(res, 201, { item: await store.createGoal(userId, goalFields(await readBody(req))) });
@@ -68,11 +73,11 @@ export function createPeopleRouter(store) {
           const kind = review ? 'review' : 'feedback';
           if (req.method === 'GET') {
             const all = review && new URL(req.url, 'http://localhost').searchParams.get('scope') === 'all';
-            if (all) requireRhEditor(user);
+            if (all) requireRhAccess(user, 'view');
             return send(res, 200, { items: await store.listNotes(kind, userId, all) });
           }
           if (req.method === 'POST') {
-            if (review) requireRhEditor(user);
+            if (review) requireRhAccess(user);
             return send(res, 201, { item: await store.createNote(kind, userId, noteFields(await readBody(req), { review })) });
           }
         }
@@ -94,27 +99,34 @@ export function createPeopleRouter(store) {
           const fields = planFields(await readBody(req), { partial: true });
           return send(res, 200, { item: found(await store.updatePlan(userId, plan[1].toLowerCase(), fields)) });
         }
+        if (route === '/people/meetings/colleagues' && req.method === 'GET') {
+          return send(res, 200, { items: await store.listMeetingColleagues(userId) });
+        }
+        if (route === '/people/meetings/overview' && req.method === 'GET') {
+          requireRhAccess(user, 'view');
+          return send(res, 200, { items: await store.listMeetings(userId, true) });
+        }
         if (route === '/people/meetings') {
           if (req.method === 'GET') return send(res, 200, { items: await store.listMeetings(userId) });
           if (req.method === 'POST') return send(res, 201, { item: await store.createMeeting(userId, meetingFields(await readBody(req))) });
         }
         const meeting = MEETING.exec(route);
         if (meeting && req.method === 'PATCH') {
-          completeMeetingFields(await readBody(req));
-          return send(res, 200, { item: found(await store.completeMeeting(userId, meeting[1].toLowerCase())) });
+          const status = completeMeetingFields(await readBody(req));
+          return send(res, 200, { item: found(await store.completeMeeting(userId, meeting[1].toLowerCase(), status)) });
         }
         if (route === '/people/surveys') {
+          requireRhAccess(user, req.method === 'GET' ? 'view' : 'edit');
           if (req.method === 'GET') return send(res, 200, { items: await store.listSurveys(userId), minResponses: MIN_SURVEY_RESPONSES });
           if (req.method === 'POST') {
-            requireAdmin(user);
             return send(res, 201, { item: await store.createSurvey(userId, surveyFields(await readBody(req))) });
           }
         }
         const survey = SURVEY.exec(route);
         if (survey) {
+          requireRhAccess(user, req.method === 'PUT' ? 'view' : 'edit');
           const id = survey[1].toLowerCase();
           if (req.method === 'PATCH' && !survey[2]) {
-            requireAdmin(user);
             closeSurveyFields(await readBody(req));
             return send(res, 200, { item: found(await store.closeSurvey(userId, id)) });
           }

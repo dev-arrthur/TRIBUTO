@@ -13,7 +13,8 @@ import { mountCrmPageBuilder } from './crm-page-builder.js';
 import { mountClub } from './club.js';
 import { CLUB_PATHS, clubPageFromPath } from './club-routes.js';
 import { mountClubRhMood } from './club-rh-mood.js';
-import { MAXHUB_PATH, isMaxHubPath, legacyMaxHubUrl, mountMaxHub } from './maxhub.js';
+import { rhNavigation } from './maxhub-navigation.js';
+import { MAXHUB_PATH, isMaxHubPath, legacyMaxHubUrl, mountMaxHub, mountMaxHubWorkspace } from './maxhub.js';
 
 import { profileTrigger, appendPersonName } from './person-name.js';
 import { companyRoute as parseCompanyRoute, clientUrl, renderCompanySidebar, renderConsultations } from './company-consultations.js';
@@ -188,8 +189,8 @@ function showSectorSummary(sector, panel) {
   const id = sector.id;
   const allowed = action => canUse(id, action);
   const addShortcut = (label, action) => shortcuts.append(summaryButton(label + ' ↗', action, 'so-shortcut'));
-  const taskPanel = id === 'marketing' ? 'tasks' : 'activities';
-  if (allowed('workItemRead')) addShortcut(id === 'marketing' ? 'Tarefas' : 'Atividades', () => sectorNavigation.selectPanel(taskPanel));
+  const taskPanel = ['rh', 'marketing'].includes(id) ? 'tasks' : 'activities';
+  if (allowed('workItemRead')) addShortcut(taskPanel === 'tasks' ? 'Tarefas' : 'Atividades', () => sectorNavigation.selectPanel(taskPanel));
   if (allowed('sectorTalkRead')) addShortcut('Talk', () => openChat());
   if (allowed('whatsappRead')) addShortcut('WhatsApp', () => sectorNavigation.open('whatsapp'));
   const jobs = [];
@@ -483,16 +484,12 @@ function openLinkedChat() {
   openChat();
 }
 
-function isRhMoodLink(query = new URLSearchParams(location.search)) {
-  return location.pathname === `${SECTOR_PREFIX}rh` && query.get('painel') === 'humor';
-}
-
 function preservePortalLink(query = new URLSearchParams(location.search)) {
   if (location.pathname === DASHBOARD_PATH && query.has('talk')) return true;
   if (location.pathname.startsWith(SECTOR_PREFIX) && query.has('atividade')) return true;
   if (location.pathname.startsWith(SECTOR_PREFIX) && ['talk', 'whatsapp'].includes(query.get('aba'))) return true;
   const panel = query.get('painel');
-  return location.pathname.replace(/\/$/, '') === '/chamados' || isMaxHubPath(location.pathname) || Boolean(clubPageFromPath(location.pathname)) || isRhMoodLink(query)
+  return location.pathname.replace(/\/$/, '') === '/chamados' || isMaxHubPath(location.pathname) || Boolean(clubPageFromPath(location.pathname)) || location.pathname === `${SECTOR_PREFIX}rh`
     || location.pathname === SECTOR_PREFIX + 'fiscal' || Boolean(fiscalCompanyRoute(location.pathname, location.search))
     || (location.pathname.startsWith(SECTOR_PREFIX) && panel === 'dossier'
       && Object.hasOwn(dossierWorkspaces, location.pathname.slice(SECTOR_PREFIX.length)))
@@ -1066,21 +1063,33 @@ function showTechnologyPanel(panel) {
   }
 }
 
-let rhMoodCleanup;
+let rhWorkspace;
+let activeRhView;
 
 function showRhPanel(panel) {
-  const moodOpen = panel === 'humor' && canUse('rh', 'clubMoodRead');
   $('rhOverview').hidden = panel !== 'overview';
+  const section = rhNavigation({
+    session: state.session, clubMood: canUse('rh', 'clubMoodRead'), activities: canUse('rh', 'workItemRead'),
+  }).find(item => item.id === panel);
+  const view = section?.view;
+  if (view) document.title = section.label + ' | Recursos Humanos';
+  if (view === activeRhView) return;
+  rhWorkspace?.();
+  rhWorkspace = undefined;
+  activeRhView = view;
   const root = $('rhMood');
-  root.hidden = !moodOpen;
-  if (moodOpen) {
-    document.title = 'Humor e presença | Recursos Humanos';
-    rhMoodCleanup ??= mountClubRhMood(root, { request, onAuthError: displayError });
-  } else if (rhMoodCleanup) {
-    rhMoodCleanup();
-    rhMoodCleanup = undefined;
-    root.replaceChildren();
+  root.hidden = !view;
+  root.replaceChildren();
+  if (!view) return;
+  if (view === 'mood') {
+    rhWorkspace = mountClubRhMood(root, { request, onAuthError: displayError });
+    return;
   }
+  const workspace = node('div', 'maxhub maxhub-workspace');
+  root.append(workspace);
+  rhWorkspace = mountMaxHubWorkspace(workspace, {
+    area: view, oversight: true, session: state.session, request, onAuthError: displayError, onProfileChange: syncProfileAvatar,
+  });
 }
 
 let activeMarketingPanel;
@@ -1939,7 +1948,7 @@ function ensureWorkSection(module) {
   section.dataset.module = module;
   const header = node('div', 'work-toolbar');
   const title = node('div');
-  title.append(node('h2', '', module === 'tecnologia' ? 'Atividades do setor' : 'Acompanhamento da carteira'));
+  title.append(node('h2', '', module === 'rh' ? 'Tarefas do RH' : module === 'tecnologia' ? 'Atividades do setor' : 'Acompanhamento da carteira'));
   const controls = node('div', 'work-filter');
   const filter = node('select', 'work-company-filter');
   filter.setAttribute('aria-label', 'Filtrar atividades por empresa');
@@ -1954,7 +1963,7 @@ function ensureWorkSection(module) {
     controls.append(status);
   }
   if (canUse(module, 'workItemCreate')) {
-    const add = node('button', 'button button-primary', '+ Nova atividade');
+    const add = node('button', 'button button-primary', module === 'rh' ? '+ Nova tarefa' : '+ Nova atividade');
     add.type = 'button';
     add.addEventListener('click', () => openWorkItemDialog(module));
     controls.append(add);

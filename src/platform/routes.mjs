@@ -308,7 +308,7 @@ async function validateTaskAssignee(store, assigneeId, module, companyCnpj) {
   }
 }
 
-export function createPlatformRouter({ store, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, clientAdmin, fiscalReader, gob, questor, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
+export function createPlatformRouter({ store, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, maxhubObjectives, maxhubAssessments, clientAdmin, fiscalReader, gob, questor, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
   function loginKey(req, address) { return sha256(`${req.socket.remoteAddress || 'unknown'}:${address}`); }
   async function startSession(res, user, rememberMe = false) {
     const token = newSecret();
@@ -400,6 +400,8 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       }
       if (route.startsWith('/maxhub/')) {
         const context = { req, res, route, user, send, readBody: body, requireAdmin, logger };
+        if (maxhubObjectives && (route === '/maxhub/objectives' || route.startsWith('/maxhub/objectives/'))) return await maxhubObjectives.handleHttp(context);
+        if (maxhubAssessments && (route === '/maxhub/assessments' || route.startsWith('/maxhub/assessments/'))) return await maxhubAssessments.handleHttp(context);
         if (maxhubCore && await maxhubCore.handleHttp(context) !== false) return;
         if (maxhubFeed && await maxhubFeed.handleHttp(context) !== false) return;
       }

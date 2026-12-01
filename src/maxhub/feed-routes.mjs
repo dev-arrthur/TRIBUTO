@@ -33,7 +33,7 @@ function textFor(raw, maximum) {
 }
 
 function postInput(input, user) {
-  if (!KINDS.has(input?.kind)) invalid('Tipo de publicação inválido.');
+  if (!['post', 'announcement'].includes(input?.kind)) invalid('Tipo de publicação indisponível.');
   if (input.kind === 'announcement' && !canAccess(user, 'rh', 'edit')) {
     throw new ApiError(403, 'MAXHUB_ANNOUNCEMENT_FORBIDDEN', 'Sua conta não tem permissão para publicar comunicados.');
   }

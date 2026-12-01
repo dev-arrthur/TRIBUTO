@@ -1,5 +1,6 @@
 import { getSectorWhatsAppUnread, mountSectorWhatsApp } from './sector-whatsapp.js';
 import { setWhatsAppNotification } from './portal.js';
+import { rhNavigation } from './maxhub-navigation.js';
 import { fiscalNavigation, fiscalCompanyPanel, fiscalCompanyUrl, fiscalCompanyRoute } from './fiscal-navigation.js';
 
 const get = (id) => document.getElementById(id);
@@ -27,10 +28,11 @@ function crmSlug(section, campaignView) {
 
 function activityPanel(sector) {
   if (sector.id === 'fiscal') return 'obrigacoes';
-  return ['marketing', 'sucesso-do-cliente'].includes(sector.id) ? 'tasks' : 'activities';
+  return ['marketing', 'sucesso-do-cliente', 'rh'].includes(sector.id) ? 'tasks' : 'activities';
 }
 
 function sectionOptions(sector) {
+  if (sector.id === 'rh') return rhNavigation(sector);
   if (sector.id === 'fiscal') return fiscalNavigation({ activities: sector.activities });
   const options = [{ id: 'overview', label: 'Visão geral' }];
   if (sector.id === 'tecnologia' && sector.clientApp) options.push({id:'app-cliente', label:'APP Cliente', divider:true});
@@ -39,7 +41,6 @@ function sectionOptions(sector) {
     if (sector.activities) options.push({ id: 'metrics', label: 'Métricas' });
     if (sector.crm) options.push({ id: 'crm', label: 'CRM' });
   }
-  if (sector.clubMood) options.push({ id: 'humor', label: 'Humor e presença' });
   if (sector.dossier) options.push({ id: 'dossier', label: 'Dossiês' });
   if (sector.notifications) options.push({ id: 'notifications', label: 'Notificações e envios' });
   if (sector.admin && sector.id === 'tecnologia') {
@@ -257,12 +258,19 @@ export function mountSectorNavigation() {
     subnav.toggleAttribute('data-fiscal', context.id === 'fiscal');
     list.replaceChildren();
     if (context.id === 'fiscal') renderFiscalLinks(sectionOptions(context), list);
-    else for (const { id, label, href, divider } of sectionOptions(context)) {
+    else for (const { id, label, href, divider, heading, icon: itemIcon } of sectionOptions(context)) {
       if (divider) { const line = document.createElement('hr'); line.className = 'tech-app-divider'; list.append(line); }
+      if (heading) {
+        const caption = document.createElement('h3');
+        caption.className = 'sector-nav-heading';
+        caption.textContent = label;
+        list.append(caption);
+        continue;
+      }
       const control = document.createElement(href ? 'a' : 'button');
       control.className = 'sector-subnav-link';
       const icon = document.createElement('i');
-      icon.className = `bi bi-${icons[id]}`;
+      icon.className = `bi bi-${itemIcon || icons[id]}`;
       icon.setAttribute('aria-hidden', 'true');
       control.append(icon, document.createTextNode(label));
       if (href) control.href = href;

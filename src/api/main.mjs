@@ -26,6 +26,8 @@ import { readCrmMailConfig, startCrmDelivery } from '../marketing/delivery.mjs';
 import { createPublicCrmRouter } from '../marketing/public-crm.mjs';
 import { PeopleMySqlStore } from '../people/mysql-store.mjs';
 import { createPeopleRouter } from '../people/routes.mjs';
+import { ObjectiveStore, createObjectiveRouter } from '../maxhub/objectives.mjs';
+import { MaxHubAssessmentStore, createMaxHubAssessmentRouter } from '../maxhub/assessments.mjs';
 import { MaxHubCoreStore } from '../maxhub/core-store.mjs';
 import { createMaxHubCoreRouter } from '../maxhub/core-routes.mjs';
 import { MaxHubFeedStore } from '../maxhub/feed-store.mjs';
@@ -102,6 +104,10 @@ const marketingCrmStore = new MarketingCrmStore(platformStore, {
 await marketingCrmStore.initialize();
 const peopleStore = new PeopleMySqlStore(platformStore);
 await peopleStore.initialize();
+const objectives = new ObjectiveStore(platformStore);
+await objectives.initialize();
+const assessments = new MaxHubAssessmentStore(platformStore);
+await assessments.initialize();
 const chatStore = new ChatMySqlStore(store.pool);
 await chatStore.initialize();
 const chat = createChat({ store: platformStore, chatStore, supportStore, clients });
@@ -116,6 +122,7 @@ if (bridge) await bridge.initialize();
 const whatsapp = createWhatsAppService({ config: whatsappConfig, store: whatsappStore, bridge, workspace: whatsappWorkspace });
 const platformRouter = createPlatformRouter({ store: platformStore, chat, whatsapp, club: createClubRouter(clubStore),
   crm: createMarketingCrmRouter(marketingCrmStore), people: createPeopleRouter(peopleStore),
+  maxhubObjectives: createObjectiveRouter(objectives), maxhubAssessments: createMaxHubAssessmentRouter(assessments),
   maxhubCore: createMaxHubCoreRouter(maxhubCore), maxhubFeed: createMaxHubFeedRouter(maxhubFeed),
   bootstrapTokenSha256, secureCookies, clientAdmin, fiscalReader: createFiscalReader({ clients, certificates, store: platformStore, adnCollection, questor }),
   questor: createQuestorPlatformRouter({ store: questor, clients }),

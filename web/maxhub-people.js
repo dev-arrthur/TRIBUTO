@@ -1,13 +1,10 @@
+import { canPublishForRh } from './maxhub-navigation.js';
 import { profileTrigger, appendPersonName, personOptionLabel } from './person-name.js';
 import { renderFeedbackAnalytics } from './feedback-analytics.js';
 
 const sections = {
-  reviews: { title: 'Avaliações', icon: 'journal-text', intro: 'Responda às avaliações enviadas pelo RH.', resource: 'reviews' },
-  'my-reviews': { title: 'Minhas avaliações', icon: 'person-badge', intro: 'Responda às avaliações enviadas pelo RH.', resource: 'reviews' },
   feedback: { title: 'Feedbacks do período', icon: 'chat-dots', intro: 'Consulte os feedbacks e as solicitações do período selecionado.', resource: 'feedback' },
   pdi: { title: 'Planos de Desenvolvimento', icon: 'folder2-open', intro: 'Planeje o que quer desenvolver e acompanhe o andamento dos seus PDIs.', resource: 'plans', action: 'Novo PDI' },
-  meetings: { title: 'Reuniões 1:1', icon: 'clock-history', intro: 'Agende conversas individuais e registre o que será tratado.', resource: 'meetings', action: 'Agendar reunião' },
-  objectives: { title: 'Objetivos', icon: 'graph-up', intro: 'Defina objetivos e faça check-ins para acompanhar seu progresso.', resource: 'goals', action: 'Novo objetivo' },
   surveys: { title: 'Pesquisas', icon: 'list-task', intro: 'Participe das pesquisas abertas e consulte os resultados disponíveis.', resource: 'surveys', action: 'Publicar pesquisa' },
 };
 const statuses = {
@@ -24,8 +21,6 @@ const developmentTypes = [
 const filters = {
   feedback: { all: 'Todos', received: 'Recebidos', sent: 'Enviados' },
   pdi: { all: 'Todos os status', draft: 'Rascunhos', active: 'Vigentes', completed: 'Concluídos' },
-  meetings: { all: 'Todas as reuniões', scheduled: 'Agendadas', completed: 'Concluídas' },
-  objectives: { all: 'Todos os status', planned: 'Planejados', in_progress: 'Em andamento', done: 'Concluídos' },
   surveys: { all: 'Todas as pesquisas', open: 'Abertas', closed: 'Encerradas' },
 };
 const feedbackCriteria = {
@@ -125,10 +120,10 @@ function card(title, status, contents, actions = []) {
   return element;
 }
 
-function goalFields(item, descriptionLimit = 2000) {
+function planFields(item) {
   return [
     field('Título', 'title', 'text', { value: item?.title, required: true, maxLength: 160 }),
-    field('Descrição', 'description', 'textarea', { value: item?.description, maxLength: descriptionLimit, rows: 4 }),
+    field('Descrição', 'description', 'textarea', { value: item?.description, maxLength: 3000, rows: 4 }),
     field('Prazo', 'dueAt', 'date', { value: item?.dueAt }),
   ];
 }
@@ -198,9 +193,8 @@ function feedbackPrivacy() {
 export function mountMaxHubPeople(root, { area, request, onAuthError, session }) {
   if (!Object.hasOwn(sections, area)) return () => {};
   const userId = session?.user?.id || session?.user?._id;
-  const admin = session?.user?.role === 'admin';
+  const canManageSurveys = canPublishForRh(session);
   const section = sections[area];
-  const isReviews = section.resource === 'reviews';
   const usesFilter = Object.hasOwn(filters, area);
   const path = `/people/${section.resource}`;
   const itemPath = item => `${path}/${encodeURIComponent(item.id)}`;
@@ -460,51 +454,6 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
     return wrapper;
   }
 
-  function editGoal(item) {
-    dialog({
-      title: item ? 'Editar objetivo' : 'Novo objetivo',
-      fields: [...goalFields(item), field('Progresso (%)', 'progress', 'number', { value: item?.progress ?? 0, required: true, min: 0, max: 100, step: 1 })],
-      submit: 'Salvar objetivo', success: 'Objetivo salvo.',
-      run: data => request(item ? itemPath(item) : path, { method: item ? 'PATCH' : 'POST', body: {
-        title: text(data, 'title'), description: text(data, 'description'), dueAt: text(data, 'dueAt') || null, progress: Number(data.get('progress')),
-      } }),
-    });
-  }
-
-  function checkIn(item) {
-    dialog({
-      title: `Check-in · ${item.title}`,
-      fields: [field('Progresso (%)', 'progress', 'number', { value: item.progress, required: true, min: 0, max: 100, step: 1 }),
-        field('O que avançou?', 'notes', 'textarea', { maxLength: 2000, rows: 4 })],
-      submit: 'Registrar check-in', success: 'Check-in registrado.',
-      run: data => request(`${itemPath(item)}/check-in`, { method: 'POST', body: { progress: Number(data.get('progress')), notes: text(data, 'notes') } }),
-    });
-  }
-
-  async function checkInHistory(item) {
-    const title = `Histórico · ${item.title}`;
-    const loading = node('p', 'people-meta', 'Carregando check-ins…');
-    loading.setAttribute('role', 'status');
-    const current = dialog({ title, fields: [loading] });
-    try {
-      const result = await request(`${itemPath(item)}/check-in`);
-      if (disposed || current !== dialogVersion || !ui.dialog.open) return;
-      if (!result.items.length) { loading.textContent = 'Nenhum check-in registrado.'; return; }
-      const history = node('ol', 'maxpeople-checkins');
-      for (const record of result.items) {
-        const row = node('li');
-        row.append(node('strong', '', `${day(record.day)} · ${record.progress}%`));
-        if (record.notes) row.append(description(record.notes));
-        history.append(row);
-      }
-      ui.fields.replaceChildren(history);
-    } catch (error) {
-      if (disposed || current !== dialogVersion || !ui.dialog.open || readError(error)) return;
-      loading.textContent = 'Não foi possível carregar os check-ins.';
-      ui.fields.append(button('Tentar novamente', () => checkInHistory(item), { icon: 'arrow-clockwise' }));
-    }
-  }
-
   function startFeedback() {
     cancelFeedbackSearch?.();
     dialog({ title: 'Enviar feedback', fields: [feedbackRecipientControl()], drawer: true });
@@ -542,17 +491,8 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
     });
   }
 
-  function answerReview(item) {
-    dialog({
-      title: item.title, fields: [description(item.text), field('Sua resposta', 'text', 'textarea', { required: true, rows: 5, maxLength: 4000 })],
-      submit: 'Enviar resposta', success: 'Resposta enviada.',
-      run: data => request(`${itemPath(item)}/response`, { method: 'POST', body: { text: text(data, 'text') } }),
-      afterSuccess: () => window.dispatchEvent(new Event('maxhub:reviews-change')),
-    });
-  }
-
   function editPlan(item) {
-    const fields = goalFields(item, 3000);
+    const fields = planFields(item);
     const s=item?.structure || {};
     const blocks=structuredClone(s.blocks || []);
     const blockEditor=node('section','plan-blocks');
@@ -635,28 +575,6 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
     });
   }
 
-  function scheduleMeeting() {
-    dialog({
-      title: 'Agendar reunião 1:1', fields: [personalField('Participante'),
-        field('Assunto', 'title', 'text', { required: true, maxLength: 160 }),
-        field('Data', 'date', 'date', { required: true }), field('Horário de Brasília', 'time', 'time'),
-        field('Pauta', 'notes', 'textarea', { rows: 4, maxLength: 3000 })],
-      submit: 'Agendar reunião', success: 'Reunião agendada.',
-      run: data => request(path, { method: 'POST', body: {
-        participantId: text(data, 'recipientId'), title: text(data, 'title'), date: text(data, 'date'), time: text(data, 'time') || null,
-        notes: text(data, 'notes'),
-      } }),
-    });
-  }
-
-  function finishMeeting(item) {
-    dialog({
-      title: 'Finalizar reunião 1:1', fields: [description(`Confirme a finalização da reunião “${item.title}”.`)],
-      submit: 'Finalizar reunião', success: 'Reunião finalizada.',
-      run: () => request(itemPath(item), { method: 'PATCH', body: { status: 'completed' } }),
-    });
-  }
-
   function createSurvey() {
     dialog({
       title: 'Publicar pesquisa', fields: [field('Tipo de pesquisa', 'kind', 'select', { choices: surveyKinds, value: 'engagement' }),
@@ -694,18 +612,6 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
     });
   }
 
-  function renderGoal(item) {
-    const progress = node('div', 'people-meter');
-    const line = node('div');
-    line.append(node('span', '', 'Progresso'), node('strong', '', `${item.progress}%`));
-    progress.append(line, meter(item.progress, `Progresso · ${item.title}`));
-    return card(item.title, item.status, [item.description && description(item.description),
-      item.dueAt && meta('clock-history', `Prazo ${day(item.dueAt)}`), progress], [
-      button('Registrar check-in', () => checkIn(item), { primary: true, icon: 'check2', subject: item.title }),
-      button('Histórico', () => checkInHistory(item), { subject: item.title }), button('Editar', () => editGoal(item), { subject: item.title }),
-    ]);
-  }
-
   function renderFeedback(item) {
     const outgoing = feedbackDirection(item, userId) === 'sent';
     const counterpart = outgoing ? item.recipient : item.sender;
@@ -726,14 +632,6 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
     if (scores.childElementCount) contents.push(scores);
     if (item.reply) contents.push(meta('chat-dots','Resposta · '+day(item.reply.createdAt)),description(item.reply.text));
     return card(title, null, contents);
-  }
-
-  function renderReview(item) {
-    const reviewMeta = appendPersonName(node('span'), item.reviewer.name, item.reviewer.tenureYears, item.reviewer.id);
-    reviewMeta.append(` · ${day(item.createdAt)}`);
-    return card(item.title, 'pending', [meta('clock-history', reviewMeta), description(item.text)], [
-      button('Responder', () => answerReview(item), { primary: true, icon: 'send', subject: item.title }),
-    ]);
   }
 
   function renderPlan(item) {
@@ -819,14 +717,6 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
     return element;
   }
 
-  function renderMeeting(item) {
-    const counterpart = item.organizer.id === userId ? item.participant : item.organizer;
-    const name = appendPersonName(node('span', '', 'Com '), counterpart.name, counterpart.tenureYears, counterpart.id);
-    return card(item.title, item.status, [meta('person', name),
-      meta('clock-history', `${day(item.date)}${item.time ? ` às ${item.time.slice(0, 5)}` : ''}`), item.notes && description(item.notes)],
-    item.status === 'scheduled' ? [button('Finalizar reunião', () => finishMeeting(item), { primary: true, subject: item.title })] : []);
-  }
-
   function renderSurvey(item) {
     const actions = [];
     const content = [meta('list-task', surveyKinds[item.kind] || surveyKinds.engagement), description(item.question)];
@@ -845,15 +735,14 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
     }
     if (item.status === 'open') {
       actions.push(button(item.myRating == null ? 'Responder' : 'Alterar resposta', () => answerSurvey(item), { primary: true, subject: item.title }));
-      if (admin) actions.push(button('Encerrar pesquisa', () => endSurvey(item), { subject: item.title }));
+      if (canManageSurveys) actions.push(button('Encerrar pesquisa', () => endSurvey(item), { subject: item.title }));
     }
     return card(item.title, item.status, content, actions);
   }
 
-  const creators = { pdi: editPlan, meetings: scheduleMeeting, objectives: editGoal, surveys: createSurvey };
-  const renderers = { reviews: renderReview, 'my-reviews': renderReview, feedback: renderFeedback, pdi: renderPlan,
-    meetings: renderMeeting, objectives: renderGoal, surveys: renderSurvey };
-  const canCreate = section.action && (area !== 'surveys' || admin);
+  const creators = { pdi: editPlan, surveys: createSurvey };
+  const renderers = { feedback: renderFeedback, pdi: renderPlan, surveys: renderSurvey };
+  const canCreate = section.action && (area !== 'surveys' || canManageSurveys);
   if (canCreate) ui.headingAction.append(button(section.action, () => creators[area](), { primary: true, icon: 'plus-lg' }));
   let drawFeedback;
   let refreshAnalytics;
@@ -956,7 +845,7 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
     ui.count.textContent = visible.length === 1 ? '1 registro' : `${visible.length} registros`;
     ui.toolbar.hidden = !usesFilter;
     if (!visible.length) {
-      showState(isReviews ? 'Nenhuma avaliação disponível para responder.' : 'Nenhum registro nesta seleção.');
+      showState('Nenhum registro nesta seleção.');
       return;
     }
     const grid = node('div', 'people-cards');
@@ -970,7 +859,7 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
     ui.items.setAttribute('aria-busy', 'true');
     if (!loaded) showState('Carregando…');
     try {
-      const data = await request(isReviews ? `${path}/available` : path);
+      const data = await request(path);
       if (disposed || current !== version) return;
       items = data.items || [];
       minResponses = data.minResponses ?? minResponses;

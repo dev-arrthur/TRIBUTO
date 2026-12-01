@@ -151,15 +151,23 @@ export function meetingFields(input) {
   fieldsObject(input);
   const date = dateField(input.date, 'data da reunião');
   if (!date) invalid('data da reunião');
-  const time = input.time === '' ? null : input.time ?? null;
-  if (time !== null && (typeof time !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))) invalid('horário');
+  const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  if (typeof input.time !== 'string' || !clock.test(input.time)) invalid('início');
+  if (typeof input.endTime !== 'string' || !clock.test(input.endTime) || input.endTime <= input.time) invalid('fim após o início');
+  if (!Array.isArray(input.topics) || !input.topics.length || input.topics.length > 30) invalid('pauta (1 a 30 tópicos)');
+  const topics = input.topics.map(value => text(value, 'tópico da pauta', 160, true));
+  const frequency = input.frequency ?? 'none';
+  if (!['none', 'weekly', 'fortnightly', 'monthly'].includes(frequency)) invalid('recorrência');
+  const count = input.count ?? 1;
+  if (!Number.isInteger(count) || count > 52 || (frequency === 'none' ? count !== 1 : count < 2)) invalid('quantidade de reuniões');
   return {
-    participantId: participant(input.participantId, 'participante'),
-    title: text(input.title, 'assunto', 160, true), notes: text(input.notes ?? '', 'observações', 3000), date, time,
+    participantId: participant(input.participantId, 'participante'), date, time: input.time, endTime: input.endTime,
+    category: text(input.category ?? '', 'categoria', 80), topics, frequency, count,
   };
 }
 
 export function completeMeetingFields(input) {
   fieldsObject(input);
-  if (input.status !== 'completed') invalid('encerramento da reunião');
+  if (!['cancelled', 'completed'].includes(input.status)) invalid('encerramento da reunião');
+  return input.status;
 }

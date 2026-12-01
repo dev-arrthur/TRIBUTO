@@ -48,7 +48,7 @@ test('O feed reutiliza sessão e CSRF e valida público, menções, mídia e com
     async list() { return { posts: [], nextCursor: null }; },
     async create(user, input) { recorded.push({ user: user._id, ...input }); return { id: randomUUID() }; },
   };
-  const post = { kind: 'celebration', text: '  Parabéns!  ', audience: { type: 'all' },
+  const post = { kind: 'post', text: '  Parabéns!  ', audience: { type: 'all' },
     mentions: [invited, invited], image: imageData, clientId };
 
   await withFeed(store, async (request, [member, rh]) => {
@@ -58,7 +58,7 @@ test('O feed reutiliza sessão e CSRF e valida público, menções, mídia e com
     assert.equal(created.status, 201);
     assert.ok(created.result.post.id);
     assert.deepEqual(recorded[0], {
-      user: member._id, kind: 'celebration', text: 'Parabéns!', audience: { type: 'all' },
+      user: member._id, kind: 'post', text: 'Parabéns!', audience: { type: 'all' },
       mentions: [invited], image: { mime: 'image/png', data: PNG }, clientId,
     });
 
@@ -68,6 +68,7 @@ test('O feed reutiliza sessão e CSRF e valida público, menções, mídia e com
     assert.equal(recorded[1].user, rh._id);
 
     for (const invalid of [
+      { kind: 'celebration' },
       { audience: { type: 'sector', sector: 'desconhecido' } },
       { audience: { type: 'people', userIds: [invited] } },
       { mentions: ['fora-do-diretorio'] },

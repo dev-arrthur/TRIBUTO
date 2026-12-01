@@ -1,3 +1,4 @@
+import { mountMaxHubAssessments } from './maxhub-assessments.js';
 import { appendPersonName, tenureBadge } from './person-name.js';
 
 const number = new Intl.NumberFormat('pt-BR');
@@ -107,6 +108,8 @@ const markup = `
         <ul class="hub-profile-badge-list" data-profile="badges"></ul>
       </section>
     </section>
+
+    <div data-profile="assessments" hidden></div>
 
     <dialog class="hub-profile-dialog hub-profile-photo-dialog" aria-labelledby="maxHubPhotoTitle" data-profile="photoDialog">
       <form class="hub-profile-dialog-form" data-profile="photoForm">
@@ -256,6 +259,7 @@ function educationDate(value) {
 export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }) {
   root.insertAdjacentHTML('beforeend', markup);
   const ui = Object.fromEntries([...root.querySelectorAll('[data-profile]')].map(node => [node.dataset.profile, node]));
+  let cleanupAssessments;
   let current;
   let skills = [];
   let primary = [];
@@ -418,6 +422,7 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
   function setBusy(value) {
     saving = value;
     for (const control of root.querySelectorAll('button, input, select, textarea')) {
+      if (ui.assessments.contains(control)) continue;
       control.disabled = value;
     }
     ui.addEducation.disabled = value || (current?.education?.length || 0) >= maxEducation;
@@ -689,6 +694,18 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
       renderInformation();
       renderEducation();
       renderBadges();
+      cleanupAssessments?.();
+      ui.assessments.hidden = false;
+      cleanupAssessments = mountMaxHubAssessments(ui.assessments, {
+        area: 'profile-history', request: ctx.request, session: ctx.session,
+        onAuthError: error => ctx.handle(error),
+        onSubmitted: item => {
+          if (item.result?.label) {
+            current.behavioralProfile = item.result.label;
+            renderBehavioralBadge();
+          }
+        },
+      });
       ui.loadStatus.hidden = true;
       ui.content.hidden = false;
     } catch (error) {
@@ -728,6 +745,7 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
   ui.retry.addEventListener('click', load);
   void load();
   return () => {
+    cleanupAssessments?.();
     for (const dialog of [ui.photoDialog, ui.educationDialog]) if (dialog.open) dialog.close();
   };
 }

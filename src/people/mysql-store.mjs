@@ -3,10 +3,12 @@ import { ApiError } from '../api/validation.mjs';
 import { awardMaxcoin, maxHubDay } from '../maxhub/points.mjs';
 import { completedTenureYears } from '../platform/employment.mjs';
 import { FEEDBACK_RATINGS, goalDetails } from './fields.mjs';
+import { MEETING_DETAILS_SCHEMA, changeMeetingStatus, listMeetingColleagues, listMeetings, scheduleMeetings } from './meetings.mjs';
 
 export const MIN_SURVEY_RESPONSES = 3;
 
 const SCHEMA = [
+  MEETING_DETAILS_SCHEMA,
   `CREATE TABLE IF NOT EXISTS platform_people_goals (
     id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
     owner_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -152,13 +154,6 @@ function monthBoundary(month) {
 
 const REVIEWS = `SELECT ${NOTE_FIELDS}, assignment.note_id AS assignment_id, assignment.response, assignment.responded_at ${NOTE_PEOPLE}
     LEFT JOIN platform_people_review_assignments assignment ON assignment.note_id = note.id`;
-const MEETINGS = `SELECT meeting.*, organizer.name AS organizer_name, participant.name AS participant_name,
-    organizer_employment.admission_date AS organizer_admission_date, participant_employment.admission_date AS participant_admission_date
-    FROM platform_people_meetings meeting
-    JOIN platform_users organizer ON organizer.id = meeting.organizer_id JOIN platform_users participant ON participant.id = meeting.participant_id
-    LEFT JOIN platform_user_employment organizer_employment ON organizer_employment.user_id = organizer.id
-    LEFT JOIN platform_user_employment participant_employment ON participant_employment.user_id = participant.id`;
-
 function iso(value) {
   return (value instanceof Date ? value : new Date(`${String(value).replace(' ', 'T')}Z`)).toISOString();
 }
@@ -221,16 +216,6 @@ function planRecord(row) {
     structure:row.structure_json ? JSON.parse(row.structure_json) : null,
     id: row.id, title: row.title, description: row.description, dueAt: row.due_at, status: row.status,
     createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
-  };
-}
-
-function meetingRecord(row) {
-  return {
-    id: row.id, title: row.title, notes: row.notes, date: row.scheduled_day, time: row.scheduled_time,
-    organizer: { id: row.organizer_id, name: row.organizer_name, tenureYears: completedTenureYears(row.organizer_admission_date) },
-    participant: { id: row.participant_id, name: row.participant_name, tenureYears: completedTenureYears(row.participant_admission_date) },
-    status: row.completed_at ? 'completed' : 'scheduled',
-    createdAt: iso(row.created_at), completedAt: row.completed_at ? iso(row.completed_at) : null,
   };
 }
 
@@ -337,6 +322,31 @@ export class PeopleMySqlStore {
     return rows.map(reviewRecord);
   }
 
+  async companyFeedbackScores(bounds) {
+    const namedPeriod = bounds.length ? ' AND n.created_at >= ? AND n.created_at < ?' : '';
+    const anonymousPeriod = bounds.length ? ' AND a.created_at >= ? AND a.created_at < ?' : '';
+    const [named, anonymous] = await Promise.all([
+      this.platformStore.rows(`SELECT n.sender_id, ${ratingColumns('d.ratings')} ${NAMED_FEEDBACK_FROM}
+        AND d.ratings IS NOT NULL${namedPeriod} GROUP BY n.sender_id`, bounds),
+      this.platformStore.rows(`SELECT a.sender_key, ${ratingColumns('a.ratings')} FROM platform_people_anonymous_feedback a
+        WHERE 1=1${anonymousPeriod} GROUP BY a.sender_key`, bounds),
+    ]);
+    const totals = Object.fromEntries([...FEEDBACK_RATINGS].map(key => [key, { sum: 0, count: 0, raters: new Set() }]));
+    for (const row of [...named, ...anonymous]) {
+      // A person can rate anonymously and by name. Count them once toward the disclosure threshold.
+      const rater = (row.sender_key || this.#anonymousFeedbackKey(row.sender_id)).toString('hex');
+      for (const [key, metric] of Object.entries(totals)) {
+        const count = Number(row[key + '_count']);
+        if (!count) continue;
+        metric.raters.add(rater);
+        metric.sum += Number(row[key + '_sum']);
+        metric.count += count;
+      }
+    }
+    return Object.fromEntries(Object.entries(totals).map(([key, metric]) => [key,
+      metric.raters.size >= MIN_SURVEY_RESPONSES ? metric.sum / metric.count : null]));
+  }
+
   async feedbackAnalytics(userId, month) {
     const lastMonth = month || maxHubDay().slice(0, 7);
     const months = Array.from({length: 6}, (_, i) => ({month: shiftMonth(lastMonth, i - 5), received: 0, sent: 0}));
@@ -345,21 +355,18 @@ export class PeopleMySqlStore {
     const namedPeriod = month ? ' AND n.created_at >= ? AND n.created_at < ?' : '';
     const anonymousPeriod = month ? ' AND a.created_at >= ? AND a.created_at < ?' : '';
     const senderKey = this.#anonymousFeedbackKey(userId);
-    const [personal, namedRaters, anonymousRaters] = await Promise.all([
+    const [personal, company] = await Promise.all([
       this.platformStore.rows(`SELECT n.created_at, n.recipient_id = ? AS received, n.sender_id = ? AS sent, d.ratings
         ${NAMED_FEEDBACK_FROM} AND (n.recipient_id = ? OR n.sender_id = ?)${namedPeriod}
         UNION ALL
         SELECT a.created_at, a.recipient_id = ? AS received, a.sender_key = ? AS sent, a.ratings
         FROM platform_people_anonymous_feedback a WHERE (a.recipient_id = ? OR a.sender_key = ?)${anonymousPeriod}`,
         [userId, userId, userId, userId, ...personalBounds, userId, senderKey, userId, senderKey, ...personalBounds]),
-      this.platformStore.rows(`SELECT n.sender_id, ${ratingColumns('d.ratings')} ${NAMED_FEEDBACK_FROM}
-        AND d.ratings IS NOT NULL${namedPeriod} GROUP BY n.sender_id`, bounds),
-      this.platformStore.rows(`SELECT a.sender_key, ${ratingColumns('a.ratings')} FROM platform_people_anonymous_feedback a
-        WHERE 1=1${anonymousPeriod} GROUP BY a.sender_key`, bounds),
+      this.companyFeedbackScores(bounds),
     ]);
     const buckets = new Map(months.map(bucket => [bucket.month, bucket]));
     const metrics = Object.fromEntries([...FEEDBACK_RATINGS].map(key => [key, {
-      receivedSum: 0, receivedCount: 0, companySum: 0, companyCount: 0, raters: new Set(),
+      receivedSum: 0, receivedCount: 0,
     }]));
     let received = 0;
     let sent = 0;
@@ -381,22 +388,28 @@ export class PeopleMySqlStore {
         metrics[key].receivedSum += ratings[key];
       }
     }
-    for (const row of [...namedRaters, ...anonymousRaters]) {
-      // Deduplicate the same rater across named and anonymous notes inside the store.
-      const rater = (row.sender_key || this.#anonymousFeedbackKey(row.sender_id)).toString('hex');
-      for (const key of FEEDBACK_RATINGS) {
-        const count = Number(row[key + '_count']);
-        if (!count) continue;
-        metrics[key].raters.add(rater);
-        metrics[key].companySum += Number(row[key + '_sum']);
-        metrics[key].companyCount += count;
-      }
-    }
     const criteria = Object.fromEntries(Object.entries(metrics).map(([key, m]) => [key, {
       received: m.receivedCount ? m.receivedSum / m.receivedCount : null,
-      company: m.raters.size >= MIN_SURVEY_RESPONSES ? m.companySum / m.companyCount : null,
+      company: company[key],
     }]));
     return {received, sent, criteria, months};
+  }
+
+  async rhFeedbackOverview(month) {
+    const bounds = month ? [monthBoundary(month), monthBoundary(shiftMonth(month, 1))] : [];
+    const period = alias => month ? ` AND ${alias}.created_at >= ? AND ${alias}.created_at < ?` : '';
+    const [row, criteria] = await Promise.all([
+      this.platformStore.one(`SELECT COUNT(*) AS feedbacks, COUNT(reply.note_id) AS replies FROM (
+        SELECT n.id FROM platform_people_notes n WHERE n.kind = 'feedback'
+          AND NOT EXISTS (SELECT 1 FROM platform_people_feedback_requests r WHERE r.note_id = n.id)${period('n')}
+        UNION ALL SELECT a.id FROM platform_people_anonymous_feedback a WHERE 1=1${period('a')}
+      ) feedback LEFT JOIN platform_people_feedback_replies reply ON reply.note_id = feedback.id`, [...bounds, ...bounds]),
+      this.companyFeedbackScores(bounds),
+    ]);
+    return {
+      feedbacks: Number(row.feedbacks), replies: Number(row.replies), minimum: MIN_SURVEY_RESPONSES,
+      criteria,
+    };
   }
 
   async replyToFeedback(userId, id, text) {
@@ -493,6 +506,23 @@ export class PeopleMySqlStore {
     return rows.map(planRecord);
   }
 
+  async rhPlans(query, status, offset, limit) {
+    const filter = [];
+    const args = [];
+    if (query) {
+      const pattern = '%' + query.replace(/[=%_]/g, '=$&') + '%';
+      filter.push("(owner.name LIKE ? ESCAPE '=' OR p.title LIKE ? ESCAPE '=' OR leader.name LIKE ? ESCAPE '=')");
+      args.push(pattern, pattern, pattern);
+    }
+    if (status) {
+      filter.push('p.status = ?');
+      args.push(status);
+    }
+    const where = filter.length ? ' WHERE ' + filter.join(' AND ') : '';
+    const rows = await this.platformStore.rows(`${planSelect}${where} ORDER BY p.updated_at DESC, p.id LIMIT ${limit + 1} OFFSET ${offset}`, args);
+    return { items: rows.slice(0, limit).map(planRecord), hasMore: rows.length > limit };
+  }
+
   async createPlan(userId, { title, description, dueAt, status, leaderId, structure }) {
     return this.platformStore.transaction(async connection => {
       const id = randomUUID();
@@ -531,36 +561,13 @@ export class PeopleMySqlStore {
     });
   }
 
-  async listMeetings(userId) {
-    const rows = await this.platformStore.rows(`${MEETINGS} WHERE meeting.organizer_id = ? OR meeting.participant_id = ?
-      ORDER BY meeting.completed_at IS NOT NULL, meeting.scheduled_day DESC, meeting.scheduled_time DESC, meeting.id`, [userId, userId]);
-    return rows.map(meetingRecord);
-  }
+  listMeetingColleagues(userId) { return listMeetingColleagues(this.platformStore, userId); }
 
-  async createMeeting(userId, { participantId, title, notes, date, time }) {
-    return this.platformStore.transaction(async connection => {
-      await requireOtherParticipant(connection, userId, participantId);
-      const id = randomUUID();
-      await connection.execute(`INSERT INTO platform_people_meetings (id, organizer_id, participant_id, title, notes, scheduled_day, scheduled_time, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [id, userId, participantId, title, notes, date, time, new Date()]);
-      const [[row]] = await connection.execute(`${MEETINGS} WHERE meeting.id = ?`, [id]);
-      return meetingRecord(row);
-    });
-  }
+  listMeetings(userId, overview = false) { return listMeetings(this.platformStore, userId, overview); }
 
-  async completeMeeting(userId, id) {
-    return this.platformStore.transaction(async connection => {
-      const [[meeting]] = await connection.execute(`SELECT completed_at FROM platform_people_meetings
-        WHERE id = ? AND (organizer_id = ? OR participant_id = ?) FOR UPDATE`, [id, userId, userId]);
-      if (!meeting) return null;
-      if (!meeting.completed_at) {
-        await connection.execute('UPDATE platform_people_meetings SET completed_at = ? WHERE id = ?', [new Date(), id]);
-        await awardMaxcoin(connection, userId, 'one_on_one', id);
-      }
-      const [[row]] = await connection.execute(`${MEETINGS} WHERE meeting.id = ?`, [id]);
-      return meetingRecord(row);
-    });
-  }
+  createMeeting(userId, fields) { return scheduleMeetings(this.platformStore, userId, fields); }
+
+  completeMeeting(userId, id, status = 'completed') { return changeMeetingStatus(this.platformStore, userId, id, status); }
 
   respondentKey(surveyId, userId) {
     return createHmac('sha256', this.#respondentSecret).update(`${surveyId}:${userId}`).digest();

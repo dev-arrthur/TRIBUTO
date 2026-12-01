@@ -2,28 +2,26 @@ import { mountClubCheckIn } from './club-check-in.js';
 import { mountMaxHubSocial } from './maxhub-social.js';
 import { mountMaxHubPeople } from './maxhub-people.js';
 
+import { mountMaxHubMeetings } from './maxhub-meetings.js';
+import { mountMaxHubObjectives } from './maxhub-objectives.js';
+import { mountMaxHubAssessments } from './maxhub-assessments.js';
+import { mountMaxHubRhInsights } from './maxhub-rh-insights.js';
+import { maxHubAreas, maxHubSection } from './maxhub-navigation.js';
+
 export const MAXHUB_PATH = '/maxhub';
 
-const areas = {
-  inicio: { label: 'Início', icon: 'house-door', view: 'home' },
-  desempenho: { label: 'Desempenho e Desenvolvimento', icon: 'graph-up', sections: [
-    { id: 'avaliacoes', label: 'Avaliação', icon: 'list-task', view: 'reviews' },
-    { id: 'feedbacks', label: 'Feedbacks', icon: 'chat-dots', view: 'feedback' },
-    { id: 'pdi', label: 'Planos de Desenvolvimento', icon: 'diagram-3', view: 'pdi' },
-    { id: 'reunioes', label: 'Reuniões 1:1', icon: 'people', view: 'meetings' },
-    { id: 'objetivos', label: 'Objetivos', icon: 'check2', view: 'objectives' },
-  ] },
-  clima: { label: 'Clima e Engajamento', icon: 'people', sections: [
-    { id: 'comunicados', label: 'Comunicados', icon: 'megaphone', view: 'announcements' },
-    { id: 'celebracoes', label: 'Celebrações', icon: 'gift', view: 'celebrations' },
-    { id: 'ranking', label: 'Ranking de gamificação', icon: 'graph-up', view: 'ranking' },
-    { id: 'historico', label: 'Histórico de gamificação', icon: 'clock-history', view: 'history' },
-    { id: 'pesquisas', label: 'Pesquisas', icon: 'journal-text', view: 'surveys' },
-  ] },
-  perfil: { label: 'Meu perfil', view: 'profile' },
+const views = {
+  feedback: mountMaxHubPeople, pdi: mountMaxHubPeople, surveys: mountMaxHubPeople,
+  meetings: mountMaxHubMeetings, objectives: mountMaxHubObjectives,
+  reviews: mountMaxHubAssessments, 'rh-assessments': mountMaxHubAssessments, 'rh-behavioral': mountMaxHubAssessments,
+  home: mountMaxHubSocial, profile: mountMaxHubSocial, announcements: mountMaxHubSocial, gamification: mountMaxHubSocial,
 };
 
-const peopleViews = new Set(['reviews', 'feedback', 'pdi', 'meetings', 'objectives', 'surveys']);
+export function mountMaxHubWorkspace(root, options) {
+  const oversight = options.oversight && ['feedback', 'pdi', 'gamification'].includes(options.area);
+  const mount = oversight ? mountMaxHubRhInsights : views[options.area];
+  return mount(root, options);
+}
 
 export function isMaxHubPath(pathname) {
   const path = pathname.replace(/\/$/, '');
@@ -37,7 +35,7 @@ function areaUrl(area, section) {
 
 export function legacyMaxHubUrl(fragment) {
   if (fragment === 'desempenho') return areaUrl('desempenho', 'objetivos');
-  if (fragment === 'engajamento') return areaUrl('clima', 'pesquisas');
+  if (fragment === 'engajamento') return areaUrl('clima', 'comunicados');
   return null;
 }
 
@@ -47,9 +45,6 @@ export function mountMaxHub(root, { request, onAuthError, onProfileChange }) {
   const narrowViewport = matchMedia('(max-width: 700px)');
   let selectedUrl;
   let activeSession;
-  let reviewsAvailable;
-  let reviewsRequest = 0;
-  let reviewLink;
   const groups = new Map();
   let cleanupMood;
   let cleanupWorkspace;
@@ -94,26 +89,25 @@ export function mountMaxHub(root, { request, onAuthError, onProfileChange }) {
   }
 
   function renderMenu() {
-    const links = Object.entries(areas).filter(([id]) => id !== 'perfil').map(([id, { label, icon, sections }]) => {
+    const links = Object.entries(maxHubAreas(activeSession)).filter(([id]) => id !== 'perfil').map(([id, { label, icon, sections }]) => {
       const caption = `<i class="bi bi-${icon}" aria-hidden="true"></i><span>${label}</span>`;
       if (!sections) return `<a class="sector-subnav-link" href="${MAXHUB_PATH}">${caption}</a>`;
       return `<button type="button" class="sector-subnav-link maxhub-menu-group" data-maxhub-group="${id}" aria-expanded="false" aria-controls="maxHubMenu-${id}">${caption}<i class="bi bi-chevron-down" aria-hidden="true"></i></button>
         <div class="maxhub-menu-panel" id="maxHubMenu-${id}" inert data-expanded="false">
           <div class="maxhub-menu-panel-body"><div class="sector-subnav-children" role="group" aria-label="${label}">
-            ${sections.map(item => `<a class="sector-subnav-link sector-subnav-child" href="${areaUrl(id, item.id)}"${item.id === 'avaliacoes' ? ' data-maxhub-review hidden' : ''}>
+            ${sections.map(item => `<a class="sector-subnav-link sector-subnav-child" href="${areaUrl(id, item.id)}">
               <i class="bi bi-${item.icon}" aria-hidden="true"></i><span>${item.label}</span></a>`).join('')}
           </div></div>
         </div>`;
     });
     subnav.innerHTML = `<h2>MaxHub</h2><div class="sector-subnav-list">${links.join('')}</div>`;
-    reviewLink = subnav.querySelector('[data-maxhub-review]');
+    groups.clear();
     for (const button of subnav.querySelectorAll('[data-maxhub-group]')) {
       const id = button.dataset.maxhubGroup;
       groups.set(id, { button, panel: document.getElementById(button.getAttribute('aria-controls')) });
       button.addEventListener('click', () => {
         const expanding = button.getAttribute('aria-expanded') === 'false';
         setGroup(id, expanding);
-        if (expanding && id === 'desempenho') void refreshReviews();
       });
     }
   }
@@ -127,24 +121,6 @@ export function mountMaxHub(root, { request, onAuthError, onProfileChange }) {
     }
   }
 
-  async function refreshReviews() {
-    if (!activeSession) return;
-    const current = ++reviewsRequest;
-    try {
-      const { items } = await request('/people/reviews/available');
-      if (current !== reviewsRequest) return;
-      reviewsAvailable = items.length > 0;
-      if (!reviewsAvailable && document.activeElement === reviewLink) groups.get('desempenho').button.focus({ preventScroll: true });
-      reviewLink.hidden = !reviewsAvailable;
-    } catch (error) {
-      if (current !== reviewsRequest) return;
-      if (error.status === 401) { onAuthError(error); return; }
-      reviewsAvailable = false;
-      reviewLink.hidden = true;
-    }
-    if (!selectedUrl) renderLocation();
-  }
-
   function unmountWorkspace() {
     cleanupMood?.();
     cleanupWorkspace?.();
@@ -155,11 +131,8 @@ export function mountMaxHub(root, { request, onAuthError, onProfileChange }) {
     if (!activeSession) return;
     unmountWorkspace();
     selectedUrl = activeSession = undefined;
-    reviewsAvailable = undefined;
-    ++reviewsRequest;
     showMenu(false);
     menuButton.hidden = true;
-    reviewLink.hidden = true;
     for (const id of groups.keys()) setGroup(id, false);
     root.replaceChildren();
   }
@@ -168,17 +141,11 @@ export function mountMaxHub(root, { request, onAuthError, onProfileChange }) {
     if (!activeSession) return;
     const params = new URLSearchParams(location.search);
     const candidate = params.get('area');
+    const areas = maxHubAreas(activeSession);
     const area = Object.hasOwn(areas, candidate) ? candidate : 'inicio';
     const { sections, view } = areas[area];
     const requested = params.get('secao');
-    if (area === 'desempenho' && requested === 'avaliacoes' && reviewsAvailable === undefined) {
-      unmountWorkspace();
-      selectedUrl = undefined;
-      root.innerHTML = '<div class="maxhub-loading" role="status"><span class="portal-startup-progress" aria-hidden="true"></span><p>Verificando avaliações disponíveis…</p></div>';
-      return;
-    }
-    const visibleSections = sections?.filter(item => item.view !== 'reviews' || reviewsAvailable);
-    const section = visibleSections?.find(item => item.id === requested) || visibleSections?.[0];
+    const section = maxHubSection(area, requested, sections);
     const workspace = section?.view || view;
     const person = area === 'perfil' && params.get('usuario');
     const url = areaUrl(area, section?.id) + (person ? '&usuario=' + encodeURIComponent(person) : '');
@@ -199,17 +166,16 @@ export function mountMaxHub(root, { request, onAuthError, onProfileChange }) {
         request, onAuthError, onSubmitted: () => window.dispatchEvent(new Event('maxhub:points-change')),
       });
     }
-    const mount = peopleViews.has(workspace) ? mountMaxHubPeople : mountMaxHubSocial;
-    cleanupWorkspace = mount(root.querySelector('#maxHubWorkspace'), { area: workspace, request, onAuthError, session: activeSession, onProfileChange });
+    cleanupWorkspace = mountMaxHubWorkspace(root.querySelector('#maxHubWorkspace'), { area: workspace, request, onAuthError, session: activeSession, onProfileChange });
   }
 
   function open(session) {
     if (activeSession !== session) {
       close();
       activeSession = session;
+      renderMenu();
       menuButton.hidden = false;
       showMenu(!narrowViewport.matches);
-      void refreshReviews();
     }
     renderLocation();
   }
@@ -228,10 +194,5 @@ export function mountMaxHub(root, { request, onAuthError, onProfileChange }) {
   });
 
   window.addEventListener('popstate', () => { if (isMaxHubPath(location.pathname)) renderLocation(); });
-  window.addEventListener('maxhub:reviews-change', () => void refreshReviews());
-  window.addEventListener('pageshow', event => { if (event.persisted) void refreshReviews(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshReviews(); });
-  renderMenu();
-
   return { open, close };
 }

@@ -124,7 +124,7 @@
 .sector-subnav-child { min-height: 34px; }
 .sector-subnav[data-fiscal] { width: clamp(250px, 21vw, 310px); }
 .sector-subnav[data-fiscal] .sector-subnav-link { font-size: .875rem; line-height: 1.4; }
-.fiscal-nav-heading { margin: 6px 10px 5px; font-size: .8125rem; color: var(--muted); font-weight: 600; }
+.fiscal-nav-heading, .sector-nav-heading { margin: 6px 10px 5px; font-size: .8125rem; color: var(--muted); font-weight: 600; }
 .fiscal-nav-divider { width: 100%; margin: 12px 0 8px; border: 0; border-top: 1px solid var(--portal-edge); }
 .fiscal-nav-group { min-width: 0; }
 .fiscal-nav-children { margin: 4px 0 5px 9px; padding-inline-start: 6px; gap: 3px; }
@@ -155,7 +155,8 @@
   min-height: calc(100dvh - var(--portal-header-size));
   padding-top: clamp(20px, 2.8vw, 42px);
 }
-.app-shell[data-sector-area="setor"]:not([data-sector-panel="activities"]) .view > .work-section,
+.app-shell[data-sector-area="setor"]:not([data-sector-panel="activities"]) .view:not(#view-rh) > .work-section,
+.app-shell[data-sector-area="setor"]:not([data-sector-panel="tasks"]) #view-rh > .work-section,
 .app-shell[data-sector-area="setor"][data-sector-panel="activities"] .view > :is(.feature-grid, .module-message, .technology-overview) { display: none; }
 .app-shell[data-sector-active][data-sector-area="whatsapp"] .main-content {
   display: flex;

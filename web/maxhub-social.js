@@ -1,3 +1,4 @@
+import { canPublishForRh } from './maxhub-navigation.js';
 import { mountMaxHubProfile } from './maxhub-profile.js';
 import { appendPersonName, profileTrigger } from './person-name.js';
 
@@ -17,7 +18,6 @@ const feedKinds = {
 };
 const feedSections = {
   home: { title: 'Feed da equipe', empty: 'Ainda não há publicações no seu feed.' },
-  celebrations: { title: 'Celebrações', kind: 'celebration', empty: 'As celebrações da equipe vão aparecer aqui.' },
   announcements: { title: 'Comunicados', kind: 'announcement', empty: 'Ainda não há comunicados para você.' },
 };
 const API = '/v1/platform/maxhub';
@@ -169,15 +169,11 @@ function mountComposer(root, { kind, ctx, onPost }) {
   const top = el('div', 'hub-composer-top');
   const signedIn = ctx.session?.user || {};
   const identity = el('div', 'hub-composer-identity');
-  identity.append(avatar(signedIn), el('h3', '', kind === 'announcement' ? 'Novo comunicado' : kind === 'celebration' ? 'Nova celebração' : 'Compartilhe com a equipe'));
-  const kindSelect = el('select', 'hub-input');
-  kindSelect.setAttribute('aria-label', 'Tipo de publicação');
-  kindSelect.append(new Option('Publicação', 'post'), new Option('Celebração', 'celebration'));
-  kindSelect.value = kind || 'post';
-
+  identity.append(avatar(signedIn), el('h3', '', kind === 'announcement' ? 'Novo comunicado' : 'Compartilhe com a equipe'));
   const editor = el('div', 'hub-composer-editor');
   const message = el('textarea', 'hub-input hub-composer-text');
   message.rows = 3;
+  message.placeholder = kind === 'announcement' ? 'Escreva o comunicado da equipe…' : 'O que você quer compartilhar?';
   message.maxLength = 2000;
   message.setAttribute('aria-label', 'Mensagem da publicação');
   message.setAttribute('aria-autocomplete', 'list');
@@ -204,8 +200,7 @@ function mountComposer(root, { kind, ctx, onPost }) {
   sectorSelect.required = true;
   sectorSelect.append(new Option('Selecione um setor', ''));
   const sectorField = field('Setor', sectorSelect);
-  const fields = el('div', `hub-composer-fields${kind ? ' hub-composer-fields-fixed' : ''}`);
-  if (!kind) fields.append(field('Tipo de publicação', kindSelect));
+  const fields = el('div', 'hub-composer-fields hub-composer-fields-fixed');
   fields.append(field('Quem pode ver', audienceSelect), sectorField);
   top.append(identity, fields);
   const tools = el('div', 'hub-composer-tools');
@@ -221,7 +216,7 @@ function mountComposer(root, { kind, ctx, onPost }) {
   file.hidden = true;
   file.type = 'file';
   file.accept = 'image/png,image/jpeg,image/webp';
-  const send = btn(kind === 'celebration' ? 'Celebrar' : 'Publicar', { glyph: 'send', type: 'submit', primary: true });
+  const send = btn('Publicar', { glyph: 'send', type: 'submit', primary: true });
   tools.append(attach, hint, count);
   toolbar.append(tools, send);
   const feedback = status();
@@ -245,12 +240,6 @@ function mountComposer(root, { kind, ctx, onPost }) {
   let reading = false;
   let submitting = false;
   let retryDraft;
-
-  function syncKind() {
-    const value = kind || kindSelect.value;
-    send.lastChild.textContent = value === 'celebration' ? 'Celebrar' : 'Publicar';
-    message.placeholder = value === 'celebration' ? 'O que vamos celebrar hoje?' : 'O que você quer compartilhar?';
-  }
 
   function trackEdit({ start, end, delta }) {
     marks = marks.flatMap(mark => {
@@ -421,14 +410,14 @@ function mountComposer(root, { kind, ctx, onPost }) {
     const text = message.value.trim();
     if (!text && !imageData) { feedback.set('Escreva uma mensagem ou anexe uma imagem.', true); message.focus(); return; }
     const audience = audienceSelect.value === 'sector' ? { type: 'sector', sector: sectorSelect.value } : { type: 'all' };
-    const postKind = kind || kindSelect.value;
+    const postKind = kind || 'post';
     const mentions = [...new Set(marks.map(mark => mark.id))];
     const body = { kind: postKind, text, audience, mentions, ...(imageData ? { image: imageData } : {}) };
     const signature = JSON.stringify(body);
     if (retryDraft?.signature !== signature) retryDraft = { signature, id: crypto.randomUUID?.() };
     if (retryDraft.id) body.clientId = retryDraft.id;
     submitting = true;
-    const controls = [kindSelect, message, audienceSelect, sectorSelect, attach, send];
+    const controls = [message, audienceSelect, sectorSelect, attach, send];
     controls.forEach(control => { control.disabled = true; });
     closeSuggestions();
     feedback.set('Publicando…');
@@ -443,9 +432,8 @@ function mountComposer(root, { kind, ctx, onPost }) {
       imageData = undefined;
       renderPreview();
       updateCount();
-      syncKind();
       onPost(post);
-      feedback.set(postKind === 'celebration' ? 'Celebração publicada.' : 'Publicação enviada.');
+      feedback.set(postKind === 'announcement' ? 'Comunicado publicado.' : 'Publicação enviada.');
     } catch (error) {
       if (ctx.handle(error)) feedback.set(error.message || 'Não foi possível publicar.', true);
     } finally {
@@ -486,14 +474,12 @@ function mountComposer(root, { kind, ctx, onPost }) {
       else activateOption((activeOption + (event.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length, true);
     }
   });
-  kindSelect.addEventListener('change', syncKind);
   audienceSelect.addEventListener('change', syncAudience);
   attach.addEventListener('click', () => file.click());
   file.addEventListener('change', chooseImage);
   form.addEventListener('submit', publish);
   document.addEventListener('pointerdown', closeOnOutside);
   document.addEventListener('focusin', closeOnOutside);
-  syncKind();
   syncAudience();
   return () => {
     closeSuggestions();
@@ -957,8 +943,7 @@ function mountFeed(root, area, ctx) {
   next.hidden = true;
   feed.append(heading, eventStatus.line, results, next);
   column.append(composer, feed);
-  const isHrEditor = ['edit', 'manage'].includes(ctx.session?.permissions?.rh);
-  const canCompose = definition.kind !== 'announcement' || isHrEditor || ctx.session?.user?.role === 'admin';
+  const canCompose = definition.kind !== 'announcement' || canPublishForRh(ctx.session);
   const posts = new Map();
   let cursor = null;
   let version = 0;
@@ -1070,7 +1055,6 @@ function mountFeed(root, area, ctx) {
         eventStatus.set('');
         appendPost(post, true);
       }
-      if (post.kind === 'celebration') notifyRanking();
     },
   }) : undefined;
   const aside = el('aside', 'hub-rank-aside');
@@ -1183,7 +1167,9 @@ function mountHistory(root, ctx) {
       if (seq === version && ctx.handle(error)) results.replaceChildren(info('Não foi possível carregar o histórico.', { error: true, retry: load }));
     }
   }
+  window.addEventListener('maxhub:points-change', load);
   void load();
+  return () => window.removeEventListener('maxhub:points-change', load);
 }
 
 export function mountMaxHubSocial(root, { area, request, onAuthError, onProfileChange, session }) {
@@ -1206,8 +1192,13 @@ export function mountMaxHubSocial(root, { area, request, onAuthError, onProfileC
   root.replaceChildren();
   let cleanup;
   if (Object.hasOwn(feedSections, area)) cleanup = mountFeed(root, area, ctx);
-  else if (area === 'ranking') cleanup = mountRanking(root, ctx);
-  else if (area === 'history') mountHistory(root, ctx);
+  else if (area === 'gamification') {
+    const layout = el('div', 'hub-gamification');
+    root.append(layout);
+    const stopRanking = mountRanking(layout, ctx);
+    const stopHistory = mountHistory(layout, ctx);
+    cleanup = () => { stopRanking(); stopHistory(); };
+  }
   else if (area === 'profile') cleanup = mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames });
   return () => {
     disposed = true;

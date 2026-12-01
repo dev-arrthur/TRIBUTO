@@ -1,0 +1,76 @@
+.objective-workspace { width: 100%; min-height: min(70dvh, 720px); align-content: start; grid-template-rows: auto auto auto 1fr auto; }
+.objective-workspace :is(h2,h3,p) { overflow-wrap: anywhere; }
+.objective-heading, .objective-identity, .objective-actions, .objective-map header, .objective-detail-state, .objective-link {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.objective-heading { justify-content: space-between; padding: 18px 0 10px; }
+.objective-heading h2 { margin: 0; color: var(--ink); font-size: clamp(23px, 3.4cqi, 35px); letter-spacing: -.045em; line-height: 1.15; }
+.objective-identity { min-width: 0; flex-wrap: nowrap; }
+.objective-identity .maxpeople-heading-mark { flex: none; }
+.objective-actions { gap: 8px; }
+.objective-workspace .people-stat { position: relative; border-radius: 12px; }
+.objective-workspace .people-stat:nth-child(2) strong { color: var(--people-accent); }
+.objective-filters, .objective-group, .objective-map { border: 1px solid var(--people-edge); background: var(--people-surface); border-radius: 14px; min-width: 0; }
+.objective-filters { display: grid; grid-template-columns: 1.4fr 1fr 1fr .8fr; gap: 12px; padding: 14px; }
+.objective-workspace [data-results] { display: grid; align-content: start; gap: 12px; }
+.objective-group { overflow: hidden; }
+.objective-group h3, .objective-map h3 { font-size: 16px; color: var(--ink); margin: 0; }
+.objective-group h3, .objective-map header { display: flex; align-items: center; gap: 8px; padding: 14px 17px; }
+.objective-group h3 small, .objective-picker summary span { display: inline-grid; place-items: center; min-width: 1.6em; padding: .1em .35em; border-radius: 50px; font-size: 11px; background: var(--people-hover); color: var(--people-accent); }
+.objective-row { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(80px, .7fr) 1rem; align-items: center; gap: 12px;
+ width: 100%; padding: 14px 18px; border: 0; border-top: 1px solid var(--people-edge); background: var(--people-surface); text-align: left; color: var(--ink); font: inherit; cursor: pointer; }
+.objective-row:hover, .objective-node:hover { background: var(--people-hover); }
+.objective-row:focus-visible, .objective-node:focus-visible, .objective-picker summary:focus-visible { outline: 2px solid var(--people-accent); outline-offset: -3px; }
+.objective-row-title { display: grid; gap: 6px; min-width: 0; }
+.objective-row-title strong, .objective-node strong { font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+.objective-row-title > span { display: flex; flex-wrap: wrap; gap: 5px; }
+.objective-tag { display: inline-block; width: fit-content; max-width: 100%; overflow-wrap: anywhere; border-radius: 7px; background: var(--people-hover); color: var(--people-accent); font-size: 11px; line-height: 1.4; font-weight: 600; padding: 3px 7px; }
+.objective-tag.complete { background: #e1f3e8; color: #1d6040; }
+.objective-owner, .objective-node small { color: var(--ink-soft); font-size: 12px; overflow-wrap: anywhere; }
+.objective-progress { min-width: 0; display: flex; align-items: center; gap: 7px; }
+.objective-progress b { font-size: 11px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.objective-workspace:has(.objective-map) { grid-template-rows: auto auto 1fr auto; }
+.objective-map { display: flex; flex-direction: column; overflow: hidden; }
+.objective-map header { justify-content: space-between; border-bottom: 1px solid var(--people-edge); }
+.objective-canvas { padding: 26px 20px; min-height: 235px; overflow: auto; background: radial-gradient(var(--people-edge) 1.1px, transparent 1.1px) 0 0 / 16px 16px; }
+.objective-chain { width: max-content; padding: 0; margin: 0; display: flex; align-items: center; gap: 36px; list-style: none; }
+.objective-chain + .objective-chain { margin-top: 22px; }
+.objective-chain > li { position: relative; }
+.objective-chain > li + li::before { content: ''; position: absolute; left: -36px; width: 34px; top: 50%; border-top: 2px solid var(--people-accent); }
+.objective-chain > li + li::after { content: ''; position: absolute; left: -8px; top: calc(50% - 3px); width: 6px; height: 6px;
+  transform: rotate(45deg); border-right: 2px solid var(--people-accent); border-top: 2px solid var(--people-accent); pointer-events: none; }
+.objective-node { display: grid; align-content: start; gap: 8px; width: 196px; padding: 14px; border: 1px solid var(--people-edge); border-left: 3px solid var(--people-accent);
+  border-radius: 11px; background: var(--people-surface); color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.objective-archive { align-self: end; justify-self: start; }
+.objective-archive-list { display: grid; }
+.objective-dialog-wide { width: min(94vw, 770px); }
+.objective-dialog .people-dialog-header p { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
+.objective-dialog .people-fields { padding: clamp(15px, 3vw, 24px); }
+.objective-dialog h3 { font-size: 15px; margin: 4px 0 10px; }
+.objective-dialog .people-error:empty { display: none; }
+.objective-grid, .objective-attributes { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+.objective-picker { border: 1px solid var(--people-edge); border-radius: 9px; }
+.objective-picker summary { padding: 10px; cursor: pointer; font-size: 13px; color: var(--ink-soft); font-weight: 650; }
+.objective-picker > div { padding: 0 10px 10px; }
+.objective-person-search { width: 100%; padding: 8px; border-radius: 7px; color: var(--ink); background: var(--people-surface); border: 1px solid var(--people-edge); font: inherit; }
+.objective-person-list { max-height: 140px; overflow: auto; }
+.objective-person-list label { display: flex; gap: 7px; align-items: center; padding: 4px; font-size: 13px; }
+.objective-person-list [hidden] { display: none; }
+.objective-detail-state { justify-content: space-between; }
+.objective-detail-state .objective-progress { width: min(50%, 200px); }
+.objective-attributes { margin: 0; padding: 15px; border: 1px solid var(--people-edge); border-radius: 11px; }
+.objective-attributes dt { color: var(--muted); font-size: 11px; }
+.objective-attributes dd { margin: 3px 0 0; overflow-wrap: anywhere; font-size: 13px; color: var(--ink); }
+.objective-history { padding-left: 18px; }
+.objective-history p { margin: 2px 0 8px; white-space: pre-wrap; }
+.objective-link, .objective-dialog [data-history] { color: var(--ink-soft); font-size: 13px; }
+.objective-link { margin-block: 6px; }
+@container (max-width: 740px) { .objective-filters { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@container (max-width: 560px) {
+  .objective-row { grid-template-columns: minmax(0,1fr) auto; }
+  .objective-row-title { grid-column: 1/-1; }
+  .objective-row > .bi-chevron-right { display: none; }
+  .objective-progress { width: 95px; }
+  .objective-archive { padding-bottom: 4px; }
+}
+@media (max-width: 500px) { .objective-grid { grid-template-columns: 1fr; } }

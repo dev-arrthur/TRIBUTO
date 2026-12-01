@@ -109,7 +109,7 @@ export class MaxHubCoreStore {
       ORDER BY entry.created_at DESC, entry.action, entry.event_hash LIMIT 100`, [userId, userId]);
     return {
       total: Number(rows[0]?.total ?? 0),
-      rules: MAXCOIN_RULES,
+      rules: MAXCOIN_RULES.filter(rule => rule.action !== 'celebrate'),
       entries: rows.map(row => ({
         action: row.action, label: maxcoinLabel(row.action), points: Number(row.points), createdAt: toIso(row.created_at),
       })),
