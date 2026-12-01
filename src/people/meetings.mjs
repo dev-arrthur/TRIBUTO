@@ -12,6 +12,45 @@ export const MEETING_DETAILS_SCHEMA = `CREATE TABLE IF NOT EXISTS platform_peopl
   KEY idx_meeting_series (series_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
 
+export const MEETING_MODULES_SCHEMA = `CREATE TABLE IF NOT EXISTS platform_people_meeting_modules (
+  user_id CHAR(36) NOT NULL PRIMARY KEY, module_id VARCHAR(30) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`;
+
+const meetingModules = MODULES.filter(({ legacy }) => !legacy).map(({ id, label }) => ({ id, label }));
+
+export function meetingModuleInput(input) {
+  if (!input || !Object.hasOwn(input, 'moduleId') ||
+      (input.moduleId !== null && !meetingModules.some(module => module.id === input.moduleId))) {
+    throw new ApiError(400, 'MEETING_MODULE_INVALID', 'Selecione um módulo válido para as reuniões.');
+  }
+  return input.moduleId;
+}
+
+function moduleSetting(row) {
+  return row ? { userId: row.id, moduleId: row.module_id ?? null, modules: meetingModules } : null;
+}
+
+export async function getMeetingModule(platformStore, userId) {
+  const row = await platformStore.one(`SELECT u.id, mm.module_id FROM platform_users u
+    LEFT JOIN platform_people_meeting_modules mm ON mm.user_id = u.id WHERE u.id = ?`, [userId]);
+  return moduleSetting(row);
+}
+
+export async function setMeetingModule(platformStore, userId, moduleId) {
+  return platformStore.transaction(async connection => {
+    // Scheduling and assignment lock the same account row before reading or writing its membership.
+    const [[user]] = await connection.execute('SELECT id FROM platform_users WHERE id = ? FOR UPDATE', [userId]);
+    if (!user) return null;
+    if (moduleId === null) {
+      await connection.execute('DELETE FROM platform_people_meeting_modules WHERE user_id = ?', [userId]);
+    } else {
+      await connection.execute(`INSERT INTO platform_people_meeting_modules (user_id, module_id) VALUES (?, ?)
+        ON DUPLICATE KEY UPDATE module_id = VALUES(module_id)`, [userId, moduleId]);
+    }
+    return moduleSetting({id:userId, module_id:moduleId});
+  });
+}
+
 const peopleJoins = `FROM platform_people_meetings m
   JOIN platform_users organizer ON organizer.id = m.organizer_id
   JOIN platform_users participant ON participant.id = m.participant_id
@@ -30,18 +69,27 @@ function parseGrants(value) {
   try { return JSON.parse(value) ?? {}; } catch { return {}; }
 }
 
+function meetingMembership(person) {
+  if (!person) return [];
+  if (person.module_id) return [person.module_id];
+  if (person.role === 'admin') return [];
+  const grants = parseGrants(person.module_grants);
+  return meetingModules.filter(({id}) => LEVELS.includes(grantLevel(grants[id]))).map(({id}) => id);
+}
+
 export function sharedMeetingModules(left, right) {
-  const mine = parseGrants(left);
-  const theirs = parseGrants(right);
-  return MODULES.filter(({ id, legacy }) => !legacy &&
-    LEVELS.includes(grantLevel(mine[id])) && LEVELS.includes(grantLevel(theirs[id]))).map(module => module.label);
+  const mine = meetingMembership(left);
+  const theirs = meetingMembership(right);
+  return meetingModules.filter(({ id }) => mine.includes(id) && theirs.includes(id)).map(({label}) => label);
 }
 
 export async function listMeetingColleagues(platformStore, userId) {
-  const rows = await platformStore.rows('SELECT id, name, module_grants FROM platform_users WHERE active = 1 ORDER BY name, id');
-  const mine = rows.find(row => row.id === userId)?.module_grants;
+  const rows = await platformStore.rows(`SELECT u.id, u.name, u.role, u.module_grants, mm.module_id
+    FROM platform_users u LEFT JOIN platform_people_meeting_modules mm ON mm.user_id = u.id
+    WHERE u.active = 1 ORDER BY u.name, u.id`);
+  const mine = rows.find(row => row.id === userId);
   return rows.filter(row => row.id !== userId).flatMap(row => {
-    const modules = sharedMeetingModules(mine, row.module_grants);
+    const modules = sharedMeetingModules(mine, row);
     return modules.length ? [{ id: row.id, name: row.name, modules }] : [];
   });
 }
@@ -105,9 +153,13 @@ export async function scheduleMeetings(platformStore, userId, fields) {
   const dates = meetingDates(date, frequency, count);
   return platformStore.transaction(async connection => {
     // Lock both calendars in stable order, including when the invitee becomes the organizer.
-    const [pair] = await connection.execute(`SELECT id, module_grants FROM platform_users
+    const [pair] = await connection.execute(`SELECT id, module_grants, role FROM platform_users
       WHERE id IN (?, ?) AND active = 1 ORDER BY id FOR UPDATE`, [userId, participantId]);
-    if (pair.length !== 2 || !sharedMeetingModules(pair[0].module_grants, pair[1].module_grants).length) {
+    const [assignments] = await connection.execute(`SELECT user_id, module_id FROM platform_people_meeting_modules
+      WHERE user_id IN (?, ?)`, [userId, participantId]);
+    const assigned = new Map(assignments.map(row => [row.user_id, row.module_id]));
+    const members = pair.map(row => ({...row, module_id:assigned.get(row.id)}));
+    if (members.length !== 2 || !sharedMeetingModules(members[0], members[1]).length) {
       throw new ApiError(403, 'MEETING_MODULE', 'Selecione um colaborador ativo que pertença ao seu módulo.');
     }
     const [[conflict]] = await connection.execute(`SELECT m.scheduled_day FROM platform_people_meetings m

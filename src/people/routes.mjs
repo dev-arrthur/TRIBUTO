@@ -2,6 +2,7 @@ import { ApiError } from '../api/validation.mjs';
 import { canAccess } from '../platform/policy.mjs';
 import { closeSurveyFields, completeMeetingFields, goalCheckInFields, goalFields,
   meetingFields, noteFields, planFields, reviewResponseFields, surveyFields, surveyRating } from './fields.mjs';
+import { meetingModuleInput } from './meetings.mjs';
 import { rhInsights } from '../maxhub/rh-insights.mjs';
 import { MIN_SURVEY_RESPONSES } from './mysql-store.mjs';
 
@@ -9,6 +10,7 @@ const GOAL = /^\/people\/goals\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})(\/che
 const SURVEY = /^\/people\/surveys\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})(\/response)?$/i;
 const PLAN = /^\/people\/plans\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i;
 const MEETING = /^\/people\/meetings\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i;
+const MEETING_MODULE = /^\/people\/meeting-module\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i;
 const REVIEW_RESPONSE = /^\/people\/reviews\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\/response$/i;
 
 function found(item) {
@@ -22,7 +24,7 @@ function requireRhAccess(user, level = 'edit') {
 
 export function createPeopleRouter(store) {
   return {
-    async handleHttp({ req, res, route, user, send, readBody, logger = console }) {
+    async handleHttp({ req, res, route, user, send, readBody, requireAdmin, logger = console }) {
       try {
         const { _id: userId } = user;
         if (route.startsWith('/people/rh/') && req.method === 'GET') {
@@ -98,6 +100,14 @@ export function createPeopleRouter(store) {
         if (plan && req.method === 'PATCH') {
           const fields = planFields(await readBody(req), { partial: true });
           return send(res, 200, { item: found(await store.updatePlan(userId, plan[1].toLowerCase(), fields)) });
+        }
+        const meetingModule = MEETING_MODULE.exec(route);
+        if (meetingModule && (req.method === 'GET' || req.method === 'PUT')) {
+          requireAdmin(user);
+          const target = meetingModule[1].toLowerCase();
+          const setting = req.method === 'GET' ? await store.getMeetingModule(target)
+            : await store.setMeetingModule(target, meetingModuleInput(await readBody(req)));
+          return send(res, 200, found(setting));
         }
         if (route === '/people/meetings/colleagues' && req.method === 'GET') {
           return send(res, 200, { items: await store.listMeetingColleagues(userId) });

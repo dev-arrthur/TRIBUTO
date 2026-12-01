@@ -3,12 +3,13 @@ import { ApiError } from '../api/validation.mjs';
 import { awardMaxcoin, maxHubDay } from '../maxhub/points.mjs';
 import { completedTenureYears } from '../platform/employment.mjs';
 import { FEEDBACK_RATINGS, goalDetails } from './fields.mjs';
-import { MEETING_DETAILS_SCHEMA, changeMeetingStatus, listMeetingColleagues, listMeetings, scheduleMeetings } from './meetings.mjs';
+import { MEETING_DETAILS_SCHEMA, MEETING_MODULES_SCHEMA, changeMeetingStatus, getMeetingModule, setMeetingModule, listMeetingColleagues, listMeetings, scheduleMeetings } from './meetings.mjs';
 
 export const MIN_SURVEY_RESPONSES = 3;
 
 const SCHEMA = [
   MEETING_DETAILS_SCHEMA,
+  MEETING_MODULES_SCHEMA,
   `CREATE TABLE IF NOT EXISTS platform_people_goals (
     id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
     owner_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -560,6 +561,10 @@ export class PeopleMySqlStore {
       return { ...plan, updatedAt: iso(now) };
     });
   }
+
+  getMeetingModule(userId) { return getMeetingModule(this.platformStore, userId); }
+
+  setMeetingModule(userId, moduleId) { return setMeetingModule(this.platformStore, userId, moduleId); }
 
   listMeetingColleagues(userId) { return listMeetingColleagues(this.platformStore, userId); }
 

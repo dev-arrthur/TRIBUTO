@@ -20,13 +20,14 @@ test('Pauta, data, intervalo e tamanho da série são obrigatórios e validados'
 
 test('Busca e gravação exigem vínculo explícito de ambos com um módulo vigente', async () => {
   const accounting = {contabil:{ level:'view' }, diretoria:'hidden'};
-  assert.deepEqual(sharedMeetingModules(JSON.stringify(accounting), {contabil:'edit'}), ['Contábil']);
-  assert.deepEqual(sharedMeetingModules({gestao:'manage'}, {gestao:'view'}), []);
-  assert.deepEqual(sharedMeetingModules({}, {fiscal:'view'}), []);
+  assert.deepEqual(sharedMeetingModules({module_grants:JSON.stringify(accounting)}, {module_grants:{contabil:'edit'}}), ['Contábil']);
+  assert.deepEqual(sharedMeetingModules({module_grants:{gestao:'manage'}}, {module_grants:{gestao:'view'}}), []);
+  assert.deepEqual(sharedMeetingModules({}, {module_grants:{fiscal:'view'}}), []);
   const rows = [{id:alice, module_grants:accounting}, {id:bob, name:'B', module_grants:{contabil:'view'}},
     {id:'outro', name:'Outro', module_grants:{fiscal:'manage'}}];
   assert.deepEqual(await listMeetingColleagues({rows:async () => rows}, alice), [{id:bob, name:'B', modules:['Contábil']}]);
   const store = {transaction: run => run({execute: async sql => {
+    if (sql.includes('FROM platform_people_meeting_modules')) return [[]];
     assert.match(sql,/active = 1 ORDER BY id FOR UPDATE/);
     return [[rows[0],rows[2]]];
   }})};
@@ -38,13 +39,14 @@ test('Conflito em qualquer ocorrência impede escrita de toda a série', async (
   const calls = [];
   const platform = {transaction: run => run({execute: async (sql,args) => {
     calls.push(sql);
+    if (sql.includes('FROM platform_people_meeting_modules')) return [[]];
     if (sql.includes('FROM platform_users')) return [[{module_grants:{fiscal:'edit'}},{module_grants:{fiscal:'view'}}]];
     assert.match(sql,/m.organizer_id IN .* OR m.participant_id IN/);
     assert.ok(args.includes('2028-03-31'));
     return [[{scheduled_day:'2028-03-31'}]];
   }})};
   await assert.rejects(scheduleMeetings(platform,alice,meetingFields(fields)), {code:'MEETING_CONFLICT'});
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
 
 test('Histórico legado mantém pauta e observações; visão de RH omite conteúdo individual', async () => {
@@ -77,6 +79,7 @@ test('Uma série usa a mesma categoria e pauta em todas as datas dentro de uma t
   const store = {transaction: async run => {
     transactions++;
     return run({ execute:async (sql,args) => {
+      if (sql.includes('FROM platform_people_meeting_modules')) return [[]];
       if (sql.includes('SELECT id, module_grants')) return [[{module_grants:{fiscal:'edit'}},{module_grants:{fiscal:'view'}}]];
       if (sql.includes('SELECT m.scheduled_day')) return [[]];
       if (sql.startsWith('INSERT')) { inserts.push(args); return [{affectedRows:3}]; }

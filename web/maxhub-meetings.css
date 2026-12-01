@@ -52,3 +52,8 @@
   .meet-when > :first-child { grid-column: span 2; }
   .meet-dialog-content { padding: 12px; }
 }
+.meet-module-warning { display: grid; justify-items: start; gap: 7px; padding: 12px 14px; border-radius: 10px; background: var(--people-hover); }
+.meet-module-warning strong { font-size: .83rem; color: var(--ink); }
+.meet-module-warning p, .meet-module-help, .meet-module-status { margin: 0; color: var(--ink-soft); font-size: .8rem; line-height: 1.55; }
+.meet-module-status:empty, .meet-module-help:empty { display: none; }
+.meet-module-dialog select { width: 100%; }

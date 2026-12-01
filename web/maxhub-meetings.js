@@ -82,6 +82,7 @@ function calendarFile(items) {
 
 export function mountMaxHubMeetings(root, { request, onAuthError, session, oversight = false }) {
   const userId = session?.user?.id || session?.user?._id;
+  const admin = session?.user?.role === 'admin';
   const panel = el('section', 'people-workspace maxhub-people meet-workspace');
   panel.innerHTML = `<header class="maxpeople-heading">
     <div class="maxpeople-heading-mark" aria-hidden="true"><i class="bi bi-people"></i></div>
@@ -101,6 +102,7 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
   const list = ui('[data-list]');
   const next = ui('[data-upcoming]');
   let items = [], colleagues = [], loaded = false, disposed = false, busy = false;
+  let refreshFormParticipants, moduleDialog, loadVersion = 0;
   const personal = !oversight;
   const otherPerson = item => item.organizer.id === userId ? item.participant : item.organizer;
   const caption = item => personal ? otherPerson(item).name : item.organizer.name + ' e ' + item.participant.name;
@@ -124,6 +126,7 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
   create.disabled = download.disabled = true;
+  if (admin) ui('[data-actions]').append(action('Vínculo de módulo', manageModule));
   if (personal) ui('[data-actions]').append(download, create);
   const person = field('Colaborador', 'person', 'select');
   const active = field('Status do colaborador', 'active', 'select');
@@ -165,9 +168,21 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
       name.append(el('strong','',caption(item)), el('small','',timeRange(item)));
       button.append(calendar, name); next.append(button);
     }
-    if (!upcomingItems.length) next.append(stateMessage('Nenhuma reunião próxima', personal && !items.length ? 'Crie uma reunião para começar sua agenda.' : ''));
+    if (!upcomingItems.length) {
+      const empty = stateMessage('Nenhuma reunião próxima', personal && !items.length ? 'Crie uma reunião para começar sua agenda.' : '');
+      if (personal) empty.append(action('Criar reunião', editMeeting));
+      next.append(empty);
+    }
     list.replaceChildren();
-    if (!visible.length) { list.append(stateMessage(items.length ? 'Nenhuma reunião com esses filtros' : 'Nenhuma reunião registrada')); return; }
+    if (!visible.length) {
+      const empty = stateMessage(items.length ? 'Nenhuma reunião com esses filtros' : 'Nenhuma reunião registrada');
+      if (personal && !items.length && !colleagues.length) {
+        empty.append(el('p', '', 'O agendamento precisa de duas pessoas ativas com um módulo em comum.'));
+        if (admin) empty.append(action('Configurar vínculo de módulo', manageModule));
+      }
+      list.append(empty);
+      return;
+    }
     const table = el('table', 'meet-table');
     const header = el('tr');
     for (const title of personal ? ['Colaborador', 'Última reunião', 'Próxima reunião', 'Frequência'] : ['Participantes', 'Data e horário', 'Categoria', 'Situação']) header.append(el('th', '', title));
@@ -196,7 +211,126 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
     } else for (const item of [...visible].sort(sortTime).reverse()) row(caption(item), () => viewMeeting(item), [dateTime(item), item.category || '—', statuses[item.status]]);
     table.append(body); const wrap = el('div','meet-table-wrap'); wrap.append(table); list.append(wrap);
   }
+  function manageModule() {
+    if (!admin || moduleDialog?.open) return;
+    const modal = el('dialog', 'people-dialog meet-dialog meet-module-dialog');
+    moduleDialog = modal;
+    modal.setAttribute('aria-label', 'Vínculo de módulo');
+    const head = el('header', 'people-dialog-header');
+    const close = action('Fechar', () => { if (!saving) modal.close(); });
+    close.className = 'people-icon-button';
+    close.setAttribute('aria-label', 'Fechar vínculo de módulo');
+    close.replaceChildren(icon('x-lg'));
+    head.append(el('h2', '', 'Vínculo de módulo'), close);
+    const form = el('form', 'meet-dialog-content meet-form');
+    const search = field('Buscar pessoa', 'search', 'search', { placeholder: 'Nome ou e-mail' });
+    const owner = field('Colaborador', 'owner', 'select');
+    const assignment = field('Módulo para reuniões 1:1', 'assignment', 'select');
+    const help = el('p', 'meet-module-help', 'O vínculo define com quem a pessoa pode agendar reuniões. As permissões de acesso são configuradas separadamente.');
+    const fallback = el('p', 'meet-module-help');
+    const out = el('p', 'meet-module-status');
+    out.setAttribute('role', 'status');
+    const retry = action('Tentar novamente', () => { if (people.length) void readAssignment(); else void readUsers(); });
+    retry.hidden = true;
+    const save = el('button', 'people-button people-button-primary', 'Salvar vínculo');
+    save.type = 'submit';
+    const cancel = action('Cancelar', () => { if (!saving) modal.close(); });
+    const footer = el('div', 'meet-actions');
+    footer.append(cancel, save);
+    form.append(help, search.wrap, owner.wrap, assignment.wrap, fallback, out, retry, footer);
+    modal.append(head, form);
+    panel.append(modal);
+    let people = [], selected = userId, original, readVersion = 0, saving = false;
+    const current = () => !disposed && moduleDialog === modal && modal.open;
+    function updateSave() {
+      save.disabled = saving || assignment.input.disabled || assignment.input.value === original;
+    }
+    function populatePeople() {
+      const query = search.input.value.trim().toLocaleLowerCase('pt-BR');
+      const matches = people.filter(who => [who.name, who.email, who.username].some(value => value?.toLocaleLowerCase('pt-BR').includes(query)));
+      const options = matches.map(who => {
+        const label = [who.name, who.email || who.username, who.id === userId && 'Você', !who.active && 'Inativo'].filter(Boolean);
+        return [who.id, label.join(' · ')];
+      });
+      selectOptions(owner.input, [['', options.length ? 'Selecione um colaborador' : 'Nenhum colaborador encontrado'], ...options], selected);
+      if (owner.input.value !== selected) {
+        selected = owner.input.value;
+        void readAssignment();
+      }
+    }
+    function reportError(error) {
+      if (!current() || authError(error)) return;
+      out.textContent = error.message || 'Não foi possível carregar o vínculo.';
+      retry.hidden = false;
+    }
+    async function readUsers() {
+      out.textContent = 'Carregando colaboradores…';
+      retry.hidden = true;
+      try {
+        const { users } = await request('/users');
+        if (!current()) return;
+        people = users.slice().sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+        search.input.disabled = owner.input.disabled = false;
+        populatePeople();
+        await readAssignment();
+      } catch (error) { reportError(error); }
+    }
+    async function readAssignment() {
+      const version = ++readVersion;
+      retry.hidden = true;
+      assignment.input.replaceChildren();
+      assignment.input.disabled = save.disabled = true;
+      original = undefined;
+      const who = people.find(person => person.id === selected);
+      fallback.textContent = '';
+      if (!who) { out.textContent = 'Selecione um colaborador para consultar o vínculo.'; return; }
+      out.textContent = 'Consultando vínculo…';
+      try {
+        const data = await request('/people/meeting-module/' + encodeURIComponent(selected));
+        if (!current() || version !== readVersion) return;
+        original = data.moduleId || '';
+        selectOptions(assignment.input, [['', 'Sem vínculo específico'], ...data.modules.map(module => [module.id, module.label])], original);
+        fallback.textContent = who.role === 'admin' ? 'Administradores precisam de um vínculo específico para agendar.' :
+          'Sem vínculo específico, o agendamento considera os módulos já concedidos à pessoa.';
+        assignment.input.disabled = false;
+        out.textContent = '';
+        updateSave();
+      } catch (error) { if (version === readVersion) reportError(error); }
+    }
+    owner.input.onchange = () => { selected = owner.input.value; void readAssignment(); };
+    search.input.oninput = populatePeople;
+    assignment.input.onchange = updateSave;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (save.disabled || !selected || original === undefined) return;
+      const moduleId = assignment.input.value || null;
+      const label = people.find(person => person.id === selected).name;
+      saving = search.input.disabled = owner.input.disabled = assignment.input.disabled = save.disabled = cancel.disabled = close.disabled = true;
+      retry.hidden = true;
+      out.textContent = 'Salvando vínculo…';
+      try {
+        await request('/people/meeting-module/' + encodeURIComponent(selected), { method: 'PUT', body: { moduleId } });
+        if (!current()) return;
+        colleagues = [];
+        refreshFormParticipants?.();
+        modal.close();
+        pending((moduleId ? 'Vínculo de módulo atualizado para ' : 'Vínculo específico removido de ') + label + '.');
+        await load();
+      } catch (error) {
+        if (current() && !authError(error)) out.textContent = error.message || 'Não foi possível salvar. Tente novamente.';
+      } finally {
+        saving = search.input.disabled = owner.input.disabled = assignment.input.disabled = cancel.disabled = close.disabled = false;
+        updateSave();
+      }
+    };
+    modal.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+    modal.addEventListener('close', () => { if (moduleDialog === modal) moduleDialog = null; modal.remove(); }, { once: true });
+    search.input.disabled = owner.input.disabled = assignment.input.disabled = save.disabled = true;
+    modal.showModal();
+    void readUsers();
+  }
   function openDialog(title) {
+    refreshFormParticipants = undefined;
     const head = el('header', 'people-dialog-header');
     const close = action('Fechar', () => { if (!busy) dialog.close(); }); close.className = 'people-icon-button';
     close.setAttribute('aria-label', 'Fechar'); close.replaceChildren(icon('x-lg'));
@@ -256,13 +390,14 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
   }
   function editMeeting() {
     const content = openDialog('Criar reunião 1:1');
-    if (!colleagues.length) {
-      content.append(stateMessage('Nenhum colaborador disponível', 'Para agendar, os dois participantes precisam estar ativos e ter um módulo em comum.'));
-      return;
-    }
     const form = el('form','meet-form'); content.append(form);
     const collaborator = field('Colaborador *', 'participantId', 'select', {required:true});
-    selectOptions(collaborator.input, [['', 'Selecione um colaborador'], ...colleagues.map(who => [who.id, who.name + ' · ' + who.modules.join(', ')])]);
+    const empty = el('div', 'meet-module-warning');
+    const reason = admin
+      ? 'Defina o vínculo de módulo do organizador e confira se há outro colaborador ativo no mesmo módulo.'
+      : 'Peça a um administrador para conferir seu vínculo de módulo e o de quem vai participar.';
+    empty.append(el('strong', '', 'Nenhum colaborador disponível no seu módulo'), el('p', '', reason));
+    if (admin) empty.append(action('Configurar vínculo de módulo', manageModule));
     const date = field('Data *','date','date',{required:true, value:localNow().slice(0,10)});
     const start = field('Início *','time','time',{required:true, value:'10:30'});
     const end = field('Fim *','endTime','time',{required:true, value:'11:30'});
@@ -298,9 +433,18 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
     const save = el('button','people-button people-button-primary','Criar reunião'); save.type = 'submit';
     const errorBox = el('p','people-error'); errorBox.setAttribute('role','alert');
     footer.append(close,save);
-    form.append(collaborator.wrap,when,category.wrap,topics,frequency.wrap,count.wrap,errorBox,footer);
+    form.append(collaborator.wrap,empty,when,category.wrap,topics,frequency.wrap,count.wrap,errorBox,footer);
+    refreshFormParticipants = () => {
+      const available = colleagues.length > 0;
+      const choices = colleagues.map(who => [who.id, who.name + ' · ' + who.modules.join(', ')]);
+      selectOptions(collaborator.input, [['', available ? 'Selecione um colaborador' : 'Nenhum colaborador disponível'], ...choices], collaborator.input.value);
+      collaborator.input.disabled = !available;
+      empty.hidden = available;
+      save.disabled = busy || !available;
+    };
+    refreshFormParticipants();
     form.addEventListener('submit',async e => {
-      e.preventDefault(); if (busy) return;
+      e.preventDefault(); if (busy || !colleagues.length || !collaborator.input.value) return;
       const body = Object.fromEntries(new FormData(form));
       body.topics = [...topicList.querySelectorAll('input')].map(input=>input.value.trim());
       delete body.topic;
@@ -316,24 +460,30 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
         pending(body.count === 1 ? 'Reunião agendada.' : body.count + ' reuniões agendadas.');
         await load();
       } catch (error) { if (!disposed && !authError(error)) errorBox.textContent = error.message; }
-      finally { busy = save.disabled = close.disabled = false; }
+      finally { busy = close.disabled = false; refreshFormParticipants?.(); }
     });
-    collaborator.input.focus();
+    if (colleagues.length) collaborator.input.focus(); else date.input.focus();
   }
   async function load() {
+    const version = ++loadVersion;
     list.replaceChildren(el('p','meet-muted','Carregando agenda…'));
     try {
       const [meetings, people] = await Promise.all([request(personal ? api : api + '/overview'), personal ? request(api + '/colleagues') : Promise.resolve({items:[]})]);
-      if (disposed) return;
+      if (disposed || version !== loadVersion) return;
       items = meetings.items; colleagues = people.items; loaded = true;
       create.disabled = false; download.disabled = !items.some(item => upcoming(item, localNow()));
-      updateOptions(); render();
+      updateOptions(); render(); refreshFormParticipants?.();
     } catch (error) {
-      if (disposed || authError(error)) return;
+      if (disposed || version !== loadVersion || authError(error)) return;
       list.replaceChildren(el('p','people-error',error.message), action('Tentar novamente',load));
     }
   }
   dialog.addEventListener('cancel', e => { if (busy) e.preventDefault(); });
   void load();
-  return () => { disposed = true; if (dialog.open) dialog.close(); panel.remove(); };
+  return () => {
+    disposed = true;
+    if (moduleDialog?.open) moduleDialog.close();
+    if (dialog.open) dialog.close();
+    panel.remove();
+  };
 }
