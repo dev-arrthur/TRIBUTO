@@ -177,8 +177,23 @@ function managedUser(user, viewer) {
   const profile = publicUser(user);
   return { ...profile, companyCnpjs: profile.companyCnpjs.filter(cnpj => canAccessCompany(viewer, cnpj)), admissionDate: user.admissionDate ?? null };
 }
+function validateCompanySelection(companies) {
+  check(Array.isArray(companies) && companies.length <= 1000 && companies.every(validCnpj)
+    && new Set(companies).size === companies.length, 'companyCnpjs');
+}
+function validateCompanyAccessMode(value) {
+  check(value === 'selected' || value === 'all', 'companyAccessMode');
+  return value;
+}
+function expectedCompanyAccess(value, changes) {
+  check(Object.hasOwn(changes, 'companyCnpjs') || Object.hasOwn(changes, 'companyAccessMode'), 'expectedCompanyAccess');
+  check(value && typeof value === 'object' && !Array.isArray(value), 'expectedCompanyAccess');
+  validateCompanyAccessMode(value.companyAccessMode);
+  validateCompanySelection(value.companyCnpjs);
+  return { companyAccessMode: value.companyAccessMode, companyCnpjs: value.companyCnpjs };
+}
 async function validateCompanyGrants(store, companies, viewer) {
-  check(Array.isArray(companies) && companies.length <= 1000 && companies.every(validCnpj) && new Set(companies).size === companies.length, 'companyCnpjs');
+  validateCompanySelection(companies);
   for (const cnpj of companies) if (!canAccessCompany(viewer, cnpj) || !await store.companyExists(cnpj)) fail(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
   return companies;
 }
@@ -486,7 +501,7 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
       }
       if (req.method === 'GET' && route === '/sucesso-do-cliente/crescimento') {
         if (!canAccess(user, 'sucesso-do-cliente')) fail(403, 'FORBIDDEN', 'Sem acesso ao módulo');
-        return send(res, 200, { months: await store.companyRegistrationsByMonth(user.hiddenCompanyIds) });
+        return send(res, 200, { months: await store.companyRegistrationsByMonth(user) });
       }
       if (req.method === 'GET' && route === '/modules') return send(res, 200, { modules: MODULES.filter(x => canAccess(user, x.id)) });
       if (req.method === 'GET' && route === '/dashboard') {
@@ -555,9 +570,10 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         if (req.method === 'GET') {
           const company = await store.getCompany(key);
           if (!company) fail(404, 'NOT_FOUND', 'Empresa não cadastrada');
-          const members = (await store.listUsers()).filter(person => person.role === 'member').map(person => ({
+          const members = (await store.listUsers({ companyCnpj: key })).filter(person => person.role === 'member').map(person => ({
             id: person._id, name: person.name, email: person.email, active: person.active, tenureYears: person.tenureYears ?? 0,
-            hasAccess: person.companyCnpjs?.includes(key) || false,
+            hasAccess: canAccessCompany(person, key), hasExplicitAccess: person.companyCnpjs?.includes(key) ?? false,
+            companyAccessMode: person.companyAccessMode ?? 'selected',
           }));
           return send(res, 200, { company: companyView(company), members });
         }
@@ -591,6 +607,8 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         const result = await store.setCompanyAccess(key, companyAccess[2], input.hasAccess, user._id);
         if (result === 'not_found') fail(404, 'NOT_FOUND', 'Usuário não encontrado');
         if (result === 'admin') fail(409, 'ADMIN_COMPANY_ACCESS', 'Administradores têm acesso a todas as empresas');
+        if (result === 'all') fail(409, 'COMPANY_ACCESS_INHERITED', 'A carteira deste usuário inclui todas as empresas permitidas. Altere o modo na gestão de usuários.');
+        if (result === 'restricted') fail(409, 'COMPANY_ACCESS_RESTRICTED', 'A regra de visibilidade da empresa impede esta alteração.');
         if (result === 'inactive') fail(409, 'USER_INACTIVE', 'Ative o usuário antes de conceder acesso');
         if (result === 'limit') fail(409, 'PORTFOLIO_LIMIT', 'A carteira deste usuário atingiu o limite de empresas');
         return send(res, 200, { hasAccess: result });
@@ -611,10 +629,11 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         const address = optional(input.email, email);
         const moduleGrants = validateModuleGrants(optional(input.moduleGrants) ?? {});
         const resourceGrants = validateResourceGrants(input.resourceGrants ?? {});
+        const companyAccessMode = input.companyAccessMode === undefined ? 'selected' : validateCompanyAccessMode(input.companyAccessMode);
         const companyCnpjs = await validateCompanyGrants(store, optional(input.companyCnpjs) ?? [], user);
         const password = optional(input.password, accessPassword);
         const passwordHash = password === null ? null : await hashPassword(password);
-        const member = { _id: randomUUID(), name, email: address, username, profile, moduleGrants, resourceGrants, companyCnpjs,
+        const member = { _id: randomUUID(), name, email: address, username, profile, moduleGrants, resourceGrants, companyCnpjs, companyAccessMode,
           passwordHash, role, active: hasLoginCredentials({ email: address, username, passwordHash }), createdAt: new Date() };
         const savedUsername = await store.createUser(member, user._id);
         return send(res, 201, { user: managedUser({ ...member, username: savedUsername, admissionDate: profile?.admissionDate }, user) });
@@ -635,6 +654,7 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         if (input.name !== undefined) changes.name = field(input.name, 'name', 1, 100);
         if (input.active !== undefined) { check(typeof input.active === 'boolean', 'active'); changes.active = input.active; }
         if (input.role !== undefined) { check(['admin', 'member'].includes(input.role), 'role'); changes.role = input.role; }
+        if (input.companyAccessMode !== undefined) changes.companyAccessMode = validateCompanyAccessMode(input.companyAccessMode);
         if (input.companyCnpjs !== undefined) changes.companyCnpjs = await validateCompanyGrants(store, input.companyCnpjs, user);
         if (input.resourceGrants !== undefined) changes.resourceGrants = validateResourceGrants(input.resourceGrants);
         if (input.moduleGrants !== undefined) changes.moduleGrants = validateModuleGrants(input.moduleGrants);
@@ -652,7 +672,9 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
           fail(409, 'USER_ACCESS_PENDING', 'Informe uma senha e um e-mail ou usuário antes de ativar o acesso.');
         }
         if (target._id === user._id && (changes.role && changes.role !== 'admin' || changes.active === false)) fail(409, 'SELF_LOCKOUT', 'Não é possível retirar o próprio acesso de administrador');
-        const updated = await store.updateUser(target._id, changes, user);
+        const expected = input.expectedCompanyAccess === undefined ? undefined : expectedCompanyAccess(input.expectedCompanyAccess, changes);
+        const updated = await store.updateUser(target._id, changes, user, { expectedCompanyAccess: expected });
+        if (!updated) fail(404, 'NOT_FOUND', 'Usuário não encontrado');
         await store.audit('user.update', user._id, target._id, { fields: Object.keys(changes) });
         return send(res, 200, {
           user: managedUser(updated, user),

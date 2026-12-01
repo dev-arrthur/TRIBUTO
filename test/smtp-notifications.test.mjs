@@ -130,7 +130,7 @@ test('a fila de honorários revalida a visibilidade da empresa antes de ler a me
       seen.push(sql);
       if (sql.includes('FROM platform_honorarium_deliveries WHERE status')) return [[{ id: 'delivery', dossier_id: 'dossier', fee_version: 1, recipient: email, attempts: 0 }]];
       if (sql.includes('SELECT company_cnpj FROM platform_dossiers')) return [[{ company_cnpj: document }]];
-      if (sql.includes('FROM platform_users WHERE')) return [[{ id: 'director', email, role: 'admin', active: 1, module_grants: '{"diretoria":"view"}' }]];
+      if (sql.includes('FROM platform_users u')) return [[{ id: 'director', email, role: 'admin', active: 1, module_grants: '{"diretoria":"view"}' }]];
       if (sql.includes('COALESCE(c.cnpj,p.document_number)')) return [[{ client_id: 'company', document, cnpj: document }]];
       if (sql.includes('SELECT c.cnpj FROM platform_companies')) return [[]];
       if (sql.startsWith('UPDATE platform_honorarium_deliveries')) return [{ affectedRows: 1 }];
@@ -143,4 +143,37 @@ test('a fila de honorários revalida a visibilidade da empresa antes de ler a me
   assert.equal(job.allowed, false);
   assert.equal(job.message, undefined);
   assert.ok(!seen.some(sql => sql.includes('FROM platform_honorarium_messages')));
+});
+
+test('honorários seguem a carteira vigente e a leitura de dossiês do destinatário', async () => {
+  const alpha = '12ABC345678901', hidden = '39DEF345678901';
+  const director = { id: 'director', email: HONORARIUM_RECIPIENTS[0].email, role: 'member', active: 1,
+    company_cnpjs: '[]', company_access_mode: 'all', module_grants: '{"diretoria":"view"}' };
+  let counts;
+  const pool = { async execute(sql, values) {
+    if (sql.includes('FROM platform_users u')) {
+      assert.ok(sql.includes('u.company_access_mode') && sql.includes('rg.resource_grants'));
+      return [[director]];
+    }
+    if (sql.includes('COALESCE(c.cnpj,p.document_number)')) {
+      const inventory = sql.includes('UNION ALL SELECT NULL AS client_id') ? [{ client_id: null, document: alpha }] : [];
+      return [[...inventory, { client_id: 'hidden', document: hidden }]];
+    }
+    if (sql.includes('GROUP BY status')) { counts = { sql, values }; return [[{ status: 'queued', total: 1 }]]; }
+    assert.fail(sql);
+  } };
+  const store = new SmtpMySqlStore({ pool });
+  assert.equal((await store.honorariumDetails('known', 0, alpha)).recipients.length, 1);
+  for (const doc of [hidden, '23XYZ345678901', '12345678910']) {
+    assert.deepEqual((await store.honorariumDetails('unavailable', 0, doc)).recipients, []);
+  }
+  director.company_access_mode = 'selected';
+  assert.deepEqual((await store.honorariumDetails('formerly-allowed', 0, alpha)).recipients, []);
+  director.company_access_mode = 'all';
+  director.resource_grants = '{"dossiers":{"read":false}}';
+  assert.deepEqual((await store.honorariumDetails('resource-blocked', 0, alpha)).recipients, []);
+  await store.queueCounts({ active: true, role: 'member', companyAccessMode: 'all', visibleCompanyCnpjs: [],
+    visibleStandaloneCnpjs: [alpha, hidden], hiddenCompanyDocuments: [hidden] });
+  assert.match(counts.sql, /EXISTS \(SELECT 1 FROM platform_dossiers/);
+  assert.deepEqual(counts.values, [alpha]);
 });

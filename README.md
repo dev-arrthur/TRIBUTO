@@ -18,7 +18,9 @@ Em **Coleta e certificado**, o administrador com acesso à empresa cadastra o ar
 
 A origem das notas pode ser migrada por empresa para **Questor · agente local**, no cadastro. O conector lê consultas homologadas do Desktop/nWeb, preserva o histórico e separa seus recibos dos NSUs anteriores. A instalação real e os campos da consulta fiscal precisam ser validados no servidor do escritório antes da troca. [Guia Questor](docs/QUESTOR.md)
 
-Em **Empresas & Clientes → Visibilidade**, selecione **Somente os participantes selecionados** para restringir uma empresa. Para colaboradores, a carteira e a permissão de leitura do módulo continuam necessárias. A regra protege a ficha e os dados coletados sob seu CNPJ. Documentos próprios de outra empresa podem identificá-la como contraparte. A lista vazia oculta os dados da empresa para toda a equipe, inclusive administradores. O administrador que criou a restrição pode revisar a lista em **Visibilidade**, mesmo depois de retirar o próprio acesso à ficha. A consulta automática é executada pelo serviço e continua para empresas ativas que tenham um certificado válido.
+Em **Equipe e acessos**, o administrador define a carteira no cadastro ou em **Editar acesso**. **Todas as empresas** inclui automaticamente empresas cadastradas depois. **Escolher empresas** usa a seleção individual, que fica guardada durante a troca de modo. As permissões de cada módulo definem quais ações o colaborador pode realizar.
+
+Em **Empresas & Clientes → Visibilidade**, selecione **Somente os participantes selecionados** para restringir uma empresa. Essa lista também se aplica a quem tem acesso a todas as empresas. A regra protege a ficha e os dados coletados sob seu CNPJ. Documentos próprios de outra empresa podem identificá-la como contraparte. A lista vazia oculta os dados da empresa para toda a equipe, inclusive administradores. O administrador que criou a restrição pode revisar a lista em **Visibilidade**, mesmo depois de retirar o próprio acesso à ficha. A consulta automática é executada pelo serviço e continua para empresas ativas que tenham um certificado válido.
 
 ## Arquitetura
 

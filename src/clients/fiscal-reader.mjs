@@ -1,6 +1,6 @@
 import { visibleIdentity } from './visibility.mjs';
 import { ApiError } from '../api/validation.mjs';
-import { canAccessCompany, canPerform, companyScope } from '../platform/policy.mjs';
+import { canAccessCompany, canPerform, companyScope, hasAllCompanyAccess } from '../platform/policy.mjs';
 import { taxCategories, taxRegularity } from './fiscal-regularity.mjs';
 
 const sources = ['NFE', 'NFCE', 'CTE', 'NFSE'];
@@ -47,10 +47,17 @@ function searchKey(text) {
   return String(text ?? '').toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
+export function canReadFiscalClient(user, client) {
+  if (!client || !visibleIdentity(user, client.id) || !visibleIdentity(user, client.document || client.cnpj)) return false;
+  if (client.cnpj) return canAccessCompany(user, client.cnpj);
+  return hasAllCompanyAccess(user) && (client.type === 'pj' || user.role === 'admin');
+}
+
 async function portfolio(store, user, filters, now) {
   const allowed = companyScope(user);
   const totals = Object.fromEntries(statuses.map(status => [status, 0]));
-  if (allowed && !allowed.length && user.role !== 'admin') return { ...pageData([], filters, 'companies'), totals };
+  const includeStandalone = hasAllCompanyAccess(user);
+  if (allowed && !allowed.length && !includeStandalone) return { ...pageData([], filters, 'companies'), totals };
   const scope = allowed === null ? '' : allowed.length ? ' AND c.cnpj IN (' + allowed.map(() => '?').join(',') + ')' : ' AND 1=0';
   // Fetch only the labels and deadlines needed for classification; a source's full export can
   // also include lengthy notes that the portfolio must not load or disclose.
@@ -62,12 +69,12 @@ async function portfolio(store, user, filters, now) {
         THEN s.items_json END AS unaligned_items
       FROM platform_companies c LEFT JOIN platform_client_collected_consultations s
       ON s.company_cnpj=c.cnpj AND s.category IN ('cnds','tributarias') WHERE c.active=1${scope}`, allowed ?? []),
-    user.role === 'admin' ? store.rows(`SELECT id,document_number AS cnpj,COALESCE(legal_name,trade_name,nickname) AS name
+    includeStandalone ? store.rows(`SELECT id,document_number AS cnpj,COALESCE(legal_name,trade_name,nickname) AS name
       FROM platform_client_profiles WHERE active=1 AND client_type='pj' AND fiscal_cnpj IS NULL`) : [],
   ]);
   const groups = new Map();
   for (const row of [...rows, ...standalone]) {
-    if (!visibleIdentity(user, row.id)) continue;
+    if (!visibleIdentity(user, row.id) || !visibleIdentity(user, row.cnpj)) continue;
     if (!groups.has(row.cnpj)) groups.set(row.cnpj, { id: row.id, name: row.name, cnpj: row.cnpj, document: row.cnpj, snapshots: new Map() });
     if (!row.category) continue;
     const labels = jsonValue(row.labels, []), dues = jsonValue(row.dues, []);
@@ -194,7 +201,7 @@ export function createFiscalReader({ clients, certificates, store, adnCollection
     if (!visibleIdentity(user, key)) fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
     if (/^\d{14}$/.test(key) && !canAccessCompany(user, key)) fail(403, 'FORBIDDEN', 'Sem acesso ao Fiscal desta empresa.');
     const client = await clients.get(key);
-    if (!client || !visibleIdentity(user, client.id) || !canAccessCompany(user, client.cnpj)) fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
+    if (!canReadFiscalClient(user, client)) fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
     const cnpj = client.type === 'pj' && /^\d{14}$/.test(client.cnpj ?? '') ? client.cnpj : null;
     if (section === 'collection') {
       if (!adnCollection) fail(503, 'COLLECTION_UNAVAILABLE', 'A coleta não está disponível nesta instalação.');

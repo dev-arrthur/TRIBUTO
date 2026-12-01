@@ -145,7 +145,7 @@ test('dossiês e links públicos respeitam empresa restrita inclusive em víncul
     async execute(sql, values) {
       statements.push({ sql, values });
       if (sql.includes('SELECT link.*')) return [[{ created_by: 'issuer', company_cnpj: companyCnpj }]];
-      if (sql.includes('FROM platform_users WHERE')) return [[{ id: 'issuer', role: 'admin', active: 1 }]];
+      if (sql.includes('FROM platform_users u')) return [[{ id: 'issuer', role: 'admin', active: 1 }]];
       if (sql.includes('FROM platform_companies c')) return [[{ active: 1, restricted: 'protected' }]];
       if (sql.includes('WHERE id = ?')) return [[detail]];
       return [sql.includes('COUNT(*)') ? [{ total: 0 }] : []];
@@ -159,4 +159,43 @@ test('dossiês e links públicos respeitam empresa restrita inclusive em víncul
   await assert.rejects(store.importHistorical(viewer, [{ protocolo: 'historical', dossier: { empresa: { cnpj: companyCnpj } } }]), { status: 403 });
   await assert.rejects(store.publicLink('sample'), { status: 410 });
   await assert.rejects(store.createLink(admin, { companyCnpj, label: 'Restrita', expiresInHours: 1 }), { status: 403 });
+});
+
+test('carteira total consulta dossiês de PJ cadastrada, mantém autoria de links e revalida a carteira do emissor', async () => {
+  const alpha = '12ABC345678901', hidden = '39DEF345678901';
+  const all = { ...member({ 'sucesso-do-cliente': 'edit' }), _id: 'issuer', companyCnpjs: [],
+    companyAccessMode: 'all', visibleCompanyCnpjs: [companyCnpj], visibleStandaloneCnpjs: [alpha], hiddenCompanyDocuments: [hidden] };
+  let mode = 'all', linkCompany = alpha, readCompany = alpha;
+  const captured = [];
+  const pool = { async execute(sql, values) {
+    captured.push({ sql, values });
+    if (sql.includes('SELECT link.*')) return [[{ created_by: all._id, company_cnpj: linkCompany, expires_at: new Date() }]];
+    if (sql.includes('FROM platform_users u')) {
+      assert.ok(sql.includes('company_access_mode'));
+      return [[{ id: all._id, role: 'member', active: 1, company_access_mode: mode, company_cnpjs: '[]', module_grants: JSON.stringify(all.moduleGrants) }]];
+    }
+    if (sql.includes('COALESCE(c.cnpj,p.document_number)')) return [[
+      { client_id: null, cnpj: companyCnpj, document: null }, { client_id: null, cnpj: null, document: alpha },
+      { client_id: 'restricted', cnpj: null, document: hidden },
+    ]];
+    if (sql.includes('SELECT p.active, r.client_id AS restricted')) return [[{ active: 1 }]];
+    if (sql.includes('SELECT COUNT(*) AS total')) return [[{ total: 0 }]];
+    if (sql.includes('dossier_json') && sql.includes('WHERE id = ?')) return [[{ company_cnpj: readCompany, dossier_json: '{}' }]];
+    return [[]];
+  } };
+  const store = createDossierStore({ platformStore: { pool } });
+  await store.list(all);
+  assert.ok(captured.some(({ sql, values }) => sql.includes('FROM platform_dossiers') && sql.includes('company_cnpj IN (?,?)') &&
+    values.includes(companyCnpj) && values.includes(alpha) && !values.includes(hidden)));
+  await store.listLinks(all);
+  assert.match(captured.at(-1).sql, /created_by = \?/);
+  assert.deepEqual(captured.at(-1).values, [companyCnpj, alpha, all._id]);
+  assert.ok(await store.read(all, 'known'));
+  for (readCompany of [hidden, '99XYZ345678901', '12345678910']) await assert.rejects(store.read(all, 'unknown'), { status: 404 });
+  assert.ok((await store.publicLink('known')).expiresAt);
+  linkCompany = '99XYZ345678901';
+  await assert.rejects(store.publicLink('unknown'), { status: 410 });
+  linkCompany = alpha;
+  mode = 'selected';
+  await assert.rejects(store.publicLink('previously-allowed'), { status: 410 });
 });

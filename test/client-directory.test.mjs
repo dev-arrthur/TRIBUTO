@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createClientAdminRouter } from '../src/clients/admin-routes.mjs';
+import { assignmentOptions } from '../src/clients/directory-admin.mjs';
 import { ClientMySqlStore } from '../src/clients/mysql-store.mjs';
 
 const admin = { _id: randomUUID(), active: true, role: 'admin' };
@@ -9,6 +10,28 @@ const member = { _id: randomUUID(), active: true, role: 'member', moduleGrants: 
 const pj = { id: randomUUID(), type: 'pj', cnpj: '11222333000181', document: '11222333000181', active: true };
 const pf = { id: randomUUID(), type: 'pf', cnpj: null, document: '53033330059', active: true };
 const candidate = { id: member._id, name: 'Equipe', has_avatar: 1, module_grants: '{"fiscal":"edit"}', company_cnpjs: JSON.stringify([pj.cnpj]) };
+
+test('candidatos a responsável distinguem carteira, atribuição e bloqueio pela lista da empresa', async () => {
+  const rows = [
+    { ...candidate, id: 'manual', company_access_mode: 'selected' },
+    { ...candidate, id: 'automatico', company_access_mode: 'all', company_cnpjs: '[]' },
+    { ...candidate, id: 'ambos', company_access_mode: 'all' },
+    { ...candidate, id: 'excluido', company_access_mode: 'all', blocked_by_visibility: 1 },
+    { ...candidate, id: 'admin', role: 'admin', company_cnpjs: '[]' },
+  ];
+  const clients = { platformStore: { rows: async (sql, params) => {
+    if (sql.startsWith('SELECT user_id')) return [{ user_id: 'manual' }];
+    assert.match(sql, /v\.user_id=u\.id/);
+    assert.ok([pf.id, pj.id].includes(params[0]));
+    return rows;
+  } } };
+  const options = await assignmentOptions(clients, pj);
+  assert.deepEqual(options.assignedIds, ['manual']);
+  assert.deepEqual(options.portfolioIds, ['manual', 'automatico', 'ambos', 'admin']);
+  assert.equal(options.people.find(p => p.id === 'ambos').companyAccessMode, 'all');
+  assert.equal(options.people.find(p => p.id === 'excluido').blockedByVisibility, true);
+  assert.deepEqual((await assignmentOptions(clients, pf)).portfolioIds, ['automatico', 'ambos', 'admin']);
+});
 function call(router, route, method = 'GET', body = {}, user = admin) {
   return router.handleHttp({ req: { method }, user, route, logger: console, send: (_, status, data) => ({ status, data }),
     readBody: async () => body, requireAdmin: u => { if (u.role !== 'admin') throw Object.assign(new Error(), { status: 403 }); } });

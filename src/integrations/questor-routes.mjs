@@ -1,6 +1,7 @@
 import { ApiError } from '../api/validation.mjs';
 import { visibleIdentity } from '../clients/visibility.mjs';
-import { canAccessCompany, canPerform } from '../platform/policy.mjs';
+import { canReadFiscalClient } from '../clients/fiscal-reader.mjs';
+import { canPerform } from '../platform/policy.mjs';
 import { QUESTOR_MODELS, QUESTOR_PROVIDERS } from './questor-validation.mjs';
 
 const fail = (status, code, message) => { throw new ApiError(status, code, message); };
@@ -49,7 +50,7 @@ export function createQuestorPlatformRouter({ store, clients } = {}) {
     const key = match[1];
     if (!visibleIdentity(user, key)) fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
     const client = await clients.get(key);
-    if (!client || client.active === false || !visibleIdentity(user, client.id) || !visibleIdentity(user, client.document || client.cnpj) || !canAccessCompany(user, client.cnpj)) {
+    if (!client || client.active === false || !canReadFiscalClient(user, client)) {
       fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
     }
     send(res, 200, await store.status(client));

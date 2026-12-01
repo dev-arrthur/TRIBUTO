@@ -78,6 +78,19 @@ test('GOB valida permissão e restrição atual antes de acessar cadastro local 
   assert.equal(upstream, 0);
 });
 
+test('carteira Fiscal total vê o estado de PJ alfanumérica sem autorizar coleta ou leitura de PF', async () => {
+  const client = { ...company, type: 'pj', cnpj: null, document: '12ABC345678901' };
+  const user = { ...member, companyAccessMode: 'all', companyCnpjs: [], visibleCompanyCnpjs: [], moduleGrants: { fiscal: 'manage' } };
+  const router = createGobRouter({ clients: { get: async () => client }, requester: requester(() => assert.fail('Consulta ao provedor')),
+    collection: { status: async () => ({ status: 'unsupported' }), request: () => assert.fail('Coleta fora do escopo') } });
+  assert.deepEqual(await request(router, 'collection', { user }), { status: 'unsupported', canCollect: false });
+  await assert.rejects(request(router, 'collect', { user, method: 'POST' }), { status: 403 });
+  await assert.rejects(request(router, 'collection', { user: { ...user, hiddenCompanyIds: [id] } }), { status: 404 });
+  client.type = 'pf';
+  client.document = '12345678901';
+  await assert.rejects(request(router, 'collection', { user }), { status: 404 });
+});
+
 test('GOB usa documento completo e accountId confirmado para filial, obrigação e paginação', async () => {
   const calls = [];
   const router = createGobRouter({ clients: { get: async () => company }, requester: requester(async (entity, query) => {

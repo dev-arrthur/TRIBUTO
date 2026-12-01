@@ -1,7 +1,7 @@
 import { assertVisibilityMember, visibleIdentity } from './visibility.mjs';
 import { createHash } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
-import { LEVELS, MODULES, grantLevel, canAccessCompany, resourcePermissionsFor } from '../platform/policy.mjs';
+import { LEVELS, MODULES, grantLevel, canAccessCompany, hasAllCompanyAccess, resourcePermissionsFor } from '../platform/policy.mjs';
 
 export const responsibilitySchema = `CREATE TABLE IF NOT EXISTS platform_client_responsibles (
   client_id CHAR(36) NOT NULL, user_id CHAR(36) NOT NULL,
@@ -25,22 +25,23 @@ export function requireDirectoryPermission(user, permission) {
 }
 
 export function canSeeDirectoryClient(user, client) {
-  if (!client || !visibleIdentity(user, client.id) || !visibleIdentity(user, client.document)) return false;
-  return user?.role === 'admin' || (client.cnpj && canAccessCompany(user, client.cnpj))
+  if (!user?.active || !client || !visibleIdentity(user, client.id) || !visibleIdentity(user, client.document || client.cnpj)) return false;
+  return (client.cnpj ? canAccessCompany(user, client.cnpj) : hasAllCompanyAccess(user))
     || (client.responsibles || []).some(person => person.id === user?._id);
 }
 
 export async function requireDirectoryClient(clients, user, client, connection) {
   const missing = () => { throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.'); };
-  if (!client || !visibleIdentity(user, client.id) || !visibleIdentity(user, client.document)) missing();
+  if (!user?.active || !client || !visibleIdentity(user, client.id) || !visibleIdentity(user, client.document || client.cnpj)) missing();
   if (connection) await assertVisibilityMember(connection, client.id, user._id);
   if (user.role === 'admin') return client;
   const db = connection || clients.pool;
   let viewer = user;
   if (connection) {
-    const [[actor]] = await db.execute('SELECT active,company_cnpjs FROM platform_users WHERE id=? LOCK IN SHARE MODE', [user._id]);
+    const [[actor]] = await db.execute('SELECT active,company_cnpjs,company_access_mode FROM platform_users WHERE id=? LOCK IN SHARE MODE', [user._id]);
     if (!Number(actor?.active)) missing();
-    viewer = { ...user, companyCnpjs: typeof actor.company_cnpjs === 'string' ? JSON.parse(actor.company_cnpjs) : actor.company_cnpjs };
+    viewer = { ...user, companyAccessMode: actor.company_access_mode ?? 'selected',
+      companyCnpjs: typeof actor.company_cnpjs === 'string' ? JSON.parse(actor.company_cnpjs) : actor.company_cnpjs };
   }
   if (canSeeDirectoryClient(viewer, client)) return client;
   const [[assigned]] = await db.execute('SELECT user_id FROM platform_client_responsibles WHERE client_id=? AND user_id=?'
@@ -85,16 +86,24 @@ export async function listDirectory(clients, user) {
 
 export async function assignmentOptions(clients, client) {
   const [people, stored] = await Promise.all([
-    clients.platformStore.rows('SELECT ' + peopleColumns + ',u.company_cnpjs FROM ' + peopleTables + ' WHERE ' + activePeople + ' ORDER BY u.name,u.id'),
+    clients.platformStore.rows('SELECT ' + peopleColumns + ',u.role,u.company_access_mode,u.company_cnpjs,'
+      + ' (r.client_id IS NOT NULL AND v.user_id IS NULL) AS blocked_by_visibility FROM ' + peopleTables
+      + ' LEFT JOIN platform_client_restrictions r ON r.client_id=?'
+      + ' LEFT JOIN platform_client_visibility_members v ON v.client_id=r.client_id AND v.user_id=u.id'
+      + ' WHERE ' + activePeople + ' ORDER BY u.name,u.id', [client.id]),
     clients.platformStore.rows('SELECT user_id FROM platform_client_responsibles WHERE client_id=?', [client.id]),
   ]);
   const activeIds = new Set(people.map(row => row.id));
   const storedIds = stored.map(row => row.user_id);
-  return { people: people.map(employee), assignedIds: storedIds.filter(id => activeIds.has(id)), revision: revision(storedIds),
-    portfolioIds: client.cnpj ? people.filter(row => {
-      const portfolio = typeof row.company_cnpjs === 'string' ? JSON.parse(row.company_cnpjs) : row.company_cnpjs;
-      return portfolio?.includes(client.cnpj);
-    }).map(row => row.id) : [] };
+  const portfolioIds = [];
+  const candidates = people.map(row => {
+    const all = hasAllCompanyAccess({ role: row.role, active: true, companyAccessMode: row.company_access_mode });
+    const explicit = typeof row.company_cnpjs === 'string' ? JSON.parse(row.company_cnpjs) : row.company_cnpjs;
+    const blockedByVisibility = Boolean(Number(row.blocked_by_visibility));
+    if (!blockedByVisibility && (all || (client.cnpj && explicit?.includes(client.cnpj)))) portfolioIds.push(row.id);
+    return { ...employee(row), companyAccessMode: all ? 'all' : 'selected', blockedByVisibility };
+  });
+  return { people: candidates, assignedIds: storedIds.filter(id => activeIds.has(id)), revision: revision(storedIds), portfolioIds };
 }
 
 export async function saveAssignments(clients, client, { ids, expected }, actorId) {

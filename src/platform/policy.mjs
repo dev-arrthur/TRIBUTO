@@ -131,13 +131,22 @@ export function capabilitiesFor(user) {
     [id, Object.fromEntries(actions.map(action => [action, canPerform(user, id, action)]))]));
 }
 
+export function hasAllCompanyAccess(user) {
+  return Boolean(user?.active && (user.role === 'admin' || user.companyAccessMode === 'all'));
+}
+
 export function companyScope(user) {
   if (!user?.active) return [];
-  return user.role === 'admin' ? user.visibleCompanyCnpjs ?? null : (user.companyCnpjs ?? []).filter(cnpj => !user.hiddenCompanyCnpjs?.includes(cnpj));
+  if (user.role === 'admin') return user.visibleCompanyCnpjs ?? null;
+  const allowed = user.companyAccessMode === 'all' ? user.visibleCompanyCnpjs : user.companyCnpjs;
+  return (allowed ?? []).filter(cnpj => !user.hiddenCompanyCnpjs?.includes(cnpj));
 }
 
 export function canAccessCompany(user, cnpj) {
-  return Boolean(user?.active && !user.hiddenCompanyCnpjs?.includes(cnpj) && (user.role === 'admin' || user.companyCnpjs?.includes(cnpj)));
+  if (!user?.active || user.hiddenCompanyCnpjs?.includes(cnpj)) return false;
+  if (user.role === 'admin') return true;
+  const allowed = user.companyAccessMode === 'all' ? user.visibleCompanyCnpjs : user.companyCnpjs;
+  return Boolean(cnpj && allowed?.includes(cnpj));
 }
 
 export const INTERNAL_WORK_ITEM_MODULES = Object.freeze(MODULES.map(module => module.id));
@@ -155,6 +164,7 @@ export function publicUser(user) {
   if (!user) return null;
   const { _id, name, username, email, role, active, companyCnpjs, moduleGrants, createdAt } = user;
   return { id: _id, name, ...(username ? { username } : {}), email, role, active, accessPending: user.accessPending ?? !hasLoginCredentials(user),
+    companyAccessMode: user.companyAccessMode === 'all' ? 'all' : 'selected',
     companyCnpjs: companyCnpjs || [], moduleGrants: moduleGrants || {}, resourceGrants: user.resourceGrants || {}, createdAt,
     tenureYears: user.tenureYears ?? completedTenureYears(user.admissionDate) };
 }

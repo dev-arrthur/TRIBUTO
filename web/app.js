@@ -5,7 +5,7 @@ import { mountFiscalDashboard } from './fiscal-dashboard.js';
 import { mountSupportTickets } from './support-tickets.js';
 import { mountPortal, setChatNotification } from './portal.js';
 import { crmSectionFromQuery, mountSectorNavigation } from './sectors.js';
-import { latestAdmissionDate, mountUserWizard, showRoleGrantOptions } from './user-wizard.js';
+import { latestAdmissionDate, mountCompanyPortfolio, mountUserWizard, showRoleGrantOptions } from './user-wizard.js';
 import { mountSuccessOverview } from './customer-success.js';
 import { mountSectorTasks } from './sector-tasks.js';
 import { MARKETING_TASK_STATUSES, mountMarketingTasks } from './marketing-tasks.js';
@@ -1332,21 +1332,6 @@ function fillCompanySelect(select, allOption) {
   for (const company of state.companies) select.append(new Option(`${company.name} · ${cnpjLabel(company.cnpj)}`, company.cnpj));
   if (old && state.companies.some((company) => company.cnpj === old)) select.value = old;
 }
-function fillUserCompanyOptions(target = $('userCompanyOptions'), showEmpty = true) {
-  const checked = new Set([...target.querySelectorAll('input:checked')].map(input => input.value));
-  target.replaceChildren();
-  if (!state.companies.length && showEmpty) return target.append(node('small', '', 'Cadastre empresas antes de atribuir a carteira.'));
-  for (const company of state.companies) {
-    const label = node('label');
-    const input = node('input');
-    input.type = 'checkbox';
-    input.name = 'companyCnpjs';
-    input.value = company.cnpj;
-    input.checked = checked.has(company.cnpj);
-    label.append(input, node('span', '', `${company.name} · ${cnpjLabel(company.cnpj)}`));
-    target.append(label);
-  }
-}
 function fillAgentCompanyOptions() {
   const target = $('agentCompanyOptions');
   target.replaceChildren();
@@ -1384,12 +1369,8 @@ async function loadCompanies() {
   }
   for (const id of ['workItemCompany', 'fiscalCompanyFilter', 'fiscalWorkCompany']) fillCompanySelect($(id), id !== 'workItemCompany');
   for (const label of $('fiscalWorkList').querySelectorAll('[data-company-name]')) label.textContent = companyName(label.dataset.companyName);
-  fillUserCompanyOptions();
-  if ($('userWizardDialog').open) {
-    const options = $('newUserCompanyOptions');
-    fillUserCompanyOptions(options, false);
-    options.dispatchEvent(new Event('change'));
-  }
+  if ($('userDialog').open) editPortfolio.render();
+  if ($('userWizardDialog').open) newPortfolio.render();
   fillAgentCompanyOptions();
 }
 function clientDocumentKind(client) {
@@ -1613,7 +1594,7 @@ function renderClientAccess() {
   const { fiscal, key, members } = activeClient;
   if (!fiscal) { empty.hidden = true; return; }
   const filter = $('clientAccessSearch').value.trim().toLocaleLowerCase('pt-BR');
-  const eligible = members.filter(member => member.active || member.hasAccess);
+  const eligible = members.filter(member => member.active || (member.hasExplicitAccess ?? member.hasAccess));
   const visible = eligible.filter(member => `${member.name} ${member.email || ''}`.toLocaleLowerCase('pt-BR').includes(filter));
   empty.textContent = eligible.length ? 'Nenhuma pessoa encontrada.' : 'Nenhum membro disponível para vincular à carteira.';
   empty.hidden = visible.length > 0;
@@ -1625,39 +1606,42 @@ function renderClientAccess() {
     info.append(appendPersonName(node('strong'), member.name, member.tenureYears, member.id));
     if (member.email) info.append(node('small', '', member.email));
     if (!member.active) info.append(node('small', '', 'Usuário inativo'));
+    const inherited = member.companyAccessMode === 'all';
+    const explicit = member.hasExplicitAccess ?? member.hasAccess;
+    info.append(node('small', '', inherited ? 'Carteira de todas as empresas' : (explicit ? 'Empresa selecionada na carteira' : 'Fora da carteira')));
     main.append(profileTrigger(node('span', 'row-avatar', initials(member.name)),member), info);
+    row.append(main);
+    target.append(row);
+    if (inherited || !canResource('clients', 'edit')) continue;
     const action = node('button', 'button button-quiet');
     action.type = 'button';
-    const updateActionLabel = () => {
-      action.textContent = member.hasAccess ? 'Revogar acesso' : 'Conceder acesso';
-      action.setAttribute('aria-label', `${action.textContent} ${member.hasAccess ? 'de' : 'para'} ${member.name}`);
-    };
-    updateActionLabel();
+    action.textContent = explicit ? 'Revogar acesso' : 'Conceder acesso';
+    action.setAttribute('aria-label', `${action.textContent} ${explicit ? 'de' : 'para'} ${member.name}`);
     action.addEventListener('click', async () => {
       const entry = activeClient;
       if (!clientIsVisible(key) || !entry?.members.includes(member) || member.busy) return;
       member.busy = true;
       withBusy(action, true, 'Salvando…');
       try {
-        const data = await request(`/companies/${fiscal}/access/${member.id}`, { method: 'PATCH', body: { hasAccess: !member.hasAccess } });
-        member.hasAccess = data.hasAccess;
+        const data = await request(`/companies/${fiscal}/access/${member.id}`, { method: 'PATCH', body: { hasAccess: !explicit } });
+        member.hasExplicitAccess = data.hasAccess;
+        member.hasAccess = member.active && data.hasAccess;
         if (clientIsVisible(key) && activeClient === entry) {
-          $('clientAccessFeedback').textContent = `${member.hasAccess ? 'Acesso concedido a' : 'Acesso revogado de'} ${member.name}.`;
+          $('clientAccessFeedback').textContent = `${data.hasAccess ? 'Acesso concedido a' : 'Acesso revogado de'} ${member.name}.`;
         }
-      } catch (error) { displayError(error); }
+      } catch (error) {
+        if (clientIsVisible(key) && activeClient === entry) {
+          displayError(error);
+          if ([403, 404, 409].includes(error.status)) await loadClientDetail(key);
+        }
+      }
       finally {
         member.busy = false;
-        withBusy(action, false);
-        updateActionLabel();
-        if (clientIsVisible(key) && activeClient === entry) {
-          if (!action.isConnected || !member.active) renderClientAccess();
-          else renderClientAccessCount();
-        }
+        if (clientIsVisible(key) && activeClient === entry) renderClientAccess();
       }
     });
     action.disabled = Boolean(member.busy);
-    row.append(main, action);
-    target.append(row);
+    row.append(action);
   }
 }
 
@@ -1781,7 +1765,10 @@ async function loadUsers() {
     side.append(node('strong', '', user.role === 'admin' ? 'Administrador' : 'Membro'));
     if (user.accessPending) side.append(node('span', 'status-pill status-warning', 'Acesso pendente'));
     const grants = Object.entries(user.moduleGrants || {}).filter(([, value]) => value).map(([key]) => allModules.find((module) => module.id === key)?.label || key);
-    side.append(node('small', '', `${grants.length} módulos · ${user.companyCnpjs?.length || 0} empresas`));
+    const companyCount = user.companyCnpjs?.length || 0;
+    const portfolioLabel = user.role === 'admin' || user.companyAccessMode === 'all' ? 'Todas as empresas'
+      : companyCount ? 'Carteira de ' + companyCount + (companyCount === 1 ? ' empresa' : ' empresas') : 'Carteira sem empresas';
+    side.append(node('small', '', `${grants.length} módulos · ${portfolioLabel}`));
     const edit = node('button', 'text-button', 'Editar acesso');
     edit.type = 'button';
     edit.addEventListener('click', () => openUserDialog(user));
@@ -1850,7 +1837,7 @@ function updateGrantEditorRole() {
 function openUserDialog(user) {
   const form = $('userForm');
   form.reset();
-  fillUserCompanyOptions();
+  editPortfolio.reset(user);
   form.dataset.editId = user.id;
   $('userActive').checked = user.active !== false;
   formError('userError', '');
@@ -1868,7 +1855,6 @@ function openUserDialog(user) {
     ? `O usuário ${user.username} pode entrar após a definição da senha e a ativação do acesso.`
     : 'Para ativar o acesso, informe um e-mail e defina uma senha, caso ainda faltem.';
   $('userRole').value = user.role === 'admin' ? 'admin' : 'member';
-  for (const input of form.querySelectorAll('input[name="companyCnpjs"]')) input.checked = user.companyCnpjs?.includes(input.value) || false;
   renderUserGrants(user);
   renderResourceGrants($('userResourceGrantOptions'), user.resourceGrants);
   updateGrantEditorRole();
@@ -1891,11 +1877,11 @@ async function saveUserAccess(event) {
   const editId = form.dataset.editId;
   if (!editId) return;
   const moduleGrants = readUserGrants(form);
-  const companyCnpjs = [...form.querySelectorAll('input[name="companyCnpjs"]:checked')].map((input) => input.value);
+  const companyAccess = $('userRole').value === 'admin' ? {} : editPortfolio.changes();
   const button = event.submitter || form.querySelector('[type="submit"]');
   withBusy(button, true);
   try {
-    const body = { name: $('userName').value.trim(), role: $('userRole').value, active: $('userActive').checked, companyCnpjs, moduleGrants, resourceGrants: readResourceGrants($('userResourceGrantOptions')) };
+    const body = { name: $('userName').value.trim(), role: $('userRole').value, active: $('userActive').checked, ...companyAccess, moduleGrants, resourceGrants: readResourceGrants($('userResourceGrantOptions')) };
     const admissionDate = $('userAdmissionDate');
     if (admissionDate.value !== admissionDate.dataset.originalValue) body.admissionDate = admissionDate.value || null;
     if (!$('userEmail').readOnly) {
@@ -1917,7 +1903,12 @@ async function saveUserAccess(event) {
     form.dataset.editId = '';
     await loadUsers();
     notice(user.accessPending ? 'Cadastro atualizado. O acesso continua pendente.' : 'Acesso atualizado.');
-  } catch (error) { formError('userError', error.message); }
+  } catch (error) {
+    if (error.code === 'STALE_COMPANY_ACCESS') {
+      formError('userError', 'Outra pessoa atualizou esta carteira. Feche o formulário e reabra o acesso para conferir as empresas antes de salvar.');
+      await loadUsers().catch(displayError);
+    } else formError('userError', error.message);
+  }
   finally { withBusy(button, false); }
 }
 function renderAgentHealth() {
@@ -2356,7 +2347,7 @@ function setupEvents() {
     request,
     renderGrants: target => renderUserGrants(null, target),
     readGrants: readUserGrants,
-    renderCompanies: target => fillUserCompanyOptions(target, false),
+    portfolio: newPortfolio,
     onCreated: user => {
       const username = user?.username;
       notice(user?.accessPending ? 'Cadastro salvo. O acesso fica pendente até você completar os dados de entrada.'
@@ -2438,6 +2429,8 @@ const companyDirectory = mountCompanyDirectory({
     }
   },
 });
+const editPortfolio = mountCompanyPortfolio('user', () => state.companies, cnpjLabel);
+const newPortfolio = mountCompanyPortfolio('newUser', () => state.companies, cnpjLabel);
 setupEvents();
 const sectorNavigation = mountSectorNavigation();
 const tickets = mountSupportTickets({ root: $('supportTicketsView'), request });

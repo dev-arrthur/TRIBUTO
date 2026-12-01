@@ -515,7 +515,7 @@
             </section>
             <div id="clientProfile"></div>
             <section id="clientStaffPortfolio" class="surface client-access" aria-labelledby="clientAccessHeading">
-              <div class="surface-header"><div><h2 id="clientAccessHeading">Acessos à empresa</h2><p>Vincule membros à carteira da empresa. Cada pessoa usa as permissões dos seus módulos.</p></div><span id="clientAccessCount" class="list-count"></span></div>
+              <div class="surface-header"><div><h2 id="clientAccessHeading">Acessos à empresa</h2><p>Consulte quem pode acessar esta empresa e gerencie os vínculos das carteiras individuais.</p></div><span id="clientAccessCount" class="list-count"></span></div>
               <div class="list-toolbar"><label class="search-field"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Buscar pessoas</span><input id="clientAccessSearch" type="search" placeholder="Buscar por nome ou e-mail" autocomplete="off"></label></div>
               <ul id="clientAccessList" class="list-content client-access-list"></ul>
               <p id="clientAccessEmpty" class="client-access-empty" hidden></p>
@@ -578,7 +578,24 @@
       <p id="userFullAccessNote" class="muted" hidden>Os honorários exigem uma permissão explícita da Diretoria, inclusive para administradores.</p>
       <fieldset id="userModuleGrants" class="access-fieldset"><legend>Permissões por módulo</legend><div id="userGrantOptions" class="grant-grid"></div></fieldset>
       <fieldset class="access-fieldset"><legend>Acessos por submódulo</legend><p class="muted">A visualização libera a entrada no submódulo. As demais ações valem para a carteira autorizada.</p><div id="userResourceGrantOptions" class="grant-grid"></div></fieldset>
-      <fieldset id="userCompanyGrants" class="access-fieldset"><legend>Empresas permitidas</legend><div id="userCompanyOptions" class="checkbox-grid"></div><small>Para membros, selecione as empresas da carteira.</small></fieldset>
+      <fieldset id="userCompanyGrants" class="access-fieldset"><legend>Carteira</legend>
+            <fieldset class="portfolio-mode">
+              <legend>Visibilidade das empresas</legend>
+              <label><input id="userCompanyAccessSelected" type="radio" name="userCompanyAccessMode" value="selected" checked> Escolher empresas</label>
+              <label><input id="userCompanyAccessAll" type="radio" name="userCompanyAccessMode" value="all" aria-describedby="userCompanyScopeHint"> Todas as empresas</label>
+            </fieldset>
+            <p id="userCompanyScopeHint" class="portfolio-hint">A opção “Todas as empresas” inclui os cadastros atuais e futuros. Empresas restritas exigem liberação na regra de visibilidade da própria empresa. As permissões dos módulos definem as ações disponíveis.</p>
+            <div id="userManualCompanies">
+              <div class="user-wizard-portfolio-tools"><div class="field"><label for="userCompanySearch" class="sr-only">Buscar empresa da carteira</label><input id="userCompanySearch" type="search" placeholder="Buscar empresa por nome ou CNPJ"></div><output id="userCompanyCount" aria-live="polite"></output></div>
+              <div id="userCompanyOptions" class="checkbox-grid user-wizard-companies"></div>
+              <p id="userNoCompanies" class="portfolio-hint" hidden></p>
+              <div id="userCompanyPager" class="portfolio-pager" hidden>
+                <button id="userCompaniesPrev" class="button button-quiet" type="button">Anterior</button>
+                <span id="userCompanyPage" aria-live="polite"></span>
+                <button id="userCompaniesNext" class="button button-quiet" type="button">Próxima</button>
+              </div>
+            </div>
+      </fieldset>
       <p id="userError" class="form-message" role="alert" hidden></p>
       <div class="dialog-actions"><button type="button" class="button button-quiet close-dialog">Cancelar</button><button type="submit" class="button button-primary">Salvar alterações</button></div>
     </form>
@@ -630,12 +647,24 @@
         </section>
         <section class="user-wizard-step" aria-labelledby="userWizardPortfolioTitle" hidden>
           <h3 id="userWizardPortfolioTitle" tabindex="-1">Dados de carteira</h3>
-          <p class="user-wizard-note" id="newUserPortfolioNote" hidden>O administrador tem acesso a todas as empresas.</p>
+          <p class="user-wizard-note" id="newUserPortfolioNote" hidden>O perfil de administrador abrange as empresas atuais e futuras, respeitando as regras de visibilidade de cada empresa.</p>
           <div id="newUserPortfolio">
-            <p>Selecione as empresas da carteira. Você pode criar o acesso sem vincular empresas.</p>
-            <div class="user-wizard-portfolio-tools"><div class="field"><label for="newUserCompanySearch" class="sr-only">Buscar empresa da carteira</label><input id="newUserCompanySearch" type="search" placeholder="Buscar empresa por nome ou CNPJ"></div><output id="newUserCompanyCount" aria-live="polite">0 selecionadas</output></div>
-            <div id="newUserCompanyOptions" class="checkbox-grid user-wizard-companies"></div>
-            <p id="newUserNoCompanies" class="user-wizard-note" hidden></p>
+            <fieldset class="portfolio-mode">
+              <legend>Visibilidade das empresas</legend>
+              <label><input id="newUserCompanyAccessSelected" type="radio" name="newUserCompanyAccessMode" value="selected" checked> Escolher empresas</label>
+              <label><input id="newUserCompanyAccessAll" type="radio" name="newUserCompanyAccessMode" value="all" aria-describedby="newUserCompanyScopeHint"> Todas as empresas</label>
+            </fieldset>
+            <p id="newUserCompanyScopeHint" class="portfolio-hint">A opção “Todas as empresas” inclui os cadastros atuais e futuros. Empresas restritas exigem liberação na regra de visibilidade da própria empresa. As permissões dos módulos definem as ações disponíveis.</p>
+            <div id="newUserManualCompanies">
+              <div class="user-wizard-portfolio-tools"><div class="field"><label for="newUserCompanySearch" class="sr-only">Buscar empresa da carteira</label><input id="newUserCompanySearch" type="search" placeholder="Buscar empresa por nome ou CNPJ"></div><output id="newUserCompanyCount" aria-live="polite"></output></div>
+              <div id="newUserCompanyOptions" class="checkbox-grid user-wizard-companies"></div>
+              <p id="newUserNoCompanies" class="portfolio-hint" hidden></p>
+              <div id="newUserCompanyPager" class="portfolio-pager" hidden>
+                <button id="newUserCompaniesPrev" class="button button-quiet" type="button">Anterior</button>
+                <span id="newUserCompanyPage" aria-live="polite"></span>
+                <button id="newUserCompaniesNext" class="button button-quiet" type="button">Próxima</button>
+              </div>
+            </div>
           </div>
         </section>
         <section class="user-wizard-step" aria-labelledby="userWizardCredentialsTitle" hidden>

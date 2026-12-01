@@ -130,18 +130,27 @@ export class ClientMySqlStore {
     return rows.filter(row => visibleIdentity(user, row.id)).map(clientSummary);
   }
 
-  async shareTargets({ id, query, allowedCnpjs, hiddenCompanyIds = [], limit, offset }) {
+  async shareTargets({ id, query, allowedCnpjs, standalone = allowedCnpjs === null ? 'all' : 'none',
+    responsibleUserId, hiddenCompanyIds = [], limit, offset }) {
     const params = [];
-    const linked = 'SELECT company.id, company.name, company.cnpj, profile.nickname, profile.trade_name, company.cnpj AS document FROM platform_companies company LEFT JOIN platform_client_profiles profile ON profile.fiscal_cnpj=company.cnpj';
-    const standalone = 'SELECT id, COALESCE(legal_name,trade_name,nickname) AS name, NULL AS cnpj, nickname, trade_name, document_number AS document FROM platform_client_profiles WHERE fiscal_cnpj IS NULL';
-    let records = linked;
-    if (allowedCnpjs === null) records += ' UNION ALL ' + standalone;
-    else {
-      if (!allowedCnpjs.length) return [];
-      records += ' WHERE company.cnpj IN (' + allowedCnpjs.map(() => '?').join(',') + ')';
+    let records = "SELECT company.id, company.name, company.cnpj, profile.nickname, profile.trade_name, company.cnpj AS document, 'pj' AS client_type FROM platform_companies company LEFT JOIN platform_client_profiles profile ON profile.fiscal_cnpj=company.cnpj";
+    if (standalone !== 'none' || responsibleUserId) {
+      records += ' UNION ALL SELECT id, COALESCE(legal_name,trade_name,nickname), NULL, nickname, trade_name, document_number, client_type FROM platform_client_profiles WHERE fiscal_cnpj IS NULL';
+    }
+    const scope = [];
+    if (allowedCnpjs === null) scope.push('cnpj IS NOT NULL');
+    else if (allowedCnpjs.length) {
+      scope.push('cnpj IN (' + allowedCnpjs.map(() => '?').join(',') + ')');
       params.push(...allowedCnpjs);
     }
-    const filters = [];
+    if (standalone === 'all') scope.push('cnpj IS NULL');
+    if (standalone === 'pj') scope.push("(cnpj IS NULL AND client_type='pj')");
+    if (responsibleUserId) {
+      scope.push('EXISTS (SELECT 1 FROM platform_client_responsibles a WHERE a.client_id=searchable.id AND a.user_id=?)');
+      params.push(responsibleUserId);
+    }
+    if (!scope.length) return [];
+    const filters = ['(' + scope.join(' OR ') + ')'];
     if (hiddenCompanyIds.length) {
       filters.push('id NOT IN (' + hiddenCompanyIds.map(() => '?').join(',') + ')');
       params.push(...hiddenCompanyIds);
@@ -274,11 +283,11 @@ export class ClientMySqlStore {
     return standalone ? clientDetail(standalone) : null;
   }
 
-  async updatePortalModules(id, modules, actorId) {
+  async updatePortalModules(id, modules, actorId, verifyScope = connection => assertVisibilityMember(connection, id, actorId)) {
     return this.platformStore.transaction(async connection => {
       const client = await this.find(connection, id, true, true);
       if (!client) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
-      await assertVisibilityMember(connection, id, actorId);
+      await verifyScope(connection, client);
       if (client.profileComplete) {
         const [[profile]] = await connection.execute('SELECT detail_json FROM platform_client_profiles WHERE id=? FOR UPDATE', [client.id]);
         const details = detailsOf(profile);

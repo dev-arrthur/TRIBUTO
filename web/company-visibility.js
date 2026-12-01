@@ -122,7 +122,7 @@ export function mountCompanyVisibility({ host, request, isAdmin, onSaved, onSess
     function editor(rule, path) {
       const form = element('form', null, 'visibility-content');
       const mode = element('select');
-      mode.add(new Option('Acesso conforme as permissões do módulo', 'shared'));
+      mode.add(new Option('Aplicar a carteira e as permissões de cada pessoa', 'shared'));
       mode.add(new Option('Somente os participantes selecionados', 'restricted'));
       mode.value = rule.restricted ? 'restricted' : 'shared';
       const members = element('section', null, 'visibility-content');
@@ -142,7 +142,8 @@ export function mountCompanyVisibility({ host, request, isAdmin, onSaved, onSess
       function describe() {
         count.textContent = selection.size === 0
           ? 'Sem participantes. Ao salvar, a ficha ficará oculta para todos, inclusive administradores.'
-          : selection.size + (selection.size === 1 ? ' participante selecionado.' : ' participantes selecionados.') + ' O acesso depende também da carteira e das permissões do módulo.';
+          : selection.size + (selection.size === 1 ? ' participante selecionado.' : ' participantes selecionados.')
+            + ' Esta lista também se aplica a administradores e a quem tem a carteira de todas as empresas. As permissões de cada área continuam valendo.';
       }
       function displayMembers() {
         list.replaceChildren();

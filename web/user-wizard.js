@@ -35,7 +35,99 @@ function latestBirthDate(today) {
   return date.toISOString().slice(0, 10);
 }
 
-export function mountUserWizard({ request, renderGrants, readGrants, renderCompanies, onCreated }) {
+export function mountCompanyPortfolio(prefix, companies, formatCnpj) {
+  const field = suffix => document.getElementById(prefix + suffix);
+  const selectedMode = field('CompanyAccessSelected');
+  const allMode = field('CompanyAccessAll');
+  const search = field('CompanySearch');
+  const list = field('CompanyOptions');
+  const pageSize = 40;
+  let page = 1;
+  let original = { companyAccessMode: 'selected', companyCnpjs: [] };
+  let selected = new Set();
+
+  function countSelected() {
+    field('CompanyCount').textContent = selected.size === 1 ? '1 selecionada' : selected.size + ' selecionadas';
+  }
+
+  function render() {
+    const manual = !allMode.checked;
+    field('ManualCompanies').hidden = !manual;
+    if (!manual) return;
+    const term = searchText(search.value.trim());
+    const documentSearch = /^[\d./\s-]+$/.test(term) ? digits(term) : '';
+    const matches = companies().filter(company => searchText(company.name || '').includes(term) ||
+      (documentSearch && company.cnpj.includes(documentSearch)));
+    const pages = Math.max(1, Math.ceil(matches.length / pageSize));
+    page = Math.min(page, pages);
+    const start = (page - 1) * pageSize;
+    list.replaceChildren();
+    for (const company of matches.slice(start, start + pageSize)) {
+      const row = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.name = 'companyCnpjs';
+      input.value = company.cnpj;
+      input.checked = selected.has(company.cnpj);
+      const name = document.createElement('span');
+      name.textContent = company.name + ' · ' + formatCnpj(company.cnpj);
+      row.append(input, name);
+      list.append(row);
+    }
+    countSelected();
+    const empty = field('NoCompanies');
+    empty.hidden = matches.length > 0;
+    empty.textContent = term ? 'Nenhuma empresa corresponde à busca.' : 'Nenhuma empresa disponível para seleção.';
+    field('CompanyPager').hidden = pages < 2;
+    field('CompanyPage').textContent = 'Página ' + page + ' de ' + pages;
+    field('CompaniesPrev').disabled = page === 1;
+    field('CompaniesNext').disabled = page >= pages;
+  }
+
+  function reset(user) {
+    original = { companyAccessMode: user?.companyAccessMode === 'all' ? 'all' : 'selected', companyCnpjs: [...(user?.companyCnpjs || [])] };
+    selected = new Set(original.companyCnpjs);
+    allMode.checked = original.companyAccessMode === 'all';
+    selectedMode.checked = !allMode.checked;
+    search.value = '';
+    page = 1;
+    render();
+  }
+
+  function value() {
+    return { companyAccessMode: allMode.checked ? 'all' : 'selected', companyCnpjs: [...selected] };
+  }
+
+  function changes() {
+    const current = value();
+    const fields = {};
+    if (current.companyAccessMode !== original.companyAccessMode) fields.companyAccessMode = current.companyAccessMode;
+    if (selected.size !== original.companyCnpjs.length || original.companyCnpjs.some(cnpj => !selected.has(cnpj))) fields.companyCnpjs = current.companyCnpjs;
+    if ('companyAccessMode' in fields || 'companyCnpjs' in fields) fields.expectedCompanyAccess = original;
+    return fields;
+  }
+
+  selectedMode.addEventListener('change', render);
+  allMode.addEventListener('change', render);
+  function goToPage(nextPage) {
+    page = Math.max(1, nextPage);
+    list.scrollTop = 0;
+    render();
+  }
+  search.addEventListener('input', () => goToPage(1));
+  list.addEventListener('change', event => {
+    const input = event.target;
+    if (input?.name !== 'companyCnpjs') return;
+    if (input.checked) selected.add(input.value);
+    else selected.delete(input.value);
+    countSelected();
+  });
+  field('CompaniesPrev').addEventListener('click', () => goToPage(page - 1));
+  field('CompaniesNext').addEventListener('click', () => goToPage(page + 1));
+  return { reset, render, value, changes };
+}
+
+export function mountUserWizard({ request, renderGrants, readGrants, portfolio, onCreated }) {
   const id = value => document.getElementById(value);
   const dialog = id('userWizardDialog');
   const form = id('userWizardForm');
@@ -48,8 +140,6 @@ export function mountUserWizard({ request, renderGrants, readGrants, renderCompa
   const fields = Object.fromEntries(['FirstName', 'LastName', 'Cpf', 'BirthDate', 'AdmissionDate', 'Email', 'Phone', 'HasChildren', 'ChildrenCount', 'Cep', 'Street', 'Neighborhood', 'AddressNumber', 'Role', 'Username', 'AccessEmail', 'Password'].map(name => [name, id(`newUser${name}`)]));
   const cepStatus = id('newUserCepStatus');
   const cepButton = id('newUserSearchCep');
-  const companySearch = id('newUserCompanySearch');
-  const companyOptions = id('newUserCompanyOptions');
   const accessPending = id('newUserAccessPending');
   const addressFields = [['street', fields.Street], ['neighborhood', fields.Neighborhood]];
   let step = 0, saving = false, cepRequest = 0, resolvedCep = '', editedAccessEmail = false;
@@ -99,24 +189,6 @@ export function mountUserWizard({ request, renderGrants, readGrants, renderCompa
     showRoleGrantOptions(id('newUserGrantOptions'), administrator);
     id('newUserPortfolioNote').hidden = !administrator;
     id('newUserPortfolio').hidden = administrator;
-  }
-
-  function filterCompanies() {
-    const query = searchText(companySearch.value.trim());
-    const numericQuery = /^[\d./\s-]+$/.test(query) ? digits(query) : '';
-    const choices = [...companyOptions.querySelectorAll('label')];
-    let visible = 0, selected = 0;
-    for (const label of choices) {
-      const checkbox = label.querySelector('input');
-      const match = searchText(label.textContent).includes(query) || (numericQuery && checkbox.value.includes(numericQuery));
-      label.hidden = !match;
-      if (match) visible++;
-      if (checkbox.checked) selected++;
-    }
-    const empty = id('newUserNoCompanies');
-    empty.hidden = visible > 0;
-    empty.textContent = choices.length ? 'Nenhuma empresa corresponde à busca.' : 'Nenhuma empresa cadastrada.';
-    id('newUserCompanyCount').textContent = selected === 1 ? '1 selecionada' : `${selected} selecionadas`;
   }
 
   async function lookupCep() {
@@ -193,13 +265,13 @@ export function mountUserWizard({ request, renderGrants, readGrants, renderCompa
     const moduleGrants = role === 'admin'
       ? (selections.diretoria ? { diretoria: selections.diretoria } : {})
       : selections;
-    const companyCnpjs = role === 'admin' ? [] : [...companyOptions.querySelectorAll('input:checked')].map(input => input.value);
+    const companyAccess = role === 'admin' ? {} : portfolio.value();
     showError();
     toggleSaving(true);
     let created;
     const email = fields.AccessEmail.value.trim().toLowerCase();
     const password = fields.Password.value;
-    const body = { ...(email ? { email } : {}), ...(password ? { password } : {}), role, companyCnpjs, moduleGrants, resourceGrants: readResourceGrants(id('newUserResourceGrantOptions')), profile };
+    const body = { ...(email ? { email } : {}), ...(password ? { password } : {}), role, ...companyAccess, moduleGrants, resourceGrants: readResourceGrants(id('newUserResourceGrantOptions')), profile };
     try { created = await request('/users', { method: 'POST', body }); }
     catch (failure) { showError(failure.message); }
     finally { toggleSaving(false); }
@@ -226,8 +298,6 @@ export function mountUserWizard({ request, renderGrants, readGrants, renderCompa
     if (digits(fields.Cep.value).length === 8) void lookupCep();
   });
   cepButton.addEventListener('click', () => void lookupCep());
-  companySearch.addEventListener('input', filterCompanies);
-  companyOptions.addEventListener('change', filterCompanies);
   for (const input of Object.values(fields)) input.addEventListener('input', () => input.setCustomValidity(''));
   back.addEventListener('click', () => showStep(step - 1));
   form.addEventListener('submit', submit);
@@ -238,7 +308,6 @@ export function mountUserWizard({ request, renderGrants, readGrants, renderCompa
     editedAccessEmail = false;
     filledAddress.clear();
     form.reset();
-    companyOptions.replaceChildren();
     for (const input of Object.values(fields)) input.setCustomValidity('');
     cepStatus.textContent = '';
     cepButton.disabled = false;
@@ -251,10 +320,9 @@ export function mountUserWizard({ request, renderGrants, readGrants, renderCompa
     fields.AdmissionDate.max = today;
     renderGrants(id('newUserGrantOptions'));
     renderResourceGrants(id('newUserResourceGrantOptions'));
-    renderCompanies(companyOptions);
+    portfolio.reset();
     updateChildren();
     updateRole();
-    filterCompanies();
     showStep(0, false);
     dialog.showModal();
     fields.FirstName.focus();

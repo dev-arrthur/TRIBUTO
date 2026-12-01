@@ -83,15 +83,15 @@ export class ClientWorkspaceStore {
     return file ?? null;
   }
 
-  publish(clientId, module, input, actorId) {
-    return this.insert(clientId, module, input, actorId, 'maximum');
+  publish(clientId, module, input, actorId, verifyScope) {
+    return this.insert(clientId, module, input, actorId, 'maximum', verifyScope);
   }
 
   upload(clientId, input) {
     return this.insert(clientId, 'documentos', input, clientId, 'cliente');
   }
 
-  async insert(clientId, module, input, actorId, origin) {
+  async insert(clientId, module, input, actorId, origin, verifyScope = connection => assertVisibilityMember(connection, clientId, origin === 'cliente' ? null : actorId)) {
     if (!WORKSPACE_MODULES.has(module)) invalid('Módulo inválido.');
     if (!input || typeof input !== 'object' || Array.isArray(input)) invalid('Informe os dados do registro.');
     const attachment = fileValue(input.file);
@@ -109,7 +109,7 @@ export class ClientWorkspaceStore {
     const status = origin === 'cliente' ? 'recebido' : validateStatus(module, input.status || (isDocument ? 'disponivel' : 'aberto'));
     const id = randomUUID();
     return this.platformStore.transaction(async connection => {
-      await assertVisibilityMember(connection, clientId, origin === 'cliente' ? null : actorId);
+      await verifyScope(connection);
       await connection.execute(`INSERT INTO platform_client_workspace_items
         (id,client_id,module,origin,title,description,competence,due_date,amount_cents,status,created_at,filename,file_size,file_content)
         VALUES (?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),?,?,?)`,
@@ -120,10 +120,10 @@ export class ClientWorkspaceStore {
     });
   }
 
-  async updateStatus(clientId, module, id, status, actorId) {
+  async updateStatus(clientId, module, id, status, actorId, verifyScope = connection => assertVisibilityMember(connection, clientId, actorId)) {
     validateStatus(module, status);
     return this.platformStore.transaction(async connection => {
-      await assertVisibilityMember(connection, clientId, actorId);
+      await verifyScope(connection);
       const [[item]] = await connection.execute('SELECT id FROM platform_client_workspace_items WHERE id=? AND client_id=? AND module=? FOR UPDATE', [id, clientId, module]);
       if (!item) throw new ApiError(404, 'CLIENT_WORKSPACE_ITEM', 'Registro não encontrado.');
       await connection.execute('UPDATE platform_client_workspace_items SET status=? WHERE id=? AND client_id=? AND module=?', [status, id, clientId, module]);

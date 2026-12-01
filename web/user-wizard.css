@@ -116,8 +116,8 @@
 }
 .user-wizard-portfolio-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-block: 12px; }
 .user-wizard-portfolio-tools .field { flex: 1 0 200px; max-width: 100%; }
-.user-wizard-portfolio-tools output { color: var(--wizard-accent); font-size: 12px; font-weight: 600; }
-.user-wizard-companies { max-height: none; gap: 7px; }
+.user-wizard-portfolio-tools output { color: var(--wizard-accent, var(--blue)); font-size: 12px; font-weight: 600; }
+.user-wizard-companies { max-height: min(18rem, 42vh); gap: 7px; }
 .user-wizard-companies label {
   display: flex;
   min-width: 0;
@@ -133,7 +133,7 @@
   border-radius: 10px;
 }
 .user-wizard-companies label:has(input:checked) { background: var(--portal-hover); }
-.user-wizard-companies input { flex: none; margin: 0; accent-color: var(--wizard-accent); }
+.user-wizard-companies input { flex: none; margin: 0; accent-color: var(--wizard-accent, var(--blue)); }
 .user-wizard-footer { border-top: 1px solid var(--portal-edge); padding: 12px var(--wizard-gutter) 16px; }
 .user-wizard-footer .dialog-actions { margin: 0; }
 .user-wizard-footer button:first-child { margin-inline-end: auto; }
@@ -151,3 +151,31 @@
 @media (prefers-reduced-motion: reduce) {
   .user-wizard-step:not([hidden]) { animation: none; }
 }
+
+.portfolio-mode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.portfolio-mode legend { margin-bottom: .45rem; color: var(--ink); font-weight: 650; }
+.portfolio-mode label {
+  display: inline-flex;
+  flex: 1 1 11rem;
+  align-items: center;
+  gap: .55rem;
+  min-height: 2.65rem;
+  padding: .55rem .75rem;
+  border: 1px solid var(--portal-edge);
+  border-radius: .6rem;
+  background: var(--portal-surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+.portfolio-mode label:has(:checked) { border-color: var(--blue); }
+.portfolio-mode input { margin: 0; accent-color: var(--blue); }
+.portfolio-hint { margin-block: .65rem; color: var(--ink-soft); font-size: .82rem; }
+.portfolio-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .65rem; margin-block-start: .75rem; font-size: .84rem; }

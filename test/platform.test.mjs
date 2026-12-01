@@ -922,7 +922,7 @@ test('cadastro e carteira de uma empresa exigem administração e preservam o ac
   const detail = await request(url, customerPath, admin);
   assert.equal(detail.status, 200);
   assert.deepEqual(detail.body.members, [{ id, name: 'Analista Fiscal', email: credentials.email, active: true, hasAccess: false,
-    tenureYears: completedTenureYears('2015-10-30') }]);
+    hasExplicitAccess: false, companyAccessMode: 'selected', tenureYears: completedTenureYears('2015-10-30') }]);
   const edited = await request(url, customerPath, { method: 'PATCH', ...admin, data: { name: 'Cliente atualizado', active: false } });
   assert.equal(edited.status, 200);
   assert.equal(edited.body.company.name, 'Cliente atualizado');

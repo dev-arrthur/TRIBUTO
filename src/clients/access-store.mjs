@@ -95,23 +95,23 @@ export class ClientAccessStore {
     return clientAccessView(await this.getAccount(clientId, connection), username);
   }
 
-  reset(client, activation, actorId, clientStore) {
+  reset(client, activation, actorId, clientStore, verifyScope = connection => assertVisibilityMember(connection, client.id, actorId)) {
     return this.platformStore.transaction(async connection => {
       const current = await clientStore.find(connection, client.document, false, true);
       if (!current?.active || current.id !== client.id) {
         throw new ApiError(409, 'CLIENT_INACTIVE', 'Ative o cadastro para gerar um acesso.');
       }
-      await assertVisibilityMember(connection, current.id, actorId);
+      await verifyScope(connection, current);
       return this.installActivation(connection, {
         clientId: current.id, username: current.document, activation, actorId, action: 'client.access.reset',
       });
     });
   }
 
-  revoke(client, actorId) {
+  revoke(client, actorId, verifyScope = connection => assertVisibilityMember(connection, client.id, actorId)) {
     return this.platformStore.transaction(async connection => {
       await connection.execute('SELECT client_id FROM platform_client_accounts WHERE client_id=? FOR UPDATE', [client.id]);
-      await assertVisibilityMember(connection, client.id, actorId);
+      await verifyScope(connection, client);
       return this.revokeInTransaction(connection, client, actorId);
     });
   }

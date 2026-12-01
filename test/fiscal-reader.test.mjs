@@ -138,3 +138,20 @@ test('administrador também visualiza PJ alfanumérica sem associar seu document
   assert.equal(summary.company.cnpj, null);
   assert.ok(summary.sources.every(source => source.count === null));
 });
+
+test('carteira completa inclui PJ avulsa no Fiscal e respeita sigilo na busca e na abertura por ID', async () => {
+  const client = { id, cnpj: null, type: 'pj', document: 'AB234567000190', name: 'Cadastro alfanumérico' };
+  const user = { ...member, companyAccessMode: 'all', companyCnpjs: [], visibleCompanyCnpjs: [] };
+  const reader = createFiscalReader({
+    clients: { get: async () => client }, clock: () => now, certificates: { status: async () => null },
+    store: { rows: async sql => sql.includes('FROM platform_client_profiles') ? [{ ...client, cnpj: client.document }] : [] },
+  });
+  const summary = '/fiscal/companies/' + id + '/summary';
+  assert.equal((await request(reader, '/fiscal/portfolio', { user })).total, 1);
+  assert.equal((await request(reader, summary, { user })).company.id, id);
+  const restricted = { ...user, hiddenCompanyIds: [id], hiddenCompanyDocuments: [client.document] };
+  assert.equal((await request(reader, '/fiscal/portfolio', { user: restricted })).total, 0);
+  await assert.rejects(request(reader, summary, { user: restricted }), { status: 404 });
+  await assert.rejects(request(reader, summary, { user: { ...user, companyAccessMode: 'selected' } }), { status: 404 });
+  await assert.rejects(request(reader, summary, { user: { ...user, moduleGrants: {} } }), { status: 403 });
+});

@@ -121,7 +121,10 @@ export function mountCompanyDirectory({ request, session, permissions, currentVi
         else panel.selected.delete(person.id);
       });
       label.append(control, avatar(person), renderPerson(person));
-      if (panel.portfolio.has(person.id)) label.append(element('small', 'directory-self', 'Na carteira'));
+      if (person.blockedByVisibility) label.append(element('small', 'directory-self', 'Sem acesso pela regra de visibilidade'));
+      else if (panel.portfolio.has(person.id)) {
+        label.append(element('small', 'directory-self', person.companyAccessMode === 'all' ? 'Carteira de todas as empresas' : 'Empresa selecionada na carteira'));
+      }
       row.append(label);
       list.append(row);
     }

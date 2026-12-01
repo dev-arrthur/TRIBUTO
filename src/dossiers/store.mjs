@@ -1,7 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ApiError, sha256 } from '../api/validation.mjs';
-import { canAccessCompany, canPerformDossier } from '../platform/policy.mjs';
+import { canPerformDossier } from '../platform/policy.mjs';
+import { hydrateCompanyVisibility } from '../clients/visibility.mjs';
+import { canAccessDossierCompany, dossierCompanyFilter } from './company-scope.mjs';
 import { renderFeesMessage } from './documents.mjs';
 import { requireDossierImportAdmin } from './import.mjs';
 
@@ -111,18 +113,8 @@ function dossierColumns(dossier) {
 }
 
 function scope(user, values, { links = false } = {}) {
-  if (user.role === 'admin') {
-    const hidden = user.hiddenCompanyDocuments || [];
-    if (!hidden.length) return '1=1';
-    values.push(...hidden);
-    const visible = `company_cnpj NOT IN (${hidden.map(() => '?').join(',')})`;
-    return links ? `(company_cnpj IS NULL OR ${visible})` : visible;
-  }
-  const companies = (user.companyCnpjs || []).filter(cnpj => canAccessCompany(user, cnpj));
-  if (!companies.length) return '1=0';
-  values.push(...companies);
-  const byCompany = `company_cnpj IN (${companies.map(() => '?').join(',')})`;
-  if (!links) return byCompany;
+  const byCompany = dossierCompanyFilter(user, values, links);
+  if (!links || user.role === 'admin') return byCompany;
   values.push(user._id);
   return `(${byCompany} AND created_by = ?)`;
 }
@@ -132,7 +124,7 @@ function containsRestrictedAffiliate(user, dossier) {
 }
 
 function checkDossier(row, user, revision) {
-  if (!row || !canAccessCompany(user, row.company_cnpj) || user.hiddenCompanyDocuments?.includes(row.company_cnpj)
+  if (!row || !canAccessDossierCompany(user, row.company_cnpj)
     || (row.dossier_json && containsRestrictedAffiliate(user, JSON.parse(row.dossier_json)))) {
     throw new ApiError(404, 'DOSSIER_NOT_FOUND', 'Dossiê não encontrado.');
   }
@@ -148,7 +140,7 @@ function requireOpen(row) {
 }
 
 function companyScope(user, companyCnpj) {
-  if (!canAccessCompany(user, companyCnpj) || user.hiddenCompanyDocuments?.includes(companyCnpj)) {
+  if (!canAccessDossierCompany(user, companyCnpj)) {
     throw new ApiError(403, 'DOSSIER_COMPANY_SCOPE', 'Selecione uma empresa da sua carteira.');
   }
 }
@@ -181,20 +173,22 @@ async function getCompany(executor, cnpj, lock = false) {
 
 async function checkLiveLinkScope(executor, link, companyCnpj, lock = false) {
   const [[row]] = await executor.execute(
-    'SELECT u.id, u.role, u.active, u.company_cnpjs, u.module_grants, rg.resource_grants FROM platform_users u LEFT JOIN platform_user_resource_grants rg ON rg.user_id=u.id WHERE u.id = ?' + (lock ? ' FOR UPDATE' : ''),
+    'SELECT u.id, u.role, u.active, u.company_cnpjs, u.company_access_mode, u.module_grants, rg.resource_grants FROM platform_users u LEFT JOIN platform_user_resource_grants rg ON rg.user_id=u.id WHERE u.id = ?' + (lock ? ' FOR UPDATE' : ''),
     [link.created_by]);
   if (!row) throw expiredLink();
-  const issuer = {
-    _id: row.id, role: row.role, active: Boolean(row.active),
+  let issuer = {
+    _id: row.id, role: row.role, active: Boolean(Number(row.active)), companyAccessMode: row.company_access_mode,
     companyCnpjs: JSON.parse(row.company_cnpjs || '[]'), moduleGrants: JSON.parse(row.module_grants || '{}'),
     resourceGrants: JSON.parse(row.resource_grants || '{}'),
   };
+  if (issuer.role !== 'admin' && issuer.companyAccessMode === 'all') issuer = await hydrateCompanyVisibility(executor, issuer);
   if (!canPerformDossier(issuer, 'dossierLink')
     || (issuer.role !== 'admin' && !link.company_cnpj)
-    || (companyCnpj && !canAccessCompany(issuer, companyCnpj))) throw expiredLink();
+    || (companyCnpj && !canAccessDossierCompany(issuer, companyCnpj))) throw expiredLink();
   if (companyCnpj) {
     const company = await getCompany(executor, companyCnpj, lock);
-    if (company && (!company.active || company.restricted)) throw expiredLink();
+    if ((issuer.role !== 'admin' && issuer.companyAccessMode === 'all' && !company)
+      || (company && (!company.active || company.restricted))) throw expiredLink();
   }
 }
 
@@ -400,6 +394,9 @@ export function createDossierStore({ platformStore, smtpStore }) {
       await platformStore.transaction(async connection => {
         if (companyCnpj) {
           const company = await getCompany(connection, companyCnpj, true);
+          if (!company && user.role !== 'admin' && user.companyAccessMode === 'all') {
+            throw new ApiError(403, 'DOSSIER_COMPANY_SCOPE', 'Selecione uma empresa da sua carteira.');
+          }
           if (company?.restricted) throw new ApiError(403, 'DOSSIER_PRIVATE_COMPANY', 'Esta empresa permite acesso apenas aos participantes selecionados.');
           if (company && !company.active) {
             throw new ApiError(409, 'DOSSIER_COMPANY_INACTIVE', 'A empresa vinculada está inativa.');

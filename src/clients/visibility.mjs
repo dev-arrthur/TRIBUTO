@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
+import { hasAllCompanyAccess } from '../platform/policy.mjs';
 
 export const visibilitySchemas = [
   `CREATE TABLE IF NOT EXISTS platform_client_restrictions (
@@ -20,18 +21,33 @@ const identities = `FROM platform_client_restrictions r LEFT JOIN platform_compa
 const hidden = `NOT EXISTS (SELECT 1 FROM platform_client_visibility_members m WHERE m.client_id=r.client_id AND m.user_id=?)`;
 
 export async function hydrateCompanyVisibility(executor, user) {
+  const allMember = user.role !== 'admin' && hasAllCompanyAccess(user);
+  const allowedCompanies = `FROM platform_companies c WHERE NOT EXISTS (
+    SELECT 1 FROM platform_client_restrictions r WHERE r.client_id=c.id AND ${hidden})`;
+  // Read the denials and the registered inventory from the same snapshot for an all-mode member.
+  const inventory = allMember ? `
+    UNION ALL SELECT NULL AS client_id, c.cnpj, NULL AS document ${allowedCompanies}
+    UNION ALL SELECT NULL AS client_id, NULL AS cnpj, p.document_number AS document
+      FROM platform_client_profiles p WHERE p.client_type='pj' AND p.fiscal_cnpj IS NULL
+      AND NOT EXISTS (SELECT 1 FROM platform_client_restrictions r WHERE r.client_id=p.id AND ${hidden})` : '';
   const [rows] = await executor.execute(`SELECT r.client_id,c.cnpj,COALESCE(c.cnpj,p.document_number) AS document
-    ${identities} WHERE ${hidden}`, [user._id]);
-  const hiddenCompanyCnpjs = rows.map(row => row.cnpj).filter(Boolean);
+    ${identities} WHERE ${hidden}${inventory}`, allMember ? [user._id, user._id, user._id] : [user._id]);
+  const denied = rows.filter(row => row.client_id != null);
+  const hiddenCompanyCnpjs = denied.map(row => row.cnpj).filter(Boolean);
   const companyCnpjs = (user.companyCnpjs || []).filter(cnpj => !hiddenCompanyCnpjs.includes(cnpj));
   let visibleCompanyCnpjs = null;
-  if (user.role === 'admin' && hiddenCompanyCnpjs.length) {
-    const [companies] = await executor.execute(`SELECT c.cnpj FROM platform_companies c WHERE NOT EXISTS (
-      SELECT 1 FROM platform_client_restrictions r WHERE r.client_id=c.id AND ${hidden})`, [user._id]);
+  let visibleStandaloneCnpjs = [];
+  if (allMember) {
+    const allowed = rows.filter(row => row.client_id == null);
+    visibleCompanyCnpjs = allowed.map(row => row.cnpj).filter(Boolean);
+    visibleStandaloneCnpjs = allowed.map(row => row.document)
+      .filter(doc => typeof doc === 'string' && /^[A-Z0-9]{12}[0-9]{2}$/.test(doc) && /[A-Z]/.test(doc));
+  } else if (user.role === 'admin' && hiddenCompanyCnpjs.length) {
+    const [companies] = await executor.execute(`SELECT c.cnpj ${allowedCompanies}`, [user._id]);
     visibleCompanyCnpjs = companies.map(row => row.cnpj);
   }
-  return { ...user, companyCnpjs, visibleCompanyCnpjs, hiddenCompanyCnpjs,
-    hiddenCompanyIds: rows.map(row => row.client_id), hiddenCompanyDocuments: rows.map(row => row.document).filter(Boolean) };
+  return { ...user, companyCnpjs, visibleCompanyCnpjs, visibleStandaloneCnpjs, hiddenCompanyCnpjs,
+    hiddenCompanyIds: denied.map(row => row.client_id), hiddenCompanyDocuments: denied.map(row => row.document).filter(Boolean) };
 }
 
 export function visibleIdentity(user, key) {

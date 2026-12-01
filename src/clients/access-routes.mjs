@@ -4,6 +4,7 @@ import { clientAccessView, clientLoginAttemptKey, prepareClientActivation } from
 import { sendAttachment } from '../chat/attachments.mjs';
 import { WORKSPACE_MODULES, WORKSPACE_BODY_LIMIT } from './workspace-store.mjs';
 import { grantedClientModules } from './profile-fields.mjs';
+import { requireDirectoryClient } from './directory-admin.mjs';
 
 const PREFIX = '/v1/client/';
 const ADMIN_ACCESS = /^\/clients\/([a-f0-9-]{36}|\d{11}|[A-Za-z0-9]{12}\d{2})\/access(\/reset)?$/i;
@@ -133,15 +134,16 @@ export function createClientAccessAdminRouter({ accessStore, clientStore }) {
       if (!(resetting ? req.method === 'POST' : ['GET', 'DELETE'].includes(req.method))) return false;
       requireAdmin(user);
       const client = await clientStore.get(id);
-      if (!client) fail(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
+      const verifyScope = (connection, current = client) => requireDirectoryClient(clientStore, user, current, connection);
+      await verifyScope();
       if (resetting) {
         if (!client.active) fail(409, 'CLIENT_INACTIVE', 'Ative o cadastro para gerar um acesso.');
         const activation = prepareClientActivation();
-        const access = await accessStore.reset(client, activation, user._id, clientStore);
+        const access = await accessStore.reset(client, activation, user._id, clientStore, verifyScope);
         return reply(res, 200, { access, activationCode: activation.code });
       }
       const access = req.method === 'DELETE'
-        ? await accessStore.revoke(client, user._id)
+        ? await accessStore.revoke(client, user._id, verifyScope)
         : clientAccessView(await accessStore.getAccount(client.id), client.document);
       return reply(res, 200, { access });
     },

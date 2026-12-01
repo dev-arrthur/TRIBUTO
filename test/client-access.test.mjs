@@ -7,7 +7,7 @@ import { createClientAccessAdminRouter, createClientPortalRouter, normalizeClien
 import { clientAccessView, prepareClientActivation } from '../src/clients/access-store.mjs';
 
 const client = { id: randomUUID(), name: 'Cliente piloto', document: '12ABC34501DE35', active: true };
-const admin = { _id: randomUUID(), role: 'admin' };
+const admin = { _id: randomUUID(), role: 'admin', active: true };
 
 class MemoryAccess {
   attempts = new Map();

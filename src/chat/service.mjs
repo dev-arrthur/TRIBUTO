@@ -1,7 +1,7 @@
 import { Server } from 'socket.io';
 import { ApiError } from '../api/validation.mjs';
 import { authenticatePlatformRequest, matchesPlatformCsrf } from '../platform/routes.mjs';
-import { canAccess, canAccessWorkItemCompany, canPerform, companyScope, MODULES } from '../platform/policy.mjs';
+import { canAccess, canAccessWorkItemCompany, canPerform, companyScope, hasAllCompanyAccess, MODULES, resourcePermissionsFor } from '../platform/policy.mjs';
 import { normalizeAttachments, sendAttachment } from './attachments.mjs';
 
 const byModule = new Map(MODULES.map(module => [module.id, module]));
@@ -26,7 +26,8 @@ function ticketReference(item) {
   return { type: 'ticket', id: String(item.id), label: '#' + item.id + ' · ' + item.title, href: '/chamados?chamado=' + item.id };
 }
 function companyReference(company, user) {
-  const href = user.role === 'admin' ? '/home#client-' + company.id : '/home#company-' + company.cnpj;
+  const href = resourcePermissionsFor(user).clients.read ? '/home#client-' + company.id :
+    company.cnpj ? '/home#company-' + company.cnpj : '/setor/fiscal/empresas/' + company.id;
   return { type: 'company', id: company.id, label: company.name, href };
 }
 function moduleReference(module) {
@@ -85,9 +86,12 @@ export function createChat({ store, chatStore, supportStore, clients, logger = c
   }
 
   function companyTargets(user) {
-    // The directory includes records without CNPJ. Admins retain those except for restricted profile IDs.
+    const directory = resourcePermissionsFor(user).clients.read;
+    const fiscal = canPerform(user, 'fiscal', 'fiscalDocumentsRead');
     return {
-      allowedCnpjs: user.role === 'admin' ? null : canPerform(user, 'fiscal', 'fiscalDocumentsRead') ? companyScope(user) : [],
+      allowedCnpjs: directory || fiscal ? companyScope(user) : [],
+      standalone: hasAllCompanyAccess(user) && (directory || fiscal) ? (directory ? 'all' : 'pj') : 'none',
+      responsibleUserId: directory ? user._id : null,
       hiddenCompanyIds: user.hiddenCompanyIds || [],
     };
   }

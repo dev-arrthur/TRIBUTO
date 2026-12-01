@@ -1,6 +1,7 @@
 import { ApiError } from '../api/validation.mjs';
 import { canAccessCompany, canPerform } from '../platform/policy.mjs';
 import { visibleIdentity } from '../clients/visibility.mjs';
+import { canReadFiscalClient } from '../clients/fiscal-reader.mjs';
 import { gobCatalog, gobPanel } from './gob-catalog.mjs';
 import { createGobService } from './gob-service.mjs';
 export { gobRecord } from './gob-service.mjs';
@@ -26,8 +27,7 @@ export function createGobRouter({ clients, requester, service = createGobService
     if (!visibleIdentity(user, key)) fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
     if (/^\d{14}$/.test(key) && !canAccessCompany(user, key)) fail(403, 'FORBIDDEN', 'Sem acesso ao Fiscal desta empresa.');
     const client = await clients.get(key);
-    if (!client || client.active === false || !visibleIdentity(user, client.id) || !visibleIdentity(user, client.document || client.cnpj) ||
-      !canAccessCompany(user, client.cnpj)) fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
+    if (!client || client.active === false || !canReadFiscalClient(user, client)) fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
     return client;
   }
   return async ({ req, res, route, user, send, readBody = async () => ({}) }) => {
@@ -54,6 +54,7 @@ export function createGobRouter({ clients, requester, service = createGobService
     const client = await companyFor(user, key);
     if (control) {
       if (panelId === 'collect') {
+        if (!canAccessCompany(user, client.cnpj)) fail(403, 'FORBIDDEN', 'Coleta indisponível para esta empresa.');
         const input = await readBody(req, 1024);
         if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => key !== 'reason') ||
           !['manual', 'open'].includes(input.reason ?? 'manual')) fail(400, 'GOB_COLLECTION_INPUT', 'Revise a solicitação de coleta.');
@@ -61,7 +62,8 @@ export function createGobRouter({ clients, requester, service = createGobService
         if (reason === 'manual' && !canCollect(user)) fail(403, 'FORBIDDEN', 'Sem permissão para solicitar uma coleta manual desta empresa.');
         await collection.request(client, { reason, actorId: user._id });
       }
-      return send(res, panelId === 'collect' ? 202 : 200, { ...await collection.status(client), canCollect: Boolean(service.configured && canCollect(user)) });
+      return send(res, panelId === 'collect' ? 202 : 200, { ...await collection.status(client),
+        canCollect: Boolean(service.configured && canCollect(user) && canAccessCompany(user, client.cnpj)) });
     }
     if (collection && panel.supported) {
       const cached = await collection.read(client, panel, options);

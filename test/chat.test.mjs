@@ -77,11 +77,16 @@ test('chat em polling autentica destinatários, guarda mensagens e protege anexo
     async getAttachment(id) { return files.get(id); }
   };
   const company = { id: randomUUID(), name: 'Empresa teste', cnpj: '11222333000181' };
+  const standalone = { id: randomUUID(), name: 'PJ alfanumérica', cnpj: null };
   const ticket = { id: 12, title: 'Problema informado' };
   async function shareTargets(rows, { id, query = '', limit, offset }, label) {
     return rows.filter(row => (!id || String(row.id) === id) && row[label].includes(query)).slice(offset, offset + limit);
   }
-  const clients = { shareTargets: options => shareTargets(!options.hiddenCompanyIds?.includes(company.id) && (options.allowedCnpjs === null || options.allowedCnpjs.includes(company.cnpj)) ? [company] : [], options, 'name') };
+  const clients = { shareTargets: options => {
+    const rows = options.allowedCnpjs === null || options.allowedCnpjs.includes(company.cnpj) ? [company] : [];
+    if (['pj', 'all'].includes(options.standalone)) rows.push(standalone);
+    return shareTargets(rows.filter(row => !options.hiddenCompanyIds?.includes(row.id)), options, 'name');
+  } };
   const supportStore = { shareTargets: options => shareTargets(!options.requesterId || options.requesterId === carla._id ? [ticket] : [], options, 'title') };
   const chat = createChat({ store, chatStore, clients, supportStore });
   const server = createApiServer({ store: {}, agentRegistry: {}, platformRouter: createPlatformRouter({ store, chat }) });
@@ -273,6 +278,17 @@ test('chat em polling autentica destinatários, guarda mensagens e protege anexo
     bruno.companyCnpjs = [company.cnpj];
     bruno.moduleGrants.fiscal = { level: 'view', blockedActions: ['fiscalDocumentsRead'] };
     assert.equal((await history()).at(-1).reference, null);
+    bruno.companyAccessMode = 'all';
+    bruno.visibleCompanyCnpjs = [company.cnpj];
+    bruno.companyCnpjs = [];
+    assert.deepEqual(await search(bruno, 'company'), []);
+    bruno.moduleGrants.fiscal = 'view';
+    assert.deepEqual((await search(bruno, 'company')).map(ref => ref.href),
+      ['/home#company-' + company.cnpj, '/setor/fiscal/empresas/' + standalone.id]);
+    bruno.resourceGrants = { clients: { read: true } };
+    assert.equal((await search(bruno, 'company', standalone.name))[0].href, '/home#client-' + standalone.id);
+    bruno.hiddenCompanyIds = [standalone.id];
+    assert.deepEqual(await search(bruno, 'company', standalone.name), []);
     ana.role = 'member';
     assert.equal((await request(carla, '/references?type=company&room=sector%3Atecnologia')).status, 403);
     assert.equal((await request(ana, '/references?type=company&page=-1')).status, 400);

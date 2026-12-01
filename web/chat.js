@@ -736,7 +736,9 @@ function referenceHref(ref) {
   } else if (ref.type === 'ticket') {
     if (url.pathname !== '/chamados' || url.searchParams.get('chamado') !== String(ref.id)) return null;
   } else if (ref.type === 'company') {
-    if (url.pathname !== '/home' || !(url.hash === '#client-' + ref.id || /^#company-\d{14}$/.test(url.hash))) return null;
+    const directory = url.pathname === '/home' && (url.hash === '#client-' + ref.id || /^#company-\d{14}$/.test(url.hash));
+    const fiscal = url.pathname === '/setor/fiscal/empresas/' + ref.id && !url.search && !url.hash;
+    if (!directory && !fiscal) return null;
   } else return null;
   return url.href;
 }

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { assertVisibilityMember, hydrateCompanyVisibility } from '../clients/visibility.mjs';
 import { completedTenureYears } from './employment.mjs';
-import { MODULES, canPerform, companyScope } from './policy.mjs';
+import { MODULES, canPerform, companyScope, hasAllCompanyAccess } from './policy.mjs';
 import { writeTaskFiles } from '../marketing/task-files.mjs';
 import { MarketingMetricsMySqlStore } from '../marketing/metrics-mysql.mjs';
 
@@ -37,6 +37,7 @@ function user(row) {
     accessPending: row.access_pending === undefined
       ? !row.password_hash || !(row.email || row.username)
       : Number(row.access_pending) === 1,
+    companyAccessMode: row.company_access_mode === 'all' ? 'all' : 'selected',
     companyCnpjs: parse(row.company_cnpjs, []), moduleGrants: parse(row.module_grants, {}), resourceGrants: parse(row.resource_grants, {}),
     createdAt: sqlDate(row.created_at), updatedAt: sqlDate(row.updated_at), passwordChangedAt: sqlDate(row.password_changed_at)
   };
@@ -112,7 +113,8 @@ const TABLES = [
     id CHAR(36) NOT NULL PRIMARY KEY, name VARCHAR(100) NOT NULL,
     email VARCHAR(254) NULL, password_hash VARCHAR(255) NULL,
     role VARCHAR(10) NOT NULL, active TINYINT(1) NOT NULL,
-    company_cnpjs LONGTEXT NOT NULL, module_grants LONGTEXT NOT NULL,
+    company_cnpjs LONGTEXT NOT NULL, company_access_mode ENUM('selected','all') NOT NULL DEFAULT 'selected',
+    module_grants LONGTEXT NOT NULL,
     created_at DATETIME(3) NOT NULL, updated_at DATETIME(3) NULL,
     password_changed_at DATETIME(3) NULL,
     UNIQUE KEY uniq_platform_user_email (email)
@@ -208,6 +210,7 @@ export class PlatformMySqlStore {
 
   async initialize() {
     for (const statement of TABLES) await this.pool.query(statement);
+    await this.ensureCompanyAccessMode();
     const [indexes] = await this.pool.query("SHOW INDEX FROM platform_work_items WHERE Key_name = 'idx_platform_work_deadline'");
     if (!indexes.length) {
       try {
@@ -219,6 +222,19 @@ export class PlatformMySqlStore {
     await this.marketingMetrics.initialize();
     await this.allowOptionalAccountFields();
     await this.cleanupExpired();
+  }
+
+  async ensureCompanyAccessMode() {
+    const column = await this.one(`SELECT COLUMN_NAME FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='platform_users' AND COLUMN_NAME='company_access_mode'`);
+    if (!column) {
+      try {
+        await this.pool.query("ALTER TABLE platform_users ADD COLUMN company_access_mode ENUM('selected','all') NOT NULL DEFAULT 'selected'");
+      } catch (error) {
+        // Multiple servers can initialize the same existing database at the same time.
+        if (error.code !== 'ER_DUP_FIELDNAME') throw error;
+      }
+    }
   }
 
   async allowOptionalAccountFields() {
@@ -290,9 +306,9 @@ export class PlatformMySqlStore {
 
   async insertUser(connection, record) {
     await connection.execute(`INSERT INTO platform_users
-      (id, name, email, password_hash, role, active, company_cnpjs, module_grants, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [record._id, record.name, record.email ?? null, record.passwordHash ?? null, record.role, Number(record.active), json(record.companyCnpjs), json(record.moduleGrants), record.createdAt]);
+      (id, name, email, password_hash, role, active, company_cnpjs, module_grants, created_at, company_access_mode)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [record._id, record.name, record.email ?? null, record.passwordHash ?? null, record.role, Number(record.active), json(record.companyCnpjs), json(record.moduleGrants), record.createdAt, record.companyAccessMode ?? 'selected']);
   }
   async findUserByEmail(email) {
     return user(await this.one(`SELECT u.*, p.username, employment.admission_date, rg.resource_grants
@@ -314,16 +330,18 @@ export class PlatformMySqlStore {
     return { ...parse(row.profile_json, {}), cpf: row.cpf, ...(row.admission_date ? { admissionDate: row.admission_date } : {}) };
   }
   async listUsers({ includeAvatars = false, companyCnpj = null } = {}) {
-    return (await this.rows(`SELECT u.id, u.name, u.email, u.role, u.active, u.company_cnpjs, u.module_grants,
+    return (await this.rows(`SELECT u.id, u.name, u.email, u.role, u.active, u.company_cnpjs, u.company_access_mode, u.module_grants,
       u.created_at, u.updated_at, u.password_changed_at, p.username, employment.admission_date, rg.resource_grants,
       ${includeAvatars ? 'profile.photo_mime IS NOT NULL AS has_avatar,' : ''}
       (COALESCE(u.password_hash, '') = '' OR (COALESCE(u.email, '') = '' AND COALESCE(p.username, '') = '')) AS access_pending
       ${USER_ACCOUNT} ${includeAvatars ? 'LEFT JOIN platform_maxhub_profiles profile ON profile.user_id = u.id' : ''}
-      ${companyCnpj ? `WHERE NOT EXISTS (SELECT 1 FROM platform_companies c
-        JOIN platform_client_restrictions r ON r.client_id=c.id WHERE c.cnpj=? AND NOT EXISTS (
-          SELECT 1 FROM platform_client_visibility_members m WHERE m.client_id=r.client_id AND m.user_id=u.id))` : ''}
+      ${companyCnpj ? `WHERE EXISTS (SELECT 1 FROM platform_companies c WHERE c.cnpj=?
+        AND NOT EXISTS (SELECT 1 FROM platform_client_restrictions r WHERE r.client_id=c.id AND NOT EXISTS (
+          SELECT 1 FROM platform_client_visibility_members m WHERE m.client_id=r.client_id AND m.user_id=u.id)))` : ''}
       ORDER BY u.name`, companyCnpj ? [companyCnpj] : [])).map((row) => {
       const result = user(row);
+      // The SQL above established this person's visibility for this single company.
+      if (companyCnpj && result.companyAccessMode === 'all') result.visibleCompanyCnpjs = [companyCnpj];
       if (includeAvatars) result.hasAvatar = Boolean(Number(row.has_avatar));
       delete result.passwordHash;
       return result;
@@ -357,8 +375,8 @@ export class PlatformMySqlStore {
     }
     throw userConflict('USERNAME_UNAVAILABLE');
   }
-  async updateUser(id, changes, viewer) {
-    const fields = { name: 'name', active: 'active', role: 'role', companyCnpjs: 'company_cnpjs', moduleGrants: 'module_grants',
+  async updateUser(id, changes, viewer, { expectedCompanyAccess } = {}) {
+    const fields = { name: 'name', active: 'active', role: 'role', companyCnpjs: 'company_cnpjs', companyAccessMode: 'company_access_mode', moduleGrants: 'module_grants',
       email: 'email', passwordHash: 'password_hash' };
     try {
       return await this.transaction(async connection => {
@@ -366,13 +384,23 @@ export class PlatformMySqlStore {
           ${USER_ACCOUNT} WHERE u.id = ? FOR UPDATE`, [id]);
         if (!row) return null;
         const previous = user(row);
-        if (viewer && changes.companyCnpjs) {
+        if (viewer && (changes.companyCnpjs || expectedCompanyAccess)) {
           const actor = await hydrateCompanyVisibility(connection, viewer);
           const hidden = new Set(actor.hiddenCompanyCnpjs);
-          if (changes.companyCnpjs.some(cnpj => hidden.has(cnpj))) throw new ApiError(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
-          // An administrator can only replace the visible part of another user's portfolio.
-          changes = { ...changes, companyCnpjs: [...changes.companyCnpjs, ...previous.companyCnpjs.filter(cnpj => hidden.has(cnpj))] };
-          if (changes.companyCnpjs.length > 1000) throw new ApiError(400, 'PORTFOLIO_LIMIT', 'A carteira deste usuário atingiu o limite de empresas');
+          if (expectedCompanyAccess) {
+            const visible = previous.companyCnpjs.filter(cnpj => !hidden.has(cnpj));
+            const expected = new Set(expectedCompanyAccess.companyCnpjs);
+            if (expectedCompanyAccess.companyAccessMode !== previous.companyAccessMode
+              || expected.size !== visible.length || !visible.every(cnpj => expected.has(cnpj))) {
+              throw new ApiError(409, 'STALE_COMPANY_ACCESS', 'O acesso às empresas foi alterado. Reabra o cadastro antes de salvar.');
+            }
+          }
+          if (changes.companyCnpjs) {
+            if (changes.companyCnpjs.some(cnpj => hidden.has(cnpj))) throw new ApiError(400, 'UNKNOWN_COMPANY', 'Empresa não cadastrada');
+            // An administrator can only replace the visible part of another user's portfolio.
+            changes = { ...changes, companyCnpjs: [...changes.companyCnpjs, ...previous.companyCnpjs.filter(cnpj => hidden.has(cnpj))] };
+            if (changes.companyCnpjs.length > 1000) throw new ApiError(400, 'PORTFOLIO_LIMIT', 'A carteira deste usuário atingiu o limite de empresas');
+          }
         }
         const entries = Object.entries(changes).filter(([key]) => Object.hasOwn(fields, key));
         const values = entries.map(([key, value]) => key === 'companyCnpjs' || key === 'moduleGrants' ? json(value) : key === 'active' ? Number(value) : value);
@@ -450,14 +478,24 @@ export class PlatformMySqlStore {
   }
   async clearLoginFailures(key) { await this.pool.execute('DELETE FROM platform_login_attempts WHERE id = ?', [key]); }
 
-  async companyRegistrationsByMonth(hiddenIds = []) {
-    const exclusion = hiddenIds.length ? ' WHERE id NOT IN (' + hiddenIds.map(() => '?').join(',') + ')' : '';
-    // A classic CNPJ has both a company and an optional linked client profile.
+  async companyRegistrationsByMonth(user) {
+    if (!user?.active) return [];
+    const args = [];
+    let allowed = '1=1';
+    if (!hasAllCompanyAccess(user)) {
+      const portfolio = scope('companies.cnpj', companyScope(user), args);
+      allowed = `(${portfolio} OR EXISTS (SELECT 1 FROM platform_client_responsibles a WHERE a.client_id=companies.id AND a.user_id=?))`;
+      args.push(user._id);
+    }
+    args.push(user._id);
     return this.rows(`SELECT DATE_FORMAT(DATE_SUB(created_at, INTERVAL 3 HOUR), '%Y-%m') AS month,
       COUNT(*) AS registrations FROM (
-        SELECT id,created_at FROM platform_companies
-        UNION ALL SELECT id,created_at FROM platform_client_profiles WHERE client_type = 'pj' AND fiscal_cnpj IS NULL
-      ) AS companies${exclusion} GROUP BY month ORDER BY month`, hiddenIds);
+        SELECT id,created_at,cnpj FROM platform_companies
+        UNION ALL SELECT p.id,p.created_at,NULL AS cnpj FROM platform_client_profiles p
+          WHERE p.client_type='pj' AND p.fiscal_cnpj IS NULL
+      ) AS companies WHERE ${allowed} AND NOT EXISTS (SELECT 1 FROM platform_client_restrictions r WHERE r.client_id=companies.id
+        AND NOT EXISTS (SELECT 1 FROM platform_client_visibility_members m WHERE m.client_id=r.client_id AND m.user_id=?))
+      GROUP BY month ORDER BY month`, args);
   }
   async listCompanies(allowed = null) {
     const params = [];
@@ -491,9 +529,16 @@ export class PlatformMySqlStore {
       const [[targetCompany]] = await connection.execute('SELECT id FROM platform_companies WHERE cnpj=? FOR UPDATE', [cnpj]);
       if (!targetCompany) throw new ApiError(404, 'NOT_FOUND', 'Empresa não encontrada.');
       await assertVisibilityMember(connection, targetCompany.id, actorId);
-      const [[row]] = await connection.execute('SELECT role, active, company_cnpjs FROM platform_users WHERE id = ? FOR UPDATE', [userId]);
+      const [[row]] = await connection.execute('SELECT role, active, company_cnpjs, company_access_mode FROM platform_users WHERE id = ? FOR UPDATE', [userId]);
       if (!row) return 'not_found';
       if (row.role === 'admin') return 'admin';
+      try {
+        await assertVisibilityMember(connection, targetCompany.id, userId);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'CLIENT_NOT_FOUND') return 'restricted';
+        throw error;
+      }
+      if (row.company_access_mode === 'all') return 'all';
       if (hasAccess && !row.active) return 'inactive';
       const portfolio = parse(row.company_cnpjs, []);
       if (portfolio.includes(cnpj) === hasAccess) return hasAccess;
