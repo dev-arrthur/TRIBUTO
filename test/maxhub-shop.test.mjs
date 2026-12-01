@@ -84,10 +84,11 @@ function fixture({ earned = 2500, admission = '2025-03-01', now = '2026-12-01T15
   return { db, shop, time: value => { instant = new Date(value); } };
 }
 
-test('catalog fixes every price on the server and supplies all seven original assets', () => {
+test('catalog fixes every price on the server and supplies all ten original assets', () => {
   assert.deepEqual(Object.fromEntries(SHOP_CATALOG.map(item => [item.id, item.price])), {
     'max-default': 0, 'banner-merry-christmas': 600, 'max-santa': 800, 'max-snowman': 900,
     'max-elf': 1100, 'max-2026': 0, 'frame-merry-christmas': 300,
+    'banner-matrix': 1900, 'max-blueman': 1800, 'banner-medieval': 2100,
   });
   assert.ok(SHOP_CATALOG.every(item => item.imageUrl === `/assets/maximum-shop/${item.id}.png` && item.permanent));
 });

@@ -146,8 +146,8 @@ export function mountMaximumShop({ root, request, onAuthError, notify, onWalletC
       </header>
 
       <div class="mx-shop-collection">
-        <div><span class="mx-shop-eyebrow">Coleção de Natal</span><h2>Pequenos detalhes. Muito de você.</h2><p>Fantasias do Max, um cenário de Natal e um contorno de globo de neve para celebrar a temporada.</p></div>
-        <img src="/assets/maximum-shop/max-elf.png" alt="Max vestido de ajudante de Papai Noel" decoding="async">
+        <div><span class="mx-shop-eyebrow">Seu próximo favorito está aqui</span><h2>Pequenos detalhes. Muito de você.</h2><p>Novos personagens, cenários e coleções para combinar com o seu momento. Escolha, experimente e deixe o perfil com a sua cara.</p></div>
+        <img src="/assets/maximum-shop/max-blueman.png" alt="Max com a fantasia BlueMan" decoding="async">
       </div>
 
       <div class="mx-shop-status" role="status" aria-live="polite" data-shop="status">Carregando os itens da loja…</div>
@@ -455,43 +455,331 @@ export function mountMaximumPet({ request, onAuthError, root = document.body } =
   let alive = true;
   let expanded = true;
   let version = 0;
-  try { expanded = localStorage.getItem('maximum.pet.collapsed') !== '1'; } catch {}
+  let position = null;
+  let drag = null;
+  let layoutFrame = 0;
+  let suppressPointerClick = false;
+  const positionKey = 'maximum.pet.position.v1';
+  const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
+  try {
+    expanded = localStorage.getItem('maximum.pet.collapsed') !== '1';
+    const raw = localStorage.getItem(positionKey);
+    const saved = raw && raw.length < 512 ? JSON.parse(raw) : null;
+    if (saved?.v === 1 && Number.isFinite(saved.x) && Number.isFinite(saved.y)
+      && saved.x >= 0 && saved.x <= 1 && saved.y >= 0 && saved.y <= 1
+      && [null, 'left', 'right'].includes(saved.dock)) {
+      position = { x: saved.x, y: saved.y, dock: saved.dock };
+      if (position.dock) expanded = false;
+    }
+  } catch {} // Private browsing or an old/malformed preference must never hide the companion.
   const host = el('aside', 'mx-pet');
   host.setAttribute('aria-label', 'Max, seu companheiro Maximum');
   const panel = el('div', 'mx-pet-panel');
   panel.id = 'maximumPetPanel';
   const hide = button('', 'mx-pet-hide', 'dash-lg');
   hide.setAttribute('aria-label', 'Recolher o Max');
+  hide.title = 'Recolher para arrastar o Max';
   const avatar = artwork(defaultPet, 'mx-pet-image', 'Max, o mascote da Maximum');
   avatar.loading = 'eager';
+  avatar.draggable = false;
+  const character = button('', 'mx-pet-character');
+  character.setAttribute('aria-label', 'Ver opções do Max');
+  character.append(avatar);
   const greeting = el('div', 'mx-pet-greeting');
-  greeting.append(el('strong', '', 'Oi, eu sou o Max!'), el('span', '', 'Seu companheiro por aqui.'));
-  greeting.append(link('Personalizar', SHOP_PATH, 'mx-pet-shop', 'stars'));
-  panel.append(hide, avatar, greeting);
-  const reopen = button('', 'mx-pet-reopen');
-  reopen.setAttribute('aria-label', 'Mostrar o Max');
-  reopen.setAttribute('aria-controls', panel.id);
-  reopen.append(artwork(defaultPet, '', ''));
-  host.append(panel, reopen); root.append(host);
-
-  function setExpanded(value, remember = true) {
-    expanded = value;
-    panel.hidden = !expanded;
-    reopen.hidden = expanded;
-    reopen.setAttribute('aria-expanded', String(expanded));
-    host.classList.toggle('mx-pet-collapsed', !expanded);
-    if (remember) { try { localStorage.setItem('maximum.pet.collapsed', expanded ? '0' : '1'); } catch {} }
+  greeting.append(el('strong', '', 'Oi, eu sou o Max!'), el('span', '', 'Recolha e arraste para onde quiser.'));
+  const personalize = link('Personalizar', SHOP_PATH, 'mx-pet-shop', 'stars');
+  const controls = el('div', 'mx-pet-tools');
+  controls.setAttribute('role', 'group');
+  controls.setAttribute('aria-label', 'Posição do Max');
+  const dockLeft = button('', 'mx-pet-tool', 'chevron-left');
+  const dockRight = button('', 'mx-pet-tool', 'chevron-right');
+  const reset = button('', 'mx-pet-tool', 'arrow-clockwise');
+  for (const [control, label] of [[dockLeft, 'Esconder o Max à esquerda'], [dockRight, 'Esconder o Max à direita'], [reset, 'Voltar à posição inicial']]) {
+    control.setAttribute('aria-label', label);
+    control.title = label;
   }
-  hide.addEventListener('click', () => { setExpanded(false); reopen.focus(); });
-  reopen.addEventListener('click', () => { setExpanded(true); hide.focus(); });
+  controls.append(dockLeft, dockRight, reset);
+  greeting.append(personalize, el('span', 'mx-pet-tools-label', 'Posição do Max'), controls);
+  panel.append(hide, character, greeting);
+  const reopen = button('', 'mx-pet-reopen');
+  reopen.setAttribute('aria-label', 'Mostrar o Max. Arraste para mover.');
+  reopen.title = 'Clique para abrir. Arraste até uma lateral para esconder.';
+  const miniature = artwork(defaultPet, '', '');
+  miniature.draggable = false;
+  reopen.append(miniature);
+  const edge = button('', 'mx-pet-dock');
+  const edgePortrait = el('span', 'mx-pet-dock-portrait');
+  const edgeImage = artwork(defaultPet, '', '');
+  edgeImage.draggable = false;
+  edgePortrait.append(edgeImage);
+  const edgeArrow = el('span', 'mx-pet-dock-arrow');
+  edgeArrow.setAttribute('aria-hidden', 'true');
+  edge.append(edgePortrait, edgeArrow);
+  const instructions = el('span', 'sr-only', 'Enter ou espaço abre o Max. Arraste para mover e solte em uma lateral para esconder. Pelo teclado, use as setas para mover; Shift acelera. Home esconde à esquerda, End à direita e Escape na lateral mais próxima.');
+  instructions.id = 'maximumPetInstructions';
+  const announcement = el('span', 'sr-only');
+  announcement.setAttribute('role', 'status');
+  announcement.setAttribute('aria-live', 'polite');
+  const dragHint = el('span', 'mx-pet-drag-hint');
+  dragHint.setAttribute('aria-hidden', 'true');
+  const leftGuide = el('span', 'mx-pet-dock-guide mx-pet-dock-guide-left');
+  const rightGuide = el('span', 'mx-pet-dock-guide mx-pet-dock-guide-right');
+  leftGuide.setAttribute('aria-hidden', 'true'); rightGuide.setAttribute('aria-hidden', 'true');
+  for (const control of [reopen, edge]) {
+    control.setAttribute('aria-controls', panel.id);
+    control.setAttribute('aria-describedby', instructions.id);
+    control.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown ArrowLeft ArrowRight Home End Escape');
+  }
+  host.append(panel, reopen, edge, instructions, announcement, dragHint, leftGuide, rightGuide);
+
+  function remember() {
+    try {
+      localStorage.setItem('maximum.pet.collapsed', expanded ? '0' : '1');
+      if (position) localStorage.setItem(positionKey, JSON.stringify({ v: 1, x: position.x, y: position.y, dock: position.dock }));
+    } catch {} // Layout preferences are optional; server-owned equipment is unaffected.
+  }
+
+  function visibleState() {
+    const side = position?.dock || '';
+    panel.hidden = !expanded;
+    reopen.hidden = expanded || !!side;
+    edge.hidden = expanded || !side;
+    host.classList.toggle('mx-pet-collapsed', !expanded);
+    host.dataset.dock = side;
+    reopen.setAttribute('aria-expanded', String(expanded));
+    edge.setAttribute('aria-expanded', String(expanded));
+    edge.setAttribute('aria-label', `Mostrar o Max, escondido à ${side === 'left' ? 'esquerda' : 'direita'}. Arraste para mover.`);
+    edge.title = 'Mostrar o Max. Você também pode arrastar esta alça.';
+    edgeArrow.textContent = side === 'left' ? '›' : '‹';
+  }
+
+  function metrics() {
+    const viewport = window.visualViewport;
+    const style = getComputedStyle(host);
+    const inset = side => (parseFloat(style.getPropertyValue(`--mx-safe-${side}`)) || 0) + 8;
+    const left = viewport?.offsetLeft || 0;
+    const top = viewport?.offsetTop || 0;
+    const width = viewport?.width || window.innerWidth;
+    const height = viewport?.height || window.innerHeight;
+    const size = (node, prop, fallback) => parseFloat(getComputedStyle(node)[prop]) || fallback;
+    return {
+      left, top, width, height,
+      minX: left + inset('left'), minY: top + inset('top'),
+      right: left + width - inset('right'), bottom: top + height - inset('bottom'),
+      bubble: size(reopen, 'width', 49), panelW: size(panel, 'width', 106), panelH: size(panel, 'height', 155),
+      edgeW: size(edge, 'width', 44), edgeH: size(edge, 'height', 68),
+    };
+  }
+
+  function point(m) {
+    return {
+      x: m.minX + position.x * Math.max(0, m.right - m.minX - m.bubble),
+      y: m.minY + position.y * Math.max(0, m.bottom - m.minY - m.bubble),
+    };
+  }
+
+  function moveTo(x, y, m, side = null) {
+    const width = Math.max(0, m.right - m.minX - m.bubble);
+    const height = Math.max(0, m.bottom - m.minY - m.bubble);
+    position = {
+      x: width ? clamp((x - m.minX) / width, 0, 1) : .5,
+      y: height ? clamp((y - m.minY) / height, 0, 1) : .5,
+      dock: side,
+    };
+  }
+
+  function layout() {
+    if (!alive) return;
+    const m = metrics();
+    if (!position) {
+      // Read the stylesheet's initial position so the Max starts beside the portal FABs.
+      const rect = host.getBoundingClientRect();
+      moveTo(rect.left + (rect.width - m.bubble) / 2, rect.bottom - m.bubble, m);
+    }
+    const p = point(m);
+    let x = p.x, y = p.y;
+    if (expanded) {
+      x = clamp(p.x + (m.bubble - m.panelW) / 2, m.minX, m.right - m.panelW);
+      y = clamp(p.y + m.bubble - m.panelH, m.minY, m.bottom - m.panelH);
+      const greetingWidth = Math.min(208, m.right - m.minX);
+      greeting.style.width = `${greetingWidth}px`;
+      const greetingHeight = greeting.offsetHeight || 170;
+      let gx = x - greetingWidth - 8;
+      let gy = y + m.panelH - greetingHeight;
+      if (gx < m.minX) gx = x + m.panelW + 8;
+      if (gx + greetingWidth > m.right) {
+        gx = clamp(x + m.panelW / 2 - greetingWidth / 2, m.minX, m.right - greetingWidth);
+        gy = y >= m.minY + greetingHeight + 8 ? y - greetingHeight - 8 : y + m.panelH + 8;
+      }
+      greeting.style.left = `${gx - x}px`;
+      greeting.style.top = `${clamp(gy, m.minY, m.bottom - greetingHeight) - y}px`;
+    } else if (position.dock) {
+      x = position.dock === 'left' ? m.minX - 8 : m.right + 8 - m.edgeW;
+      y = clamp(p.y + (m.bubble - m.edgeH) / 2, m.minY, m.bottom - m.edgeH);
+    }
+    host.style.left = `${x}px`; host.style.top = `${y}px`;
+    host.style.right = 'auto'; host.style.bottom = 'auto';
+    if (drag?.moved) {
+      dragHint.style.left = `${clamp(p.x + m.bubble / 2 - 100, m.minX, m.right - 200)}px`;
+      dragHint.style.top = `${p.y >= m.minY + 54 ? p.y - 50 : p.y + m.bubble + 9}px`;
+      for (const guide of [leftGuide, rightGuide]) {
+        guide.style.top = `${m.top + m.height * .15}px`;
+        guide.style.height = `${m.height * .7}px`;
+      }
+      leftGuide.style.left = `${m.minX - 8}px`;
+      rightGuide.style.left = `${m.right + 4}px`;
+    }
+  }
+
+  function scheduleLayout() {
+    if (!alive || layoutFrame) return;
+    layoutFrame = requestAnimationFrame(() => { layoutFrame = 0; layout(); });
+  }
+
+  function setExpanded(value, persist = true) {
+    if (!alive) return;
+    expanded = value;
+    if (expanded && position?.dock) position.dock = null;
+    visibleState(); layout();
+    if (persist) remember();
+  }
+
+  function dockAt(side) {
+    if (!alive) return;
+    position.dock = side;
+    position.x = side === 'left' ? 0 : 1;
+    expanded = false;
+    visibleState(); layout(); remember();
+    edge.focus({ preventScroll: true });
+    announcement.textContent = `Max escondido à ${side === 'left' ? 'esquerda' : 'direita'}. Ative a alça para mostrar.`;
+  }
+
+  function endDrag(cancelled = false) {
+    if (!drag) return;
+    const ended = drag;
+    drag = null;
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerCancel);
+    window.removeEventListener('keydown', onDragKey);
+    window.removeEventListener('blur', onPointerCancel);
+    try { if (host.hasPointerCapture(ended.id)) host.releasePointerCapture(ended.id); } catch {}
+    host.classList.remove('mx-pet-dragging');
+    delete host.dataset.snap;
+    if (!ended.moved) return;
+    suppressPointerClick = true;
+    if (cancelled) position = ended.before;
+    else if (ended.snap) { dockAt(ended.snap); return; }
+    visibleState(); layout();
+    (position.dock ? edge : reopen).focus({ preventScroll: true });
+    if (!cancelled) remember();
+    announcement.textContent = cancelled ? 'Movimento cancelado.' : 'Max reposicionado. Pressione Enter para abrir.';
+  }
+
+  function onPointerMove(event) {
+    if (!drag || event.pointerId !== drag.id) return;
+    const dx = event.clientX - drag.pointerX, dy = event.clientY - drag.pointerY;
+    if (!drag.moved && Math.hypot(dx, dy) < 7) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      try { host.setPointerCapture(event.pointerId); } catch {} // Window listeners also support engines without capture.
+      host.classList.add('mx-pet-dragging');
+    }
+    event.preventDefault();
+    const m = metrics();
+    const x = drag.x + dx, y = drag.y + dy;
+    moveTo(x, y, m);
+    drag.snap = x <= m.minX + 14 ? 'left' : x + m.bubble >= m.right - 14 ? 'right' : null;
+    host.dataset.snap = drag.snap || '';
+    dragHint.textContent = drag.snap ? `Solte para esconder à ${drag.snap === 'left' ? 'esquerda' : 'direita'}` : 'Leve até uma lateral para esconder';
+    visibleState(); scheduleLayout();
+  }
+
+  function onPointerUp(event) {
+    if (event.pointerId !== drag?.id) return;
+    if (drag.moved) event.preventDefault();
+    endDrag();
+  }
+  function onPointerCancel(event) {
+    if (event?.pointerId !== undefined && event.pointerId !== drag?.id) return;
+    endDrag(true);
+  }
+  function onDragKey(event) {
+    if (event.key !== 'Escape' || !drag) return;
+    event.preventDefault(); event.stopPropagation(); endDrag(true);
+  }
+
+  host.addEventListener('pointerdown', event => {
+    suppressPointerClick = false;
+    const target = event.target.closest('.mx-pet-reopen, .mx-pet-dock');
+    if (!target || expanded || drag || event.button !== 0 || event.isPrimary === false) return;
+    const m = metrics();
+    const rect = target.getBoundingClientRect();
+    drag = {
+      id: event.pointerId, pointerX: event.clientX, pointerY: event.clientY,
+      x: rect.left + (rect.width - m.bubble) / 2, y: rect.top + (rect.height - m.bubble) / 2,
+      before: { ...position }, moved: false, snap: null,
+    };
+    window.addEventListener('pointermove', onPointerMove, { passive: false });
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    window.addEventListener('keydown', onDragKey);
+    window.addEventListener('blur', onPointerCancel);
+  });
+  host.addEventListener('lostpointercapture', event => { if (event.pointerId === drag?.id) endDrag(true); });
+  host.addEventListener('dragstart', event => event.preventDefault());
+  host.addEventListener('click', event => {
+    if (!suppressPointerClick || event.detail === 0) return;
+    suppressPointerClick = false;
+    event.preventDefault(); event.stopImmediatePropagation();
+  }, true);
+
+  function onPositionKey(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (drag) { onDragKey(event); return; }
+    if (['Home', 'End', 'Escape'].includes(event.key)) {
+      event.preventDefault(); event.stopPropagation();
+      dockAt(event.key === 'Home' ? 'left' : event.key === 'End' ? 'right' : position.x < .5 ? 'left' : 'right');
+      return;
+    }
+    const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+    if (!direction) return;
+    event.preventDefault(); event.stopPropagation();
+    const m = metrics(), p = point(m), step = event.shiftKey ? 32 : 8;
+    const side = direction[0] === 0 ? position.dock : null;
+    moveTo(p.x + direction[0] * step, p.y + direction[1] * step, m, side);
+    visibleState(); layout(); remember();
+    (position.dock ? edge : reopen).focus({ preventScroll: true });
+    announcement.textContent = 'Posição do Max atualizada.';
+  }
+  reopen.addEventListener('keydown', onPositionKey);
+  edge.addEventListener('keydown', onPositionKey);
+  hide.addEventListener('click', () => { setExpanded(false); reopen.focus({ preventScroll: true }); });
+  for (const control of [reopen, edge]) control.addEventListener('click', () => { setExpanded(true); hide.focus({ preventScroll: true }); });
+  character.addEventListener('click', () => personalize.focus({ preventScroll: true }));
+  dockLeft.addEventListener('click', () => dockAt('left'));
+  dockRight.addEventListener('click', () => dockAt('right'));
+  reset.addEventListener('click', () => {
+    position = null;
+    host.style.left = ''; host.style.top = ''; host.style.right = ''; host.style.bottom = '';
+    visibleState(); layout(); remember();
+    hide.focus({ preventScroll: true });
+    announcement.textContent = 'Max voltou à posição inicial.';
+  });
+  function onResize() { if (drag) endDrag(true); scheduleLayout(); }
+  window.addEventListener('resize', onResize);
+  window.visualViewport?.addEventListener('resize', onResize);
+  window.visualViewport?.addEventListener('scroll', onResize);
+
   function apply(data) {
     if (!alive) return;
     const item = appearanceFromSnapshot(data).pet || defaultPet;
     avatar.src = item.imageUrl;
     avatar.alt = item.name || 'Max, o mascote da Maximum';
-    reopen.querySelector('img').src = item.imageUrl;
+    miniature.src = item.imageUrl;
+    edgeImage.src = item.imageUrl;
   }
-  const onChange = event => { if (event.detail?.catalog) apply(event.detail); };
+  const onChange = event => { if (event.detail?.catalog) { ++version; apply(event.detail); } };
   window.addEventListener(SHOP_EVENT, onChange);
   async function refresh() {
     const requestVersion = ++version;
@@ -502,11 +790,20 @@ export function mountMaximumPet({ request, onAuthError, root = document.body } =
       if (alive && error?.status === 401) onAuthError?.(error);
     }
   }
-  setExpanded(expanded, false);
+  visibleState(); root.append(host); layout();
   void refresh();
   return {
     refresh,
     show() { setExpanded(true); },
-    destroy() { alive = false; ++version; window.removeEventListener(SHOP_EVENT, onChange); host.remove(); },
+    destroy() {
+      if (drag) endDrag(true);
+      alive = false; ++version;
+      if (layoutFrame) cancelAnimationFrame(layoutFrame);
+      window.removeEventListener(SHOP_EVENT, onChange);
+      window.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('scroll', onResize);
+      host.remove();
+    },
   };
 }

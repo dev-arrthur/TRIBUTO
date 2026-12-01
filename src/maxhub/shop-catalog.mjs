@@ -20,6 +20,12 @@ const items = [
     description: 'Um presente permanente para quem tem admissão na Maximum até 31/12/2026.', exclusive: true },
   { id: 'frame-merry-christmas', name: 'Merry Christmas · Globo de neve', category: 'frame', price: 300,
     description: 'Um globo de neve para emoldurar a sua foto de perfil.' },
+  { id: 'banner-matrix', name: 'Matriz', category: 'banner', price: 1900,
+    description: 'Uma chuva de códigos verdes para dar um visual digital ao seu perfil.' },
+  { id: 'max-blueman', name: 'BlueMan', category: 'pet', price: 1800,
+    description: 'O Max com um visual azul marcante e roupa preta para acompanhar você.' },
+  { id: 'banner-medieval', name: 'Medieval', category: 'banner', price: 2100,
+    description: 'Acompanhe o Max em uma aventura entre castelos, estandartes e uma vila medieval.' },
 ];
 
 export const SHOP_CATALOG = Object.freeze(items.map(item => Object.freeze({

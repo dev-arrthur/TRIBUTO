@@ -582,6 +582,26 @@
       </div>
       <div class="field"><label for="userRole">Perfil</label><select id="userRole" name="role"><option value="member">Membro da equipe</option><option value="admin">Administrador</option></select></div>
       <label class="check-row"><input id="userActive" type="checkbox" checked> Acesso ativo</label>
+      <fieldset id="userCoinsPanel" class="access-fieldset user-coins" hidden>
+        <legend>MaxCoins</legend>
+        <div class="user-coins-wallet">
+          <span>Saldo disponível</span><strong id="userCoinsBalance">—</strong>
+          <small id="userCoinsTotals">Consultando carteira…</small>
+        </div>
+        <p id="userCoinsInactive" class="user-coins-hint" hidden>Ative e salve o acesso desta pessoa antes de adicionar MaxCoins.</p>
+        <fieldset id="userCoinsFields" class="user-coins-fields" disabled>
+          <legend class="sr-only">Adicionar crédito à carteira</legend>
+          <div class="field"><label for="userCoinsAmount">Quantidade a adicionar</label><input id="userCoinsAmount" form="userCoinsForm" type="number" inputmode="numeric" min="1" max="65535" step="1" required placeholder="Ex.: 500" aria-describedby="userCoinsPreview"></div>
+          <div class="field"><label for="userCoinsReason">Motivo do crédito</label><textarea id="userCoinsReason" form="userCoinsForm" rows="2" minlength="3" maxlength="500" required placeholder="Ex.: reconhecimento pela entrega do projeto"></textarea></div>
+          <p id="userCoinsPreview" class="user-coins-preview" aria-live="polite"></p>
+          <button id="userCoinsSubmit" form="userCoinsForm" type="submit" class="button button-primary">Adicionar MaxCoins</button>
+        </fieldset>
+        <p class="user-coins-hint">O crédito é imediato. As alterações de acesso são salvas pelo botão “Salvar alterações”.</p>
+        <p id="userCoinsStatus" class="user-coins-status" role="status" hidden></p>
+        <p id="userCoinsError" class="form-message" role="alert" hidden></p>
+        <button id="userCoinsRetry" class="text-button" type="button" hidden>Tentar carregar saldo</button>
+        <details id="userCoinsHistory" class="user-coins-history" hidden><summary>Últimos créditos administrativos</summary><ol id="userCoinsHistoryList"></ol></details>
+      </fieldset>
       <p id="userFullAccessNote" class="muted" hidden>Os honorários exigem uma permissão explícita da Diretoria, inclusive para administradores.</p>
       <fieldset id="userModuleGrants" class="access-fieldset"><legend>Permissões por módulo</legend><div id="userGrantOptions" class="grant-grid"></div></fieldset>
       <fieldset class="access-fieldset"><legend>Acessos por submódulo</legend><p class="muted">A visualização libera a entrada no submódulo. As demais ações valem para a carteira autorizada.</p><div id="userResourceGrantOptions" class="grant-grid"></div></fieldset>
@@ -606,6 +626,7 @@
       <p id="userError" class="form-message" role="alert" hidden></p>
       <div class="dialog-actions"><button type="button" class="button button-quiet close-dialog">Cancelar</button><button type="submit" class="button button-primary">Salvar alterações</button></div>
     </form>
+    <form id="userCoinsForm" method="dialog"></form>
   </dialog>
 
   <dialog id="userWizardDialog" class="form-dialog user-wizard" aria-labelledby="userWizardTitle">

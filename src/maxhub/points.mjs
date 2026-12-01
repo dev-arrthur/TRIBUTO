@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+export const ADMIN_COIN_ACTION = 'admin_grant';
+
 export const MAXCOIN_RULES = Object.freeze([
   { action: 'visit', label: 'Acesso diário à plataforma', points: 200 },
   { action: 'objective', label: 'Realizar check-in em um objetivo', points: 500 },
@@ -25,6 +27,7 @@ export function maxHubDay(date = new Date()) {
 }
 
 export function maxcoinLabel(action) {
+  if (action === ADMIN_COIN_ACTION) return 'Crédito administrativo de MaxCoins';
   return rulesByAction.get(action)?.label ?? action;
 }
 

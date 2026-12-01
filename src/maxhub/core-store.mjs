@@ -2,6 +2,7 @@ import { MODULES, grantLevel } from '../platform/policy.mjs';
 import { completedTenureYears } from '../platform/employment.mjs';
 import { awardMaxcoin, MAXCOIN_RULES, maxcoinLabel } from './points.mjs';
 import { MaxHubShopStore } from './shop-store.mjs';
+import { MaxHubAdminCoinStore } from './admin-coins.mjs';
 
 const SCHEMAS = [
   `CREATE TABLE IF NOT EXISTS platform_maxhub_behavioral_profiles (
@@ -65,11 +66,13 @@ export class MaxHubCoreStore {
     this.platformStore = platformStore;
     this.pool = platformStore.pool;
     this.shop = new MaxHubShopStore(platformStore, { clock });
+    this.adminCoins = new MaxHubAdminCoinStore(platformStore, { wallet: this.shop.wallet.bind(this.shop), clock });
   }
 
   async initialize() {
     for (const schema of SCHEMAS) await this.pool.query(schema);
     await this.shop.initialize();
+    await this.adminCoins.initialize();
     // Resolve the initial assignment once. Subsequent email and name changes do not move it.
     await this.pool.execute(`INSERT INTO platform_maxhub_behavioral_profiles (user_id, label, assignment_key)
       SELECT id, ?, ? FROM platform_users WHERE email = ? AND LOWER(TRIM(name)) = ? AND active = 1
@@ -106,9 +109,12 @@ export class MaxHubCoreStore {
   }
 
   async points(userId) {
-    const [rows] = await this.pool.execute(`SELECT entry.action, entry.points, entry.created_at,
+    const [rows] = await this.pool.execute(`SELECT entry.action, entry.points, entry.created_at, grant_record.reason AS grant_reason,
       (SELECT SUM(points) FROM platform_maxhub_points WHERE user_id = ?) AS total
-      FROM platform_maxhub_points entry WHERE entry.user_id = ?
+      FROM platform_maxhub_points entry
+      LEFT JOIN platform_maxhub_admin_coin_grants grant_record ON entry.action = 'admin_grant'
+        AND grant_record.user_id = entry.user_id AND grant_record.event_hash = entry.event_hash
+      WHERE entry.user_id = ?
       ORDER BY entry.created_at DESC, entry.action, entry.event_hash LIMIT 100`, [userId, userId]);
     const wallet = await this.shop.wallet(userId);
     const purchases = (await this.shop.inventory(userId)).filter(item => item.paidPrice > 0);
@@ -116,7 +122,8 @@ export class MaxHubCoreStore {
       total: wallet.balance, lifetimePoints: wallet.earned, spent: wallet.spent, wallet, purchases,
       rules: MAXCOIN_RULES.filter(rule => rule.action !== 'celebrate'),
       entries: rows.map(row => ({
-        action: row.action, label: maxcoinLabel(row.action), points: Number(row.points), createdAt: toIso(row.created_at),
+        action: row.action, label: row.grant_reason ? `${maxcoinLabel(row.action)} · ${row.grant_reason}` : maxcoinLabel(row.action),
+        points: Number(row.points), createdAt: toIso(row.created_at), ...(row.grant_reason ? { reason: row.grant_reason } : {}),
       })),
     };
   }

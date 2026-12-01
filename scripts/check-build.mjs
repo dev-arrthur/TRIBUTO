@@ -18,7 +18,7 @@ for (const file of ['../web/index.html', '../web/styles.css', '../web/app.js', '
   '../web/maxhub-navigation.js',
   '../web/maxhub-profile.js', '../web/maxhub-profile.css',
   '../web/maximum-shop.js', '../web/maximum-shop.css', '../web/maximum-header.css',
-  ...['max-default', 'banner-merry-christmas', 'max-santa', 'max-snowman', 'max-elf', 'max-2026', 'frame-merry-christmas'].map(id => `../web/assets/maximum-shop/${id}.png`),
+  ...['max-default', 'banner-merry-christmas', 'max-santa', 'max-snowman', 'max-elf', 'max-2026', 'frame-merry-christmas', 'banner-matrix', 'max-blueman', 'banner-medieval'].map(id => `../web/assets/maximum-shop/${id}.png`),
   '../web/sector-tasks.js', '../web/marketing-task-detail.js', '../web/marketing-task-detail.css', '../web/marketing-task-people.css', '../web/marketing-tasks.js', '../web/marketing-tasks-collaboration.js', '../web/marketing-tasks-agenda.js', '../web/marketing-tasks.css', '../web/marketing-metrics.js', '../web/marketing-metrics.css',
   '../web/marketing-crm.js', '../web/marketing-crm.css', '../web/crm-page-builder.js', '../web/crm-page-builder.css',
   '../web/person-name.js', '../web/crm-page-tracking.js', '../web/marketing.css', '../src/api/main.mjs']) {

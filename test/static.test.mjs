@@ -69,7 +69,7 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
       assert.equal(guide.headers.get('content-type'), mime + '; charset=utf-8');
     }
     assert.equal((await fetch(`${origin}/healthz`)).status, 200);
-    for (const id of ['max-default', 'banner-merry-christmas', 'max-santa', 'max-snowman', 'max-elf', 'max-2026', 'frame-merry-christmas']) {
+    for (const id of ['max-default', 'banner-merry-christmas', 'max-santa', 'max-snowman', 'max-elf', 'max-2026', 'frame-merry-christmas', 'banner-matrix', 'max-blueman', 'banner-medieval']) {
       const result = await fetch(`${origin}/assets/maximum-shop/${id}.png`);
       assert.equal(result.status, 200, id);
       assert.equal(result.headers.get('content-type'), 'image/png');

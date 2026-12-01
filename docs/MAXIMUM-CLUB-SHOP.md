@@ -14,6 +14,29 @@ O catálogo inicial está em `src/club/maximum-seed.mjs`. A versão `maximum-202
 
 Para editar preços, descrição ou imagens da loja, consulte `src/maxhub/shop-catalog.mjs`. Os PNGs originais ficam em `web/assets/maximum-shop/`. Nenhuma imagem depende de URL temporária de upload.
 
+### Itens disponíveis
+
+| Item | Categoria | MaxCoins | Identificador |
+|---|---|---:|---|
+| Max Maximum | Roupa do Max padrão | Gratuito | `max-default` |
+| Merry Christmas | Banner | 600 | `banner-merry-christmas` |
+| Papai Noel · Merry Christmas | Roupa do Max | 800 | `max-santa` |
+| SnowMan | Roupa do Max | 900 | `max-snowman` |
+| Ajudante de Papai Noel | Roupa do Max | 1.100 | `max-elf` |
+| Max 2026 | Roupa do Max | Gratuito, conforme admissão | `max-2026` |
+| Merry Christmas · Globo de neve | Contorno de foto | 300 | `frame-merry-christmas` |
+| Matriz | Banner | 1.900 | `banner-matrix` |
+| BlueMan | Roupa do Max | 1.800 | `max-blueman` |
+| Medieval | Banner | 2.100 | `banner-medieval` |
+
+Os três novos arquivos preservam exatamente os bytes enviados pela Maximum:
+
+- `banner-matrix.png`: 1440 × 192 pixels. O anexo se chamava `Banner_Matrix_TRIBUTO(2).gif`, mas a inspeção da assinatura e do conteúdo confirmou PNG estático de um quadro, sem animação. Por isso, é entregue com extensão PNG e MIME `image/png`.
+- `max-blueman.png`: 1122 × 1402 pixels, com transparência.
+- `banner-medieval.png`: 2048 × 682 pixels.
+
+Não há conversão de imagens nem alteração do conteúdo visual. O catálogo, a lista permitida de arquivos estáticos e o verificador de publicação incluem os dez itens.
+
 ## MaxCoins, itens e presente 2026
 
 Compras usam preços do servidor e bloqueio por usuário no MySQL. Inventário e débito são gravados juntos; repetir uma compra não debita novamente. A carteira mostra os pontos conquistados menos os resgates. O ranking e os emblemas usam os pontos conquistados. A regra anterior de revogação de pontos por exclusão de celebração continua vigente; esse ajuste pode reduzir o saldo após um resgate.
@@ -22,8 +45,31 @@ O Max padrão é gratuito para todos os usuários ativos. O presente 2026 é con
 
 Equipar exige que o item pertença ao usuário e à categoria correspondente. Remover um banner, contorno ou fantasia apenas muda a aparência; o item continua no inventário.
 
+## Concessão administrativa de MaxCoins
+
+Somente administradores podem consultar a carteira de outro colaborador e conceder créditos. A concessão exige sessão autenticada, proteção CSRF, usuário ativo, quantidade inteira de 1 a 65.535 MaxCoins e motivo de 3 a 500 caracteres. O motivo e o administrador responsável ficam registrados na auditoria. Os créditos concedidos passam a integrar a carteira e os pontos usados no ranking.
+
+- `GET /v1/platform/maxhub/users/:uuid/wallet`: retorna o usuário, a carteira, as concessões recentes e o limite por concessão.
+- `POST /v1/platform/maxhub/users/:uuid/coins`: recebe `{ amount, reason, idempotencyKey }`, sendo `idempotencyKey` um UUID criado para aquela concessão. Retorna a carteira atualizada, a concessão e o indicador `replayed`.
+
+Repetir a mesma chave com os mesmos dados não duplica o crédito. Reutilizar a chave com dados diferentes resulta em conflito HTTP 409. A compra continua usando apenas o saldo efetivamente registrado no servidor.
+
+Na interface, abra **Equipe e acessos → Editar acesso → MaxCoins**. O painel mostra saldo disponível, quantidade recebida, gastos e os últimos 20 créditos administrativos. Quantidade e motivo pertencem a um formulário próprio: adicionar um crédito não salva alterações de acesso, e salvar permissões não concede pontos. Em uma resposta de rede incerta, a interface mantém a mesma chave para repetir a operação com segurança.
+
+## Perfil
+
+O banner ocupa toda a largura do cabeçalho do perfil, sem borda própria nem recuos nas laterais ou acima. A área de identidade fica abaixo da capa, com o Max ampliado para exibir os detalhes da fantasia. O mesmo layout se aplica ao perfil pessoal e à visualização de integrantes da equipe.
+
+## Max na tela
+
+Use **Recolher o Max** para transformá-lo em uma bolha. A bolha pode ser arrastada por mouse ou toque; soltá-la perto de uma borda lateral esconde o mascote e mantém uma alça acessível. Clique na bolha ou alça para reabrir. As opções do Max também oferecem esconder à esquerda, esconder à direita e voltar à posição inicial.
+
+A bolha e a alça aceitam as setas do teclado; Shift amplia o deslocamento. Home e End escondem à esquerda e à direita, respectivamente. Escape encaixa na lateral mais próxima, ou cancela um arraste em andamento. Enter e espaço reabrem o Max.
+
+A posição e o estado recolhido são preferências locais deste navegador. As coordenadas são normalizadas e ajustadas quando a janela ou a área visível muda; a fantasia continua sendo carregada do inventário do usuário no servidor.
+
 ## Publicação e validação
 
 As novas tabelas são criadas automaticamente durante a inicialização, sem alterações destrutivas nas tabelas existentes. Não são necessárias variáveis de ambiente adicionais. O mapa utiliza o endereço fornecido, sem coordenadas presumidas; endereços incompletos têm observação. A CSP permite o iframe somente em `https://www.google.com`.
 
-Verificação: `npm run build` e `node --test test/club.test.mjs test/club-maximum-seed.test.mjs test/maxhub-core.test.mjs test/maxhub-shop.test.mjs test/static.test.mjs`.
+Verificação: `npm run build` e `node --test test/club.test.mjs test/club-maximum-seed.test.mjs test/maxhub-core.test.mjs test/maxhub-shop.test.mjs test/maxhub-admin-coins.test.mjs test/static.test.mjs`.

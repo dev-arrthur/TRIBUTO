@@ -9,6 +9,30 @@
   border: 1px solid var(--portal-edge);
   border-radius: 22px;
 }
+
+.user-coins { min-inline-size: 0; padding: 16px; border-color: var(--portal-edge); background: var(--portal-floor); }
+.user-coins > legend { color: var(--ink); font-size: 13px; }
+.user-coins-wallet { display: grid; gap: 3px; padding: 15px; border-radius: 11px; background: var(--portal-surface); border: 1px solid var(--portal-edge); }
+.user-coins-wallet > span { color: var(--muted); font-size: 11px; }
+.user-coins-wallet > strong { color: var(--blue); font-size: 23px; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.user-coins-wallet > small { margin: 0; color: var(--muted); font-size: 10px; }
+.user-coins-fields { display: grid; gap: 11px; min-inline-size: 0; padding: 16px 0 0; margin: 0; border: 0; }
+.user-coins-fields .field { margin: 0; }
+.user-coins-fields .field label { color: var(--ink); font-size: 12px; }
+.user-coins-fields input, .user-coins-fields textarea { width: 100%; min-width: 0; border: 1px solid var(--portal-edge); border-radius: 8px; padding: 10px 11px; background: var(--portal-surface); color: var(--ink); font: inherit; font-size: 12px; }
+.user-coins-fields textarea { min-height: 68px; resize: vertical; }
+.user-coins-fields > button { justify-self: start; }
+.user-coins-preview, .user-coins-hint { margin: 9px 0 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.user-coins-preview { margin: 0; color: var(--blue); font-weight: 600; }
+.user-coins-preview:empty { display: none; }
+.user-coins-status { margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--portal-edge); border-radius: 8px; background: var(--portal-surface); color: var(--blue); font-size: 12px; line-height: 1.5; }
+.user-coins-history { margin-top: 15px; border-top: 1px solid var(--portal-edge); padding-top: 12px; }
+.user-coins-history > summary { cursor: pointer; color: var(--ink); font-size: 11px; font-weight: 600; }
+.user-coins-history ol { display: grid; gap: 10px; max-height: 240px; overflow-y: auto; margin: 12px 0 0; padding: 0; list-style: none; }
+.user-coins-history li { display: grid; gap: 3px; padding: 10px; border: 1px solid var(--portal-edge); border-radius: 8px; background: var(--portal-surface); }
+.user-coins-history strong { color: var(--blue); font-size: 12px; }
+.user-coins-history p { margin: 0; color: var(--ink); font-size: 11px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.user-coins-history small { margin: 0; color: var(--muted); font-size: 10px; }
 .user-wizard form {
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;

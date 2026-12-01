@@ -3,6 +3,7 @@ import { normalizeAttachments } from '../chat/attachments.mjs';
 import { maxHubDay } from './points.mjs';
 import { profileDetails } from './profile-fields.mjs';
 import { createMaxHubShopRouter } from './shop-routes.mjs';
+import { createMaxHubAdminCoinRouter } from './admin-coins.mjs';
 
 const AVATAR = /^\/maxhub\/avatar\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 const IMAGE_BYTES = 450 * 1024;
@@ -62,9 +63,13 @@ function profileFields(input) {
 
 export function createMaxHubCoreRouter(store, { clock = () => new Date() } = {}) {
   const shop = store.shop ? createMaxHubShopRouter(store.shop) : null;
+  const adminCoins = store.adminCoins ? createMaxHubAdminCoinRouter(store.adminCoins) : null;
   return {
     async handleHttp({ req, res, route, user, send, readBody }) {
       const { method } = req;
+      if (adminCoins && route.startsWith('/maxhub/users/')) {
+        return adminCoins.handleHttp({ req, res, route, user, send, readBody });
+      }
       if (shop && (route === '/maxhub/shop' || route.startsWith('/maxhub/shop/'))) {
         return shop.handleHttp({ req, res, route, user, send, readBody });
       }

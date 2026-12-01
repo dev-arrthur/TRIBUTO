@@ -30,6 +30,7 @@ const markup = `
   <section class="hub-profile" aria-labelledby="maxHubProfileTitle">
     <header class="hub-card hub-profile-overview">
       <div class="hub-profile-cover" data-profile="cover" hidden></div>
+      <div class="hub-profile-identity">
       <button class="hub-profile-avatar-button" type="button" aria-label="Editar foto do perfil" data-profile="avatar" hidden>
         <span data-profile="avatarImage"></span>
         <span class="hub-profile-camera"><i class="bi bi-camera" aria-hidden="true"></i></span>
@@ -47,6 +48,7 @@ const markup = `
       </div>
       <aside class="profile-pet" data-profile="pet"><img data-profile="petImage" src="/assets/maximum-shop/max-default.png" alt="Max, o mascote Maximum"><span data-profile="petName">Max Maximum</span><a href="/loja-maximum" data-profile="petLink"><i class="bi bi-stars" aria-hidden="true"></i> Personalizar</a></aside>
       <button type="button" class="hub-btn" data-profile="share" hidden>Compartilhar perfil</button>
+      </div>
     </header>
 
     <div class="hub-profile-style-bar" data-profile="styleBar" hidden>
@@ -304,6 +306,7 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
     const banner = maximumItem(current.appearance?.banner);
     const pet = maximumItem(current.appearance?.pet) || { name: 'Max Maximum', imageUrl: '/assets/maximum-shop/max-default.png' };
     ui.cover.hidden = !banner;
+    ui.cover.parentElement.classList.toggle('has-banner', Boolean(banner));
     ui.cover.replaceChildren();
     if (banner) {
       const image = el('img');

@@ -534,6 +534,7 @@ function showAuth(setupRequired, message = '', preserveRoute = false) {
   $('profileFrame').removeAttribute('src');
   $('profilePortrait').classList.remove('has-frame');
   $('profileWallet').textContent = '';
+  closeUserCoinsEditor(true);
   destroyChat();
   closeTechClientApp();
   sectorNavigation.leave();
@@ -1881,6 +1882,171 @@ function updateGrantEditorRole() {
   showRoleGrantOptions($('userGrantOptions'), fullAccess);
   $('userCompanyGrants').hidden = fullAccess;
 }
+
+const coinsNumber = new Intl.NumberFormat('pt-BR');
+const pendingCoinGrants = new Map();
+let userCoinsEditor;
+
+function currentCoinsEditor(editor) {
+  return userCoinsEditor === editor && state.session === editor.session && isAdmin()
+    && $('userDialog').open && $('userForm').dataset.editId === editor.userId;
+}
+
+function matchingCoinsEditor(editor) {
+  const current = userCoinsEditor;
+  return current && current.key === editor.key && current.session === editor.session && currentCoinsEditor(current) ? current : null;
+}
+
+function validateUserCoinsSnapshot(data, userId) {
+  if (data?.user?.id !== userId || typeof data.user.active !== 'boolean'
+      || !['earned', 'spent', 'balance'].every(key => Number.isSafeInteger(data.wallet?.[key]))
+      || !Array.isArray(data.recentGrants)) {
+    throw new Error('Não foi possível confirmar a carteira. Tente novamente para consultar o resultado.');
+  }
+  return data;
+}
+
+function closeUserCoinsEditor(clearPending = false) {
+  userCoinsEditor = undefined;
+  if (clearPending) pendingCoinGrants.clear();
+  $('userCoinsFields').disabled = true;
+  $('userCoinsAmount').value = '';
+  $('userCoinsReason').value = '';
+}
+
+function renderUserCoinsControls(editor) {
+  if (!currentCoinsEditor(editor)) return;
+  const pending = pendingCoinGrants.get(editor.key);
+  const ready = editor.snapshot && editor.snapshot.user.active !== false && !editor.loading;
+  $('userCoinsFields').disabled = !ready || editor.busy || Boolean(pending?.busy);
+  $('userCoinsAmount').disabled = Boolean(pending?.uncertain);
+  $('userCoinsReason').disabled = Boolean(pending?.uncertain);
+  $('userCoinsSubmit').textContent = editor.busy || pending?.busy ? 'Adicionando…' : pending?.uncertain ? 'Tentar novamente' : 'Adicionar MaxCoins';
+  $('userCoinsAmount').max = String(editor.snapshot?.maxGrant || 65535);
+  const amount = Number($('userCoinsAmount').value);
+  const valid = Number.isInteger(amount) && amount > 0 && amount <= Number($('userCoinsAmount').max);
+  $('userCoinsPreview').textContent = pending?.uncertain
+    ? 'Não foi possível confirmar o resultado. Tente novamente para concluir o mesmo crédito, sem duplicar a adição.'
+    : ready && valid ? `${editor.snapshot.user.name} receberá ${coinsNumber.format(amount)} MaxCoins. Saldo após o crédito: ${coinsNumber.format(editor.snapshot.wallet.balance + amount)} MaxCoins.` : '';
+}
+
+function renderUserCoinsWallet(editor, data) {
+  if (!currentCoinsEditor(editor)) return;
+  editor.snapshot = data;
+  editor.walletRevision = (editor.walletRevision || 0) + 1;
+  $('userCoinsBalance').textContent = `${coinsNumber.format(data.wallet.balance)} MaxCoins`;
+  $('userCoinsTotals').textContent = `${coinsNumber.format(data.wallet.earned)} recebidos · ${coinsNumber.format(data.wallet.spent)} utilizados na loja`;
+  $('userCoinsInactive').hidden = data.user.active !== false;
+  const history = $('userCoinsHistoryList');
+  history.replaceChildren();
+  for (const grant of data.recentGrants || []) {
+    const row = node('li');
+    row.append(node('strong', '', `+${coinsNumber.format(grant.amount)} MaxCoins`), node('p', '', grant.reason),
+      node('small', '', `${grant.actorName || 'Administrador'} · ${dateLabel(grant.createdAt)}`));
+    history.append(row);
+  }
+  $('userCoinsHistory').hidden = !history.childElementCount;
+  if (editor.userId === state.session.user.id) syncMaximumWallet(data.wallet);
+}
+
+async function loadUserCoins(editor) {
+  if (!currentCoinsEditor(editor) || editor.loading) return;
+  editor.loading = true;
+  const revision = editor.walletRevision || 0;
+  $('userCoinsRetry').hidden = true;
+  formError('userCoinsError', '');
+  renderUserCoinsControls(editor);
+  try {
+    const data = await request(`/maxhub/users/${encodeURIComponent(editor.userId)}/wallet`);
+    if (!currentCoinsEditor(editor) || revision !== (editor.walletRevision || 0)) return;
+    renderUserCoinsWallet(editor, validateUserCoinsSnapshot(data, editor.userId));
+  } catch (error) {
+    if (!currentCoinsEditor(editor) || revision !== (editor.walletRevision || 0)) return;
+    if (error.status === 401) return displayError(error);
+    $('userCoinsTotals').textContent = 'O saldo não pôde ser carregado.';
+    formError('userCoinsError', error.message);
+    $('userCoinsRetry').hidden = false;
+  } finally {
+    editor.loading = false;
+    renderUserCoinsControls(editor);
+  }
+}
+
+function openUserCoinsEditor(user) {
+  closeUserCoinsEditor();
+  $('userCoinsPanel').hidden = !isAdmin();
+  if (!isAdmin()) return;
+  const editor = userCoinsEditor = { userId: user.id, session: state.session, key: `${state.session.user.id}:${user.id}`, busy: false, loading: false, snapshot: null };
+  const pending = pendingCoinGrants.get(editor.key);
+  $('userCoinsAmount').value = pending ? String(pending.amount) : '';
+  $('userCoinsReason').value = pending?.reason || '';
+  $('userCoinsBalance').textContent = '—';
+  $('userCoinsTotals').textContent = 'Consultando carteira…';
+  $('userCoinsInactive').hidden = true;
+  $('userCoinsHistory').hidden = true;
+  $('userCoinsHistory').open = false;
+  $('userCoinsHistoryList').replaceChildren();
+  formError('userCoinsStatus', '');
+  void loadUserCoins(editor);
+}
+
+async function addUserCoins(event) {
+  event.preventDefault();
+  const editor = userCoinsEditor;
+  if (!editor || !currentCoinsEditor(editor) || editor.busy || editor.loading || !editor.snapshot || editor.snapshot.user.active === false) return;
+  const amount = Number($('userCoinsAmount').value);
+  const reason = $('userCoinsReason').value.trim();
+  const max = editor.snapshot.maxGrant || 65535;
+  formError('userCoinsError', '');
+  formError('userCoinsStatus', '');
+  if (!Number.isInteger(amount) || amount < 1 || amount > max || reason.length < 3 || reason.length > 500) {
+    formError('userCoinsError', `Informe uma quantidade inteira entre 1 e ${coinsNumber.format(max)} e um motivo com 3 a 500 caracteres.`);
+    return;
+  }
+  let pending = pendingCoinGrants.get(editor.key);
+  if (pending?.busy) return;
+  if (!pending || pending.amount !== amount || pending.reason !== reason) {
+    pending = { amount, reason, idempotencyKey: crypto.randomUUID(), uncertain: false };
+    pendingCoinGrants.set(editor.key, pending);
+  }
+  editor.busy = true;
+  pending.busy = true;
+  renderUserCoinsControls(editor);
+  try {
+    const data = await request(`/maxhub/users/${encodeURIComponent(editor.userId)}/coins`, {
+      method: 'POST', body: { amount: pending.amount, reason: pending.reason, idempotencyKey: pending.idempotencyKey },
+    });
+    validateUserCoinsSnapshot(data, editor.userId);
+    if (data.grant?.id !== pending.idempotencyKey || data.grant?.amount !== pending.amount || typeof data.replayed !== 'boolean') {
+      throw new Error('A confirmação do crédito não foi recebida por completo. Tente novamente para concluir a mesma operação.');
+    }
+    if (pendingCoinGrants.get(editor.key) === pending) pendingCoinGrants.delete(editor.key);
+    if (state.session === editor.session && editor.userId === state.session.user.id) {
+      syncMaximumWallet(data.wallet);
+      window.dispatchEvent(new Event('maxhub:points-change'));
+    }
+    const visibleEditor = matchingCoinsEditor(editor);
+    if (!visibleEditor) return;
+    renderUserCoinsWallet(visibleEditor, data);
+    $('userCoinsAmount').value = '';
+    $('userCoinsReason').value = '';
+    formError('userCoinsStatus', data.replayed
+      ? `O crédito de ${coinsNumber.format(pending.amount)} MaxCoins já havia sido concluído. O saldo está atualizado.`
+      : `${coinsNumber.format(pending.amount)} MaxCoins adicionados para ${data.user.name}.`);
+  } catch (error) {
+    pending.uncertain = !error.status || error.status >= 500 || error.code === 'MAXHUB_ADMIN_COINS_RETRY';
+    if (!pending.uncertain && pendingCoinGrants.get(editor.key) === pending) pendingCoinGrants.delete(editor.key);
+    if (!matchingCoinsEditor(editor)) return;
+    if (error.status === 401) return displayError(error);
+    formError('userCoinsError', error.message);
+  } finally {
+    editor.busy = false;
+    pending.busy = false;
+    const visibleEditor = matchingCoinsEditor(editor);
+    if (visibleEditor) renderUserCoinsControls(visibleEditor);
+  }
+}
+
 function openUserDialog(user) {
   const form = $('userForm');
   form.reset();
@@ -1906,6 +2072,7 @@ function openUserDialog(user) {
   renderResourceGrants($('userResourceGrantOptions'), user.resourceGrants);
   updateGrantEditorRole();
   $('userDialog').showModal();
+  openUserCoinsEditor(user);
 }
 function readUserGrants(target) {
   const grants = {};
@@ -1919,6 +2086,7 @@ function readUserGrants(target) {
 }
 async function saveUserAccess(event) {
   event.preventDefault();
+  if (userCoinsEditor?.busy || pendingCoinGrants.get(userCoinsEditor?.key)?.busy) return;
   formError('userError', '');
   const form = event.currentTarget;
   const editId = form.dataset.editId;
@@ -2405,7 +2573,14 @@ function setupEvents() {
   $('newUserButton').addEventListener('click', openUserWizard);
   $('newAgentButton').addEventListener('click', () => $('agentDialog').showModal());
   $('userForm').addEventListener('submit', saveUserAccess);
-  $('userDialog').addEventListener('close', () => { $('userPendingPassword').value = ''; });
+  $('userCoinsForm').addEventListener('submit', addUserCoins);
+  $('userCoinsRetry').addEventListener('click', () => { if (userCoinsEditor) void loadUserCoins(userCoinsEditor); });
+  for (const id of ['userCoinsAmount', 'userCoinsReason']) $(id).addEventListener('input', () => {
+    formError('userCoinsStatus', '');
+    formError('userCoinsError', '');
+    if (userCoinsEditor) renderUserCoinsControls(userCoinsEditor);
+  });
+  $('userDialog').addEventListener('close', () => { $('userPendingPassword').value = ''; closeUserCoinsEditor(); });
   $('userRole').addEventListener('change', updateGrantEditorRole);
   $('agentForm').addEventListener('submit', createAgent);
   $('workItemForm').addEventListener('submit', createWorkItem);
