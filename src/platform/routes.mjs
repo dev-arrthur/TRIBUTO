@@ -308,7 +308,7 @@ async function validateTaskAssignee(store, assigneeId, module, companyCnpj) {
   }
 }
 
-export function createPlatformRouter({ store, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, clientAdmin, fiscalReader, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
+export function createPlatformRouter({ store, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, clientAdmin, fiscalReader, gob, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
   function loginKey(req, address) { return sha256(`${req.socket.remoteAddress || 'unknown'}:${address}`); }
   async function startSession(res, user, rememberMe = false) {
     const token = newSecret();
@@ -372,6 +372,9 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       }
       if (smtpNotifications && (route === '/notifications/smtp' || route === '/notifications/smtp/verify')) {
         return await smtpNotifications.handleHttp({ req, res, route, user, send, readBody: body, logger });
+      }
+      if (gob && route.startsWith('/fiscal/gob/')) {
+        return await gob({ req, res, route, user, send, readBody: body });
       }
       if (fiscalReader && (route === '/fiscal/portfolio' || route.startsWith('/fiscal/companies/'))) {
         return await fiscalReader({ req, res, route, user, send, readBody: body });

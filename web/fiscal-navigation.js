@@ -54,6 +54,13 @@ const navigation = [
     leaf('simples-exclusao', 'Exclusão'),
     leaf('simples-recalculo-das', 'Recálculo DAS'),
   ]),
+  { label: 'Fiscalização', heading: true, divider: true },
+  group('fiscal-notas', 'Notas Fiscais', 'receipt', [
+    leaf('notas-nfe', 'NF-e'),
+    leaf('notas-nfce', 'NFC-e'),
+    leaf('notas-cte', 'CT-e'),
+    leaf('notas-nfse', 'NFS-e'),
+  ]),
   { label: 'Cadastro', heading: true, divider: true },
   leaf('certificados', 'Certificados', 'shield-lock'),
   leaf('credenciais', 'Credenciais', 'key'),
@@ -82,4 +89,28 @@ export function fiscalPanel(id) {
 
 export function fiscalNavigation({ activities = true } = {}) {
   return navigation.filter(item => activities || !['obrigacoes', 'entregas'].includes(item.id));
+}
+
+const companyTabPanels = Object.freeze({
+  resumo: 'overview', documentos: 'overview', pendencias: 'situacao-fiscal-federal', acesso: 'certificados',
+  nfe: 'notas-nfe', nfce: 'notas-nfce', cte: 'notas-cte', nfse: 'notas-nfse',
+});
+const invoiceTabs = Object.freeze({ 'notas-nfe': 'nfe', 'notas-nfce': 'nfce', 'notas-cte': 'cte', 'notas-nfse': 'nfse' });
+
+export function fiscalCompanyPanel(tab = 'resumo') {
+  if (Object.hasOwn(companyTabPanels, tab)) return companyTabPanels[tab];
+  const id = tab.startsWith('painel-') ? tab.slice(7) : null;
+  return fiscalPanel(id) ? id : undefined;
+}
+
+export function fiscalCompanyTab(panelId) {
+  if (!fiscalPanel(panelId)) return undefined;
+  if (panelId === 'overview') return 'resumo';
+  return invoiceTabs[panelId] || 'painel-' + panelId;
+}
+
+export function fiscalCompanyUrl(key, panelId) {
+  const tab = fiscalCompanyTab(panelId);
+  if (!tab) return undefined;
+  return '/home#client-' + encodeURIComponent(key) + '/modulos/fiscal' + (tab === 'resumo' ? '' : '/' + tab);
 }

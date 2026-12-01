@@ -1,6 +1,6 @@
 import { getSectorWhatsAppUnread, mountSectorWhatsApp } from './sector-whatsapp.js';
 import { setWhatsAppNotification } from './portal.js';
-import { fiscalNavigation } from './fiscal-navigation.js';
+import { fiscalNavigation, fiscalCompanyPanel, fiscalCompanyUrl } from './fiscal-navigation.js';
 
 const get = (id) => document.getElementById(id);
 const areas = ['setor', 'whatsapp'];
@@ -247,7 +247,7 @@ export function mountSectorNavigation() {
   function renderSubnav() {
     const list = get('sectorSubnavList');
     const scrollTop = subnav.scrollTop;
-    get('sectorSubnavTitle').textContent = context.label;
+    get('sectorSubnavTitle').textContent = context.companyKey && context.companyName ? context.label + ' · ' + context.companyName : context.label;
     subnav.toggleAttribute('data-fiscal', context.id === 'fiscal');
     list.replaceChildren();
     if (context.id === 'fiscal') renderFiscalLinks(sectionOptions(context), list);
@@ -283,8 +283,11 @@ export function mountSectorNavigation() {
 
   function selectPanel(id, { fromSubnav = false, retainFocus = false, replace = false, crmSection, campaignView } = {}) {
     if (!context || activeArea !== 'setor' || !panelOptions(context).some(item => item.id === id && !item.href)) return;
-    const url = new URL(location.href);
-    if (id === 'overview') url.searchParams.delete('painel'); else url.searchParams.set('painel', id);
+    const company = context.id === 'fiscal' && context.companyKey;
+    const url = company ? new URL(fiscalCompanyUrl(company, id), location.origin) : new URL(location.href);
+    if (!company) {
+      if (id === 'overview') url.searchParams.delete('painel'); else url.searchParams.set('painel', id);
+    }
     if (id !== activityPanel(context)) url.searchParams.delete('atividade');
     if (id === 'crm') url.searchParams.set('crm', crmSlug(crmSection, campaignView));
     else url.searchParams.delete('crm');
@@ -337,7 +340,7 @@ export function mountSectorNavigation() {
     if (updateHistory) {
       const url = new URL(location.href);
       if (area === 'setor') url.searchParams.delete('aba'); else url.searchParams.set('aba', area);
-      url.hash = '';
+      if (!context.companyKey) url.hash = '';
       if (url.href !== location.href) history.pushState(null, '', url);
     }
     showArea(area);
@@ -347,7 +350,12 @@ export function mountSectorNavigation() {
   function syncLocation() {
     if (!context) return;
     const query = new URLSearchParams(location.search);
-    const rawPanel = query.get('painel');
+    const hashRoute = location.hash.slice(1).split('?')[0];
+    const companyPrefix = context.companyKey && 'client-' + encodeURIComponent(context.companyKey) + '/modulos/fiscal';
+    const companyTab = companyPrefix && (hashRoute === companyPrefix ? 'resumo'
+      : hashRoute.startsWith(companyPrefix + '/') ? hashRoute.slice(companyPrefix.length + 1) : null);
+    if (context.companyKey && companyTab === null) return;
+    const rawPanel = context.companyKey ? fiscalCompanyPanel(companyTab || 'resumo') : query.get('painel');
     const requested = context.id === 'fiscal' && rawPanel === 'fiscal' ? 'carteira' : rawPanel;
     const candidate = requested === 'activities' || (!requested && query.has('atividade')) ? activityPanel(context) : requested || 'overview';
     const priorPanel = selectedPanel;
@@ -402,7 +410,7 @@ export function mountSectorNavigation() {
       nav.hidden = false;
       return;
     }
-    if (context?.id !== sector.id) {
+    if (context?.id !== sector.id || context?.companyKey !== sector.companyKey) {
       leave();
       const panel = new URLSearchParams(location.search);
       expanded = !narrowViewport.matches || (sector.id !== 'fiscal' && !panel.has('painel') && !panel.has('atividade'));

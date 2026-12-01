@@ -123,7 +123,7 @@ function listPager(host, result, page, go) {
   host.append(controls);
 }
 
-export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, request, tabUrl, changeUrl, profileUrl, admin = false, onSessionExpired }) {
+export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, request, tabUrl, changeUrl, profileUrl, admin = false, onSessionExpired, embedded = false }) {
   const controller = new AbortController();
   const api = '/fiscal/companies/' + encodeURIComponent(key);
   const sourceFilter = Object.hasOwn(sourceNames, tab.toUpperCase()) ? tab.toUpperCase() : '';
@@ -140,6 +140,7 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
   header.append(heading, actions);
   const nav = el('nav', null, 'fiscal-company-tabs');
   nav.setAttribute('aria-label', 'Consultas fiscais da empresa');
+  header.hidden = nav.hidden = embedded;
   for (const [id, label] of Object.entries(tabs)) {
     const anchor = link(label, tabUrl(id));
     if (id === currentTab) anchor.setAttribute('aria-current', 'page');

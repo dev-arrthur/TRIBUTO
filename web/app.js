@@ -17,9 +17,10 @@ import { MAXHUB_PATH, isMaxHubPath, legacyMaxHubUrl, mountMaxHub } from './maxhu
 
 import { profileTrigger, appendPersonName } from './person-name.js';
 import { companyRoute as parseCompanyRoute, clientUrl, renderCompanySidebar, renderConsultations } from './company-consultations.js';
-import { fiscalPanel as fiscalNavigationPanel } from './fiscal-navigation.js';
+import { fiscalPanel as fiscalNavigationPanel, fiscalCompanyUrl } from './fiscal-navigation.js';
 import { mountFiscalArea } from './fiscal-area.js';
-import { mountCompanyFiscal } from './company-fiscal.js';
+import { mountGobFiscalPortfolio } from './gob-fiscal.js';
+import { mountFiscalCompanyWorkspace } from './fiscal-company-workspace.js';
 import { mountClientWizard, renderClientProfile } from './client-wizard.js';
 import { mountCompanyDirectory } from './company-directory.js';
 import { mountDossierAdmin } from './dossier.js';
@@ -422,12 +423,12 @@ function viewUrl(view) {
 }
 
 function setPortalContext(view) {
-  const currentSector = allModules.find((module) => module.id === view);
+  const currentSector = allModules.find((module) => module.id === (view === 'client-fiscal' ? 'fiscal' : view));
   const assignedSectors = allModules.filter(({ id }) => Boolean(state.session?.user?.moduleGrants?.[id]));
   const profileSector = assignedSectors.length === 1 ? assignedSectors[0].label
     : isAdmin() ? 'Administração'
       : assignedSectors.length > 1 ? 'Multissetorial' : 'Central Maximum';
-  const companyWorkspace = view === 'client-fiscal' || view === 'companies' || view === 'client-detail' || (view === 'company-detail' && isAdmin());
+  const companyWorkspace = view === 'companies' || view === 'client-detail' || (view === 'company-detail' && isAdmin());
   const label = companyWorkspace ? 'Empresas & Clientes' : view === 'chamados' ? 'Chamados de TI' : view === 'maxhub' ? 'MaxHub' : currentSector?.label || profileSector;
   $('portalSector').textContent = label;
   $('portalSector').title = label;
@@ -743,7 +744,7 @@ function navigate(view, { replace = false } = {}) {
   }
   const viewId = `view-${state.view}`;
   for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== viewId;
-  const activeView = state.view === 'client-fiscal' ? (isAdmin() ? 'companies' : 'fiscal')
+  const activeView = state.view === 'client-fiscal' ? 'fiscal'
     : state.view === 'client-detail' || (state.view === 'company-detail' && isAdmin()) ? 'companies'
     : state.view === 'company-detail' ? 'fiscal' : state.view;
   for (const button of document.querySelectorAll('.nav-link')) {
@@ -769,11 +770,12 @@ function navigate(view, { replace = false } = {}) {
   }
   if (`${location.pathname}${location.hash}` !== targetUrl) history.replaceState(null, '', targetUrl);
   closeMenu();
-  const sector = allModules.find(({ id }) => id === state.view);
+  const sector = allModules.find(({ id }) => id === (fiscalWorkspace ? 'fiscal' : state.view));
   if (sector?.id !== 'tecnologia') closeTechClientApp();
   sectorNavigation.activate(sector ? {
     id: sector.id, label: sector.label, session: state.session, admin: isAdmin(),
-    content: $(`view-${sector.id}`), activities: canUse(sector.id, 'workItemRead'),
+    ...(fiscalWorkspace ? { companyKey: clientRoute.key, companyName: state.companies.find(company => company.cnpj === clientRoute.key)?.name } : {}),
+    content: $(fiscalWorkspace ? 'view-client-fiscal' : `view-${sector.id}`), activities: canUse(sector.id, 'workItemRead'),
     crm: sector.id === 'marketing' && canUse('marketing', 'marketingCrmRead'),
     clubMood: sector.id === 'rh' && canUse('rh', 'clubMoodRead'),
     dossier: Object.hasOwn(dossierWorkspaces, sector.id) && canUse(sector.id, 'dossierRead'),
@@ -781,6 +783,12 @@ function navigate(view, { replace = false } = {}) {
     notifications: sector.id === 'tecnologia' && canUse('tecnologia', 'smtpManage'),
     whatsapp: canUse(sector.id, 'whatsappRead'),
     onPanelChange: panel => {
+      if (fiscalWorkspace) {
+        showPageAgenda();
+        if (panel) showCompanyFiscalPanel(panel, clientRoute);
+        else closeFiscalWorkspace();
+        return;
+      }
       const showAgenda = ['overview', 'activities', 'tasks', 'obrigacoes', 'entregas'].includes(panel)
         && canUse(sector.id, 'workItemRead') && !(sector.id === 'marketing' && panel === 'tasks');
       showPageAgenda(showAgenda ? $('sectorWorkAgenda') : undefined, showAgenda ? sector.id : undefined);
@@ -804,16 +812,6 @@ function navigate(view, { replace = false } = {}) {
   if (clientDetail) {
     if (activeClient?.key === clientRoute.key) renderClientStep();
     else void loadClientDetail(clientRoute.key).catch(displayError);
-  }
-  if (fiscalWorkspace) {
-    const key = clientRoute.key;
-    disposeFiscalWorkspace = mountCompanyFiscal($('view-client-fiscal'), {
-      key, tab: clientRoute.tab, period: clientRoute.period, request, admin: isAdmin(),
-      tabUrl: tab => clientUrl(key, 'modulos', tab === 'resumo' ? 'fiscal' : 'fiscal/' + tab),
-      changeUrl: isAdmin() ? '/home#companies/fiscal' : '/setor/fiscal?painel=carteira',
-      profileUrl: isAdmin() ? clientUrl(key) : null,
-      onSessionExpired: displayError,
-    });
   }
   if (state.view === 'company-detail') void loadCompanyDetail().catch(displayError);
   if (!['fiscal', 'marketing', 'sucesso-do-cliente'].includes(state.view) && canUse(state.view, 'workItemRead')) void loadWorkItems(state.view).catch(displayError);
@@ -884,7 +882,9 @@ function showFiscalPanel(panel) {
     document.title = area.label + ' · Fiscal | Central Maximum';
     if (!closeFiscalArea) {
       fiscalAreaPanel = panel;
-      closeFiscalArea = mountFiscalArea($('fiscalArea'), {
+      closeFiscalArea = !['clientes', 'certificados'].includes(panel) && canUse('fiscal', 'fiscalDocumentsRead')
+        ? mountGobFiscalPortfolio($('fiscalArea'), { panel, request, fiscalCompanyUrl, onUnauthorized: displayError })
+        : mountFiscalArea($('fiscalArea'), {
         panel: area, request, clientUrl, admin: isAdmin(),
         canRead: canUse('fiscal', 'fiscalDocumentsRead'), canReadWork: canUse('fiscal', 'workItemRead'),
         goTo: value => sectorNavigation.selectPanel(value), onUnauthorized: displayError,
@@ -1409,6 +1409,26 @@ let disposeFiscalWorkspace;
 function closeFiscalWorkspace() {
   disposeFiscalWorkspace?.();
   disposeFiscalWorkspace = undefined;
+  fiscalCompanySelection = undefined;
+}
+let fiscalCompanySelection;
+function showCompanyFiscalPanel(panel, fallbackRoute) {
+  const current = parseCompanyRoute(location.hash.slice(1));
+  if (current?.view === 'client-fiscal' && current.key !== fallbackRoute.key) { closeFiscalWorkspace(); return; }
+  const route = current?.view === 'client-fiscal' && current.key === fallbackRoute.key ? current : fallbackRoute;
+  const selection = [route.key, panel, route.tab, route.period?.from, route.period?.to].join('|');
+  if (fiscalCompanySelection === selection && disposeFiscalWorkspace) return;
+  closeFiscalWorkspace();
+  fiscalCompanySelection = selection;
+  disposeFiscalWorkspace = mountFiscalCompanyWorkspace($('view-client-fiscal'), {
+    key: route.key, panel, tab: route.tab, period: route.period, request, admin: isAdmin(),
+    canReadWork: canUse('fiscal', 'workItemRead'), onSessionExpired: displayError,
+    onNavigate: value => sectorNavigation.selectPanel(value),
+    onCompany: company => {
+      if (state.view !== 'client-fiscal' || fiscalCompanySelection !== selection) return;
+      $('sectorSubnavTitle').textContent = 'Fiscal · ' + company.name;
+    },
+  });
 }
 function disposeCompanyApp() {
   disposeConsultation?.();

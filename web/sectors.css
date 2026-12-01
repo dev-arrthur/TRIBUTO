@@ -143,6 +143,8 @@
 .fiscal-area-content .list-row { flex-wrap: wrap; }
 .fiscal-area-content .list-row-main { min-width: 0; }
 .fiscal-area-content .list-row-main strong { overflow-wrap: anywhere; }
+.fiscal-gob-content, .fiscal-gob-supplement { margin-top: 24px; }
+.fiscal-gob-supplement > .fiscal-company-actions { margin-bottom: 14px; }
 @media (max-width: 700px) {
   .sector-subnav[data-fiscal] { width: min(290px, calc(100vw - 60px)); }
 }

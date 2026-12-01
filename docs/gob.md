@@ -1,0 +1,47 @@
+# Integração fiscal GOB
+
+A integração consulta a API de dados do GOB pelo servidor do TRIBUTO. O navegador recebe somente campos fiscais permitidos; nunca recebe a chave da API, senhas, material dos certificados ou respostas brutas do provedor.
+
+Configure `GOB_API_KEY` nas variáveis de ambiente do Web App na Hostinger e publique a versão atual do TRIBUTO. Preserve as variáveis e as chaves de criptografia existentes. O aplicativo não carrega `.env` automaticamente. Não inclua o token em arquivos do repositório, HTML, JavaScript do navegador ou parâmetros de URL.
+
+## Autenticação e acesso
+
+O host é fixo: `https://integracao.gob.com.br`. A API exige o cabeçalho `X-Api-Key` (com hífens). Todas as chamadas implementadas usam `GET`, redirecionamentos são recusados, não há tentativas de contornar recusas do provedor e uma resposta 403 suspende novas tentativas por 60 segundos. As consultas têm prazo máximo, limite de tamanho de resposta e até quatro chamadas simultâneas. Uma resposta incompleta ou desconhecida não é apresentada como uma consulta concluída.
+
+O token informado na solicitação foi descrito pelo fornecedor como sendo de produção, sem ambiente de desenvolvimento. A consulta inicial de validação em 01/12/2026 recebeu HTTP 403 com o bloqueio Cloudflare 1010 por assinatura do navegador. Isso impediu validar a chave, obter registros reais e confirmar os esquemas específicos das entidades. Não foram efetuadas transmissões, pagamentos, alterações no GOB ou tentativas de contornar o bloqueio.
+
+## Escopo por empresa
+
+As rotas exigem sessão autenticada, permissão `fiscalDocumentsRead` e acesso atual à empresa local, inclusive para administradores sujeitos à restrição de visibilidade.
+
+Antes de consultar uma entidade, o servidor procura um único `Account` no GOB com `sicCode` igual ao CPF ou CNPJ completo da empresa. Não há busca por nome, raiz de CNPJ ou aproximação. Cadastros ausentes ou duplicados exigem conferência e não liberam uma consulta de outra empresa.
+
+As entidades fiscais usam o contrato do adaptador `accountId = Account.id`, e cada registro retornado deve repetir exatamente esse vínculo. Nas obrigações, `idObrigacao` também é conferido. Um filtro ignorado, um proprietário ausente ou uma divergência bloqueia a resposta. O esquema público documenta `accountId` em Situação Fiscal Federal; as demais entidades publicam nomes, mas não seus campos ou vínculos específicos. Seu uso de `accountId` precisa ser confirmado com o GOB na implantação. Se o provedor utilizar outro vínculo, o adaptador deve ser ajustado com uma prova de associação; não deve ser removida a conferência de escopo.
+
+Campos desconhecidos são omitidos. A lista de campos fiscais exibíveis está em `src/integrations/gob-catalog.mjs`; senhas, tokens, URLs, dados bancários e conteúdo binário não são liberados. Entidades secundárias que não retornem `accountId` falham de forma explícita até que seu vínculo com a empresa seja implementado e validado.
+
+## Rotas internas
+
+| Rota | Resultado |
+| --- | --- |
+| `GET /v1/platform/fiscal/gob/status` | Configuração presente ou ausente e catálogo de consultas, sem revelar a chave. |
+| `GET /v1/platform/fiscal/gob/companies/:key/:panel?page=1&limit=25` | Registros da empresa autorizada, campos permitidos, total e paginação. `key` é o UUID local ou seu documento numérico. |
+
+Os filtros internos são apenas `page` e `limit`, com tamanho máximo de 100 registros. O cliente não escolhe uma entidade upstream, um `accountId`, filtros arbitrários ou anexos.
+
+`configured` indica apenas que a variável existe; não confirma a aceitação da chave pelo GOB. Os estados de conteúdo distinguem `not_configured`, `unsupported`, `unmatched`, `ambiguous` e `success`. As recusas do provedor são erros separados, incluindo `GOB_ACCESS_DENIED` para HTTP 403. Uma lista vazia não comprova ausência de débitos ou regularidade fiscal.
+
+## Consultas mapeadas
+
+As obrigações federais e estaduais usam `ObrigacoesAcessoriasReg` e o identificador oficial de cada obrigação. Também há consultas de DCTFWeb em andamento e guias; CNDs Federal, Estadual e Trabalhista; FGTS; parcelamentos Simplificado, PGFN, Simples Nacional, Previdenciário e Não Previdenciário; Situação Fiscal Federal; sublimite e recálculo DAS; certificados e procurações e-CAC/SPE.
+
+O catálogo complementar inclui detalhes da ECD, parcelas e tributos dos parcelamentos, informações da Situação Fiscal Federal, composição do sublimite, caixas postais e-CAC/DET, PER/DCOMP crédito e débito, E-Processo e sua situação, regime tributário, inscrições estaduais e serviços contratados. Cada consulta depende de acesso no GOB e do vínculo comprovado por empresa. A consulta de registros de arquivos apresenta apenas metadados permitidos; não há download irrestrito de anexos.
+
+O catálogo oficial não oferece entidades específicas para notas fiscais NF-e/NFC-e/CT-e/NFS-e, parcelamentos MEI, exclusão do Simples Nacional ou credenciais. Esses itens permanecem identificados como indisponíveis pelo GOB. As fontes de notas já existentes no TRIBUTO continuam sendo utilizadas. O controle local de entregas mantém os registros do TRIBUTO, sem inferir transmissão a partir de dados incompletos. Dados bancários do PER/DCOMP e empréstimos consignados não fazem parte desta integração fiscal.
+
+## Referências oficiais
+
+- [Entidades e identificadores de obrigações](https://docs.gob.com.br/api/entidades/)
+- [Consultas, filtros, campos-chave e paginação](https://docs.gob.com.br/api/consultas/)
+- [Endpoints e formato das respostas](https://docs.gob.com.br/api/endpoints/)
+- [API GOB](https://docs.gob.com.br/)

@@ -1,0 +1,98 @@
+import { ApiError } from '../api/validation.mjs';
+import { gobEntityNames } from './gob-catalog.mjs';
+
+const origin = 'https://integracao.gob.com.br';
+const error = (status, code, message) => new ApiError(status, code, message);
+
+function providerError(status) {
+  if (status === 401) return error(502, 'GOB_AUTH_FAILED', 'A chave da integração não foi aceita pelo GOB.');
+  if (status === 403) return error(502, 'GOB_ACCESS_DENIED', 'O GOB recusou o acesso desta integração. Não foi possível consultar os dados.');
+  if (status === 429) return error(503, 'GOB_RATE_LIMITED', 'O GOB limitou temporariamente as consultas. Tente novamente mais tarde.');
+  if (status === 400 || status === 404) return error(502, 'GOB_QUERY_UNAVAILABLE', 'Esta consulta não está disponível no GOB para a configuração atual.');
+  return error(502, 'GOB_UNAVAILABLE', 'Não foi possível consultar o GOB no momento.');
+}
+
+async function readJson(response, limit) {
+  const declared = response.headers.get('content-length');
+  if (declared && Number(declared) > limit) throw error(502, 'GOB_RESPONSE_TOO_LARGE', 'A resposta do GOB excedeu o limite da consulta.');
+  const chunks = [];
+  let size = 0;
+  if (response.body) {
+    const reader = response.body.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > limit) {
+          await reader.cancel();
+          throw error(502, 'GOB_RESPONSE_TOO_LARGE', 'A resposta do GOB excedeu o limite da consulta.');
+        }
+        chunks.push(Buffer.from(value));
+      }
+    } finally { reader.releaseLock(); }
+  }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { throw error(502, 'GOB_INVALID_RESPONSE', 'O GOB retornou uma resposta que não pôde ser conferida.'); }
+}
+
+export function createGobClient({ apiKey = process.env.GOB_API_KEY, fetchImpl = fetch, timeoutMs = 15_000, maxBytes = 2_000_000 } = {}) {
+  const key = typeof apiKey === 'string' ? apiKey.trim() : '';
+  const configured = key.length >= 12 && key.length <= 512 && !/\s/.test(key);
+  let active = 0;
+  let deniedUntil = 0;
+  return Object.freeze({
+    configured,
+    async query(entity, params) {
+      if (!configured) throw error(503, 'GOB_NOT_CONFIGURED', 'A integração GOB ainda não foi configurada no servidor.');
+      if (!gobEntityNames.has(entity)) throw error(400, 'GOB_ENTITY_NOT_ALLOWED', 'Consulta GOB não permitida.');
+      if (!params || !Number.isSafeInteger(params.maxSize) || params.maxSize < 1 || params.maxSize > 100 ||
+        (params.offset !== undefined && (!Number.isSafeInteger(params.offset) || params.offset < 0 || params.offset > 1_000_000))) {
+        throw error(400, 'GOB_INVALID_QUERY', 'Revise os parâmetros da consulta GOB.');
+      }
+      if (deniedUntil > Date.now()) throw providerError(403);
+      if (active >= 4) throw error(503, 'GOB_BUSY', 'Há consultas GOB em andamento. Aguarde e tente novamente.');
+      const url = new URL('/api/v1/' + encodeURIComponent(entity), origin);
+      url.searchParams.set('searchParams', JSON.stringify(params));
+      const controller = new AbortController();
+      let timer;
+      active++;
+      try {
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(() => {
+            controller.abort();
+            reject(error(504, 'GOB_TIMEOUT', 'O GOB não respondeu dentro do prazo da consulta.'));
+          }, Math.max(1, Math.min(60_000, timeoutMs)));
+        });
+        const work = (async () => {
+          const response = await fetchImpl(url, {
+            method: 'GET', redirect: 'error', signal: controller.signal,
+            headers: { Accept: 'application/json', 'X-Api-Key': key },
+          });
+          if (!response.ok) {
+            if (response.status === 403) deniedUntil = Date.now() + 60_000;
+            // Never include an upstream error body, URL or request headers in logs
+            // or errors. Error responses may contain credentials and customer data.
+            await response.body?.cancel().catch(() => {});
+            throw providerError(response.status);
+          }
+          const result = await readJson(response, Math.max(1024, Math.min(maxBytes, 5_000_000)));
+          if (!result || !Array.isArray(result.list) || !Number.isSafeInteger(result.total) || result.total < 0 ||
+            result.total < result.list.length || result.list.length > params.maxSize ||
+            result.list.some(item => !item || typeof item !== 'object' || Array.isArray(item))) {
+            throw error(502, 'GOB_INVALID_RESPONSE', 'O GOB retornou uma resposta que não pôde ser conferida.');
+          }
+          return result;
+        })();
+        return await Promise.race([work, timeout]);
+      } catch (failure) {
+        if (failure instanceof ApiError) throw failure;
+        throw error(502, 'GOB_UNAVAILABLE', 'Não foi possível consultar o GOB no momento.');
+      } finally {
+        clearTimeout(timer);
+        controller.abort();
+        active--;
+      }
+    },
+  });
+}

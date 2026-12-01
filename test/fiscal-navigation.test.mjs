@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fiscalNavigation, fiscalPanels, fiscalPanel } from '../web/fiscal-navigation.js';
+import { fiscalNavigation, fiscalPanels, fiscalPanel, fiscalCompanyPanel, fiscalCompanyTab, fiscalCompanyUrl } from '../web/fiscal-navigation.js';
 
 function hierarchy(items) {
   return items.map(item => item.heading ? { heading: item.label, divider: item.divider }
@@ -23,6 +23,8 @@ test('o Fiscal mantém a ordem solicitada e distingue o quadro de obrigações d
     { CNDs: ['Federal', 'Estadual', 'Trabalhista', 'FGTS'] },
     { 'Parcelamentos Federais': ['Simplificado', 'PGFN', 'Simples Nacional', 'MEI', 'Previdenciário', 'Não Previdenciário'] },
     { 'Simples Nacional': ['Sublimite', 'Exclusão', 'Recálculo DAS'] },
+    { heading: 'Fiscalização', divider: true },
+    { 'Notas Fiscais': ['NF-e', 'NFC-e', 'CT-e', 'NFS-e'] },
     { heading: 'Cadastro', divider: true }, 'Certificados', 'Credenciais',
     { 'Procurações': ['e-CAC', 'SPE'] },
   ]);
@@ -61,4 +63,23 @@ test('sem consulta de atividades, o menu preserva os destinos fiscais e oculta o
   assert.deepEqual(restricted, allowed.filter(id => !['obrigacoes', 'entregas'].includes(id)));
   assert.ok(restricted.includes('overview'));
   assert.ok(restricted.includes('carteira'));
+});
+
+test('cada item do menu preserva a empresa ao gerar e ler sua rota fiscal', () => {
+  const key = '11222333000181';
+  for (const panel of fiscalPanels) {
+    const tab = fiscalCompanyTab(panel.id);
+    assert.equal(fiscalCompanyPanel(tab), panel.id);
+    const url = fiscalCompanyUrl(key, panel.id);
+    assert.ok(url.startsWith('/home#client-' + key + '/modulos/fiscal'));
+    assert.ok(!url.includes('?painel='));
+  }
+  assert.equal(fiscalCompanyUrl(key, 'overview'), '/home#client-' + key + '/modulos/fiscal');
+  assert.equal(fiscalCompanyUrl(key, 'notas-nfe'), '/home#client-' + key + '/modulos/fiscal/nfe');
+  assert.equal(fiscalCompanyUrl(key, 'federal-defis'), '/home#client-' + key + '/modulos/fiscal/painel-federal-defis');
+  assert.equal(fiscalCompanyPanel('acesso'), 'certificados');
+  assert.equal(fiscalCompanyPanel('pendencias'), 'situacao-fiscal-federal');
+  assert.equal(fiscalCompanyPanel('documentos'), 'overview');
+  assert.equal(fiscalCompanyPanel('painel-fiscal-notas'), undefined);
+  assert.equal(fiscalCompanyUrl(key, 'inexistente'), undefined);
 });

@@ -1,3 +1,5 @@
+import { fiscalCompanyPanel } from './fiscal-navigation.js';
+
 const groups = {
   Fiscal: { nfe: 'NF-e', nfce: 'NFC-e', cte: 'CT-e', nfse: 'NFS-e' },
   Pendências: { cnds: 'CNDs', tributarias: 'Tributárias e Fiscais', trabalhistas: 'Trabalhistas', contabeis: 'Contábeis', certificados: 'Certificados Digitais' },
@@ -16,7 +18,7 @@ export function companyRoute(view) {
   const [base, step = '', module = '', ...extra] = path.split('/');
   if (base.startsWith('client-') && clientId.test(base.slice(7)) && step === 'modulos' && module === 'fiscal' && extra.length <= 1) {
     const tab = extra[0] || 'resumo';
-    if (fiscalTabs.includes(tab)) {
+    if (fiscalTabs.includes(tab) || fiscalCompanyPanel(tab)) {
       const route = { view: 'client-fiscal', key: base.slice(7), step, module, tab };
       if (!query) return route;
       const filter = new URLSearchParams(query);
