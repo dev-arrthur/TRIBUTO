@@ -340,13 +340,13 @@ class ZenFiscal:
                 if offset:
                     _, previous_ids, _, current_total = self._list(source, company, start, end, offset - cursor["anchorSize"])
                     if (_fingerprint(previous_ids) != cursor["seen"][-1]
-                            or (cursor["expectedTotal"] and cursor["expectedTotal"] != current_total)):
+                            or current_total < cursor["expectedTotal"]):
                         _reset_page(cursor)
                         offset = 0
                         previous_ids = []
                 rows, ids, last, total = self._list(source, company, start, end, offset)
                 if cursor["expectedTotal"]:
-                    _require(total == cursor["expectedTotal"], PARTIAL)
+                    _require(total >= cursor["expectedTotal"], PARTIAL)
                 break
             except ZenLegacyError as exc:
                 if exc.code != "ZEN_FISCAL_RANGE_LIMIT" or start == end:

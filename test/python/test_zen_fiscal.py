@@ -122,6 +122,17 @@ class CollectorTests(unittest.TestCase):
                 self.zen.read_page(job(source))
             self.assertEqual(self.norm.call_args.args[:3], (source,COMPANY,item))
 
+    def test_new_rows_at_the_end_do_not_starve_the_backfill(self):
+        first = listed([row(1)], total=2, last=False)
+        stable_anchor = listed([row(1)], total=3, last=False)
+        next_row = listed([row(2)], total=3, offset=1, last=False)
+        self.post.side_effect = [first, stable_anchor, next_row]
+        cursor = self.zen.read_page(job())["cursorAfter"]
+        page = self.zen.read_page(job(cursor=cursor))
+        self.assertEqual(self.post.call_args.args[1]["search"]["Skip"], 1)
+        self.assertEqual(page["documents"][0]["integrationRecordId"], "2")
+        self.assertEqual(position(page)["expectedTotal"], 3)
+
     def test_changed_previous_page_restarts_window_and_origin_changes_restart_history(self):
         self.post.side_effect = [listed([row(1)], total=2, last=False), listed([row(2)]), listed([row(2)])]
         p = self.zen.read_page(job())
