@@ -123,6 +123,27 @@ test('registros internos sem vínculo confirmado com a empresa não são exibido
   close();
 });
 
+test('a visão 360 consulta somente o cadastro GOB ao abrir e carrega a área escolhida mediante ação explícita', async t => {
+  const root = documentFor(t), calls = [];
+  const response = { configured: true, status: 'success', available: true, queriedAt: '2026-12-01T12:00:00.000Z',
+    records: [{ id: 'registro', fields: [{ label: 'Nome', value: 'Registro verificado' }] }], total: 1 };
+  const close = mountFiscal360(root, { key: company.cnpj, snapshot: snapshot(), canReadWork: false,
+    request: async path => {
+      calls.push(path);
+      return path === '/fiscal/gob/status' ? { configured: true, catalog: [{ id: 'cnd-federal', supported: true }] } : response;
+    } });
+  await settled();
+  assert.deepEqual(calls, ['/fiscal/gob/status', '/fiscal/gob/companies/' + company.cnpj + '/overview?page=1&limit=1']);
+  const card = descendants(root).find(node => node.className === 'f360-query-card');
+  const consult = descendants(card).find(node => node.tagName === 'button' && node.textContent === 'Consultar resumo');
+  consult.listeners.click();
+  await settled();
+  assert.equal(calls.length, 3);
+  assert.equal(calls.at(-1), '/fiscal/gob/companies/' + company.cnpj + '/cnd-federal?page=1&limit=3');
+  assert.ok(descendants(card).some(node => node.textContent === 'Registro verificado'));
+  close();
+});
+
 test('sair da visão 360 cancela suas consultas e ignora respostas tardias', async t => {
   const root = documentFor(t), pending = [];
   const close = mountFiscal360(root, { key: company.cnpj, snapshot: snapshot(), canReadWork: true,
