@@ -23,6 +23,9 @@ function fixture() {
       if (!agents.has(id)) agents.set(id, { id, name, token_sha256, active: 1, assignments: '[]' });
     } else if (sql.startsWith('INSERT IGNORE INTO platform_agent_profiles')) {
       if (!profiles.has(args[0])) profiles.set(args[0], args[1]);
+    } else if (sql.startsWith('UPDATE platform_agents a JOIN platform_agent_profiles')) {
+      const [name,id,prior] = args, agent = agents.get(id);
+      if (agent?.active && agent.name === prior && profiles.get(id) === 'zen_legacy') agent.name = name;
     } else if (sql.startsWith('SELECT a.id,a.name,a.active,a.assignments')) {
       const agent = agents.get(args[0]); return [agent ? [{ ...agent, profile: profiles.get(args[0]) || 'desktop' }] : []];
     } else if (sql.startsWith('SELECT id,active')) {
@@ -73,6 +76,15 @@ test('o cadastro inicial permanece vazio e a inicialização preserva edições,
   await f.packages.initialize();
   assert.equal(f.agents.size, 2);
   assert.equal((await f.packages.issue(actor, ZEN_LEGACY_AGENT_ID)).profile, 'zen_legacy');
+  const legacy = f.agents.get(ZEN_LEGACY_AGENT_ID);
+  const customHash = legacy.token_sha256;
+  legacy.name = 'Questor ZEN Antigo · Cadastro de empresas';
+  await f.packages.initialize();
+  assert.equal(legacy.name,'Questor ZEN Antigo · Cadastro e notas fiscais');
+  assert.equal(legacy.token_sha256,customHash);
+  legacy.name = 'ZEN da unidade';
+  await f.packages.initialize();
+  assert.equal(legacy.name,'ZEN da unidade');
   f.agents.get(ZEN_LEGACY_AGENT_ID).active = 0;
   await f.packages.initialize();
   await assert.rejects(f.packages.issue(actor, ZEN_LEGACY_AGENT_ID), {code:'AGENT_NOT_FOUND'});
@@ -161,6 +173,8 @@ test('os perfis Desktop e ZEN aceitam somente seus vínculos específicos', asyn
   await f.packages.activate({ agentId:legacy.agentId, ticket:legacy.activationTicket, token:secret });
   assert.equal((await f.packages.findByInstallationHash(sha256(secret))).installationProfile,'zen_legacy');
   f.agents.get(ZEN_LEGACY_AGENT_ID).assignments = JSON.stringify([{companyCnpj:cnpj,source:'NFSE'}]);
+  assert.equal((await f.packages.issue(actor,ZEN_LEGACY_AGENT_ID)).profile,'zen_legacy');
+  f.agents.get(ZEN_LEGACY_AGENT_ID).assignments = JSON.stringify([{companyCnpj:cnpj,source:'CND'}]);
   await assert.rejects(f.packages.issue(actor,ZEN_LEGACY_AGENT_ID), {code:'AGENT_PROFILE_SCOPE'});
   await assert.rejects(f.packages.handlePlatform({ req: { method: 'POST' }, route: '/technology/agents/' + '-'.repeat(36) + '/package', user: actor }), { code: 'AGENT_NOT_FOUND' });
 });
@@ -175,7 +189,7 @@ test('pacote contém somente instalador, conector e manifesto com ativação ef�
   assert.match(res.headers['cache-control'], /no-store/);
   const entries = unpack(res.body);
   assert.deepEqual([...entries.keys()].sort(), [
-    'agente.py', 'windows_agent.py', 'questor_desktop.py', 'questor_runner.py', 'zen.py', 'zen_legacy.py',
+    'agente.py', 'windows_agent.py', 'questor_desktop.py', 'questor_runner.py', 'zen.py', 'zen_legacy.py', 'zen_fiscal.py', 'zen_fiscal_docs.py', 'zen_fiscal_archive.py',
     'local_panel.py', 'painel_config.py', 'zen_panel_test.py', 'panel.html', 'panel.css', 'panel.js',
     'Iniciar.cmd', 'LEIA-ME.txt', 'Guia-de-instalacao.html', 'guia-agentes-questor.css', 'questor.json', 'agent-package.json',
   ].sort());

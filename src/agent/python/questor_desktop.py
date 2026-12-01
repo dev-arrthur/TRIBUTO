@@ -19,6 +19,7 @@ STATUSES = {"active", "cancelled", "substituted", "unknown"}
 FIELDS = {"integrationRecordId", "documentKey", "providerDocumentId", "number", "issuedAt",
           "competence", "providerCnpj", "recipientCnpj", "intermediaryCnpj", "amount", "amountCents",
           "status", "municipalityCode"}
+CTE_PARTIES = {"freightPayerCnpj", "senderCnpj", "dispatcherCnpj", "receiverCnpj"}
 ACTION = r"[A-Za-z][A-Za-z0-9_.]{0,159}"
 COLUMN = r"[A-Za-z_][A-Za-z0-9_.]{0,127}"
 UTC = timezone.utc
@@ -99,9 +100,11 @@ def text_value(value):
 
 
 def validate_document(doc, job):
-    check(isinstance(doc, dict) and not (doc.keys() - ((FIELDS - {"amount"}) | {"eventType"})), DOC)
+    check(isinstance(doc, dict) and "documentKey" in doc, DOC)
     key = doc.get("documentKey")
     source, company = job["source"], job["companyCnpj"]
+    freight_fields = CTE_PARTIES if job.get("provider") == "zen_legacy" and source == "CTE" else set()
+    check(doc.keys() <= ((FIELDS - {"amount"}) | {"eventType"} | freight_fields), DOC)
     for name in ("integrationRecordId", "providerDocumentId"):
         if name == "integrationRecordId" or name in doc:
             value = doc.get(name)
@@ -113,11 +116,22 @@ def validate_document(doc, job):
     else:
         check(matches(r"\d{50}" if source == "NFSE" else r"\d{44}", key), DOC)
         if source != "NFSE":
-            check(key[20:22] == MODELS[source] and issuer and key[6:20] == issuer.zfill(14), DOC)
+            check(key[20:22] == MODELS[source], DOC)
+    if job.get("provider") == "zen_legacy" and doc.get("eventType") == "cancelled":
+        fields = {"integrationRecordId", "documentKey", "providerDocumentId", "eventType", "status"}
+        if key is None:
+            fields.update(("providerCnpj", "municipalityCode"))
+        check(doc.keys() <= fields and doc.get("status") == "cancelled", DOC)
+        return doc
     check(doc.get("eventType") == "issued" and doc.get("status") in STATUSES, DOC)
+    if source != "NFSE":
+        check(isinstance(issuer, str) and key[6:20] == issuer.zfill(14), DOC)
     check(matches(r"\d{1,30}", doc.get("number")) and matches(r"\d{4}-(0[1-9]|1[012])", doc.get("competence")), DOC)
     parties = [doc.get(name) for name in ("providerCnpj", "recipientCnpj", "intermediaryCnpj")]
     check(all(x is None or matches(r"(?:\d{11}|\d{14})", x) for x in parties), DOC)
+    freight = [doc[name] for name in freight_fields if name in doc]
+    check(all(matches(r"(?:\d{11}|\d{14})", x) for x in freight), DOC)
+    parties.extend(freight)
     check(company in parties and (source == "NFSE" or "intermediaryCnpj" not in doc), SCOPE)
     check(integer(doc.get("amountCents")) and (doc.get("municipalityCode") is None or matches(r"\d{7}", doc["municipalityCode"])), DOC)
     parse_stamp(doc.get("issuedAt"))

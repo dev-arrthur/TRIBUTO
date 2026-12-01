@@ -172,8 +172,12 @@ class PanelController:
                              allowPrivateHttp=desktop.get("allowPrivateHttp") is True,
                              authModeLocked=bool(settings.key and settings.env_token))
             runtime = self.runtime_status()
-            for key in ("centralStatus", "lastHeartbeat", "lastQuery", "centralCode", "authorizedJobs", "lastQueryStatus"):
+            for key in ("version", "centralStatus", "lastHeartbeat", "lastQuery", "centralCode", "authorizedJobs", "lastQueryStatus"):
                 state[key] = runtime.get(key)
+            if self.profile == "zen_legacy":
+                state["xmlArchivePath"] = str(self.directory / "XML-Questor")
+                for key in ("authorizedFiscalJobs", "authorizedRegistrationJobs", "lastFiscalQuery", "lastFiscalQueryStatus"):
+                    state[key] = runtime.get(key)
             return state
 
     def _prepare(self, payload):

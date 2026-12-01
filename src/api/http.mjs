@@ -97,7 +97,9 @@ export function createApiServer({ store, agentMonitor, agentPackages, agents, jo
       if (isZenProfile(agent.installationProfile)) {
         // Older packages probe this route on reinstallation to check their Central credential.
         if (pathname === '/v1/agent/jobs' && req.method === 'GET') return send(res, 200, { jobs: [] });
-        throw new ApiError(403, 'QUESTOR_PROFILE', 'Esta instalação consulta apenas o cadastro de empresas no ZEN.');
+        if (agent.installationProfile !== 'zen_legacy' || !questorAgent || !pathname.startsWith('/v1/agent/questor/')) {
+          throw new ApiError(403, 'QUESTOR_PROFILE', 'Esta operação não pertence ao perfil da instalação ZEN.');
+        }
       }
       if (questorAgent && pathname.startsWith('/v1/agent/questor/')) {
         const questorJobs = agentRegistry ? (agent.assignments || []).map(item => ({ ...item, enabled: item.enabled !== false }))

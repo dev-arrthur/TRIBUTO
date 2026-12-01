@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agentStatus, assignmentPatch, sourcesFor } from '../web/technology-agents.js';
+import { agentStatus, assignmentPatch, sourcesFor, fiscalBindingsForLinkedCompanies } from '../web/technology-agents.js';
 
 test('estado de comunicação distingue espera de instalação, offline e revogação', () => {
   assert.deepEqual(agentStatus({ active: true, online: false, lastSeenAt: null }), [
@@ -29,7 +29,25 @@ test('edição preserva fontes anteriores e envia versão esperada para proteger
 
 test('perfis Desktop, Novo ZEN e Questor ZEN antigo exibem as fontes próprias para novos vínculos', () => {
   assert.deepEqual(sourcesFor('zen'), ['ZEN_EMPRESA']);
-  assert.deepEqual(sourcesFor('zen_legacy'), ['ZEN_EMPRESA']);
+  assert.deepEqual(sourcesFor('zen_legacy'), ['ZEN_EMPRESA', 'NFE', 'NFCE', 'CTE', 'NFSE']);
   assert.deepEqual(sourcesFor('desconhecido'), []);
   assert.deepEqual(sourcesFor('desktop'), ['NFE', 'NFCE', 'CTE', 'NFSE']);
+});
+
+
+test('inclusão em conjunto usa apenas a carteira ativa já vinculada e respeita o limite sem gravar uma parte', () => {
+  const companies = new Map([['A', { active: true }], ['B', { active: true }], ['C', { active: false }]]);
+  const bindings = new Map();
+  const bind = (companyCnpj, source) => bindings.set(companyCnpj + ':' + source, { companyCnpj, source, startNsu: '0' });
+  bind('A', 'ZEN_EMPRESA'); bind('A', 'CTE'); bind('C', 'NFE'); bind('OCULTA', 'ZEN_EMPRESA');
+  const { additions, exceedsLimit } = fiscalBindingsForLinkedCompanies(bindings, companies);
+  assert.equal(exceedsLimit, false);
+  assert.deepEqual(additions, ['NFE', 'NFCE', 'NFSE'].map(source => ({ companyCnpj: 'A', source, startNsu: '0' })));
+  assert.equal(bindings.size, 4);
+  for (const item of additions) bind(item.companyCnpj, item.source);
+  assert.deepEqual(fiscalBindingsForLinkedCompanies(bindings, companies).additions, []);
+  bindings.delete('A:NFCE');
+  for (let i = bindings.size; i < 1000; i++) bind('OCULTA' + i, 'NFE');
+  assert.equal(fiscalBindingsForLinkedCompanies(bindings, companies).exceedsLimit, true);
+  assert.equal(bindings.has('A:NFCE'), false);
 });

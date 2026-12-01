@@ -1,4 +1,7 @@
+import { CTE_PARTIES } from '../api/cte-parties.mjs';
 import { ApiError } from '../api/validation.mjs';
+import { lockedAgentProfile } from '../api/agent-scope.mjs';
+import { acceptsFiscalProvider } from './agent-profiles.mjs';
 import { scheduleAgentJob } from '../clients/agent-schedule.mjs';
 import { QUESTOR_MODELS, QUESTOR_PROVIDERS, questorDigest, questorDocumentKey, questorDocumentPresentation, validateQuestorBatch } from './questor-validation.mjs';
 
@@ -10,7 +13,7 @@ const fail = (status, code, message) => { throw new ApiError(status, code, messa
 const schemas = [
   `CREATE TABLE IF NOT EXISTS platform_questor_cursors (
     company_cnpj CHAR(14) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-    provider VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    provider VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     source VARCHAR(4) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     client_id CHAR(36) NOT NULL, cursor_value TEXT NULL,
     sequence_number BIGINT UNSIGNED NOT NULL DEFAULT 0,
@@ -21,7 +24,7 @@ const schemas = [
     agent_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     batch_id VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     client_id CHAR(36) NOT NULL, company_cnpj CHAR(14) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-    provider VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    provider VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     source VARCHAR(4) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     digest CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     cursor_after TEXT NOT NULL, document_count SMALLINT UNSIGNED NOT NULL,
@@ -33,7 +36,7 @@ const schemas = [
     company_cnpj CHAR(14) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     source VARCHAR(4) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     document_key VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-    provider VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    provider VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     client_id CHAR(36) NOT NULL, provider_document_id VARCHAR(160) NULL,
     municipal_reference TINYINT(1) NOT NULL, metadata_sha256 CHAR(64) NOT NULL,
     observed_at DATETIME(3) NOT NULL, received_at DATETIME(3) NOT NULL,
@@ -45,7 +48,7 @@ const schemas = [
     client_id CHAR(36) NOT NULL, company_cnpj CHAR(14) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     source VARCHAR(4) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     document_key VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
-    provider VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    provider VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     record_id VARCHAR(160) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
     event_sha256 CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     metadata_json LONGTEXT NOT NULL, observed_at DATETIME(3) NOT NULL, received_at DATETIME(3) NOT NULL,
@@ -63,11 +66,28 @@ export class QuestorStore {
     this.clock = clock;
   }
 
-  async initialize() { for (const schema of schemas) await this.pool.query(schema); }
+  async initialize() {
+    for (const schema of schemas) await this.pool.query(schema);
+    const tables = ['platform_questor_cursors', 'platform_questor_receipts', 'platform_questor_documents', 'platform_questor_events'];
+    const [oldColumns] = await this.pool.execute(`SELECT TABLE_NAME AS tableName FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (?,?,?,?) AND COLUMN_NAME='provider' AND CHARACTER_MAXIMUM_LENGTH<16`, tables);
+    for (const table of tables) {
+      if (oldColumns.some(row => row.tableName === table)) {
+        await this.pool.query(`ALTER TABLE ${table} MODIFY provider VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL`);
+      }
+    }
+  }
 
   async jobs(agent, { assignedJobs, provider, clientSchedules } = {}) {
     if (!QUESTOR_PROVIDERS.has(provider)) fail(400, 'INVALID_QUESTOR_PROVIDER', 'Escolha a origem Questor Desktop ou ZEN.');
-    const candidates = (assignedJobs || []).filter(job => job.enabled && QUESTOR_MODELS.has(job.source) && /^\d{14}$/.test(job.companyCnpj));
+    if (!acceptsFiscalProvider(agent.installationProfile, provider)) fail(403, 'QUESTOR_PROFILE', 'A origem da consulta fiscal não corresponde à instalação.');
+    let candidates = (assignedJobs || []).filter(job => job.enabled && QUESTOR_MODELS.has(job.source) && /^\d{14}$/.test(job.companyCnpj));
+    if (provider === 'zen_legacy') {
+      const live = await this.platform.transaction(connection => lockedAgentProfile(connection, agent.id));
+      if (live.profile !== provider) fail(403, 'QUESTOR_PROFILE', 'O perfil da instalação mudou.');
+      const current = new Set(live.assignments.filter(job => job.enabled !== false).map(job => job.companyCnpj + ':' + job.source));
+      candidates = candidates.filter(job => current.has(job.companyCnpj + ':' + job.source));
+    }
     const cnpjs = [...new Set(candidates.map(job => job.companyCnpj))];
     if (!cnpjs.length) return [];
     const schedules = clientSchedules ? await clientSchedules(cnpjs) : new Map();
@@ -108,29 +128,38 @@ export class QuestorStore {
     return this.clients.find ? this.clients.find(connection, cnpj, false, true) : this.clients.get(cnpj, connection);
   }
 
-  async authorize(connection, agentId, batch) {
+  async authorize(connection, agentId, batch, installationProfile) {
     const client = await this.current(connection, batch.companyCnpj);
     if (!eligible(client) || (client.document || client.cnpj) !== batch.companyCnpj) {
       fail(409, 'QUESTOR_COMPANY_DISABLED', 'A coleta Questor não está selecionada para esta empresa ativa.');
     }
-    const [[agent]] = await connection.execute('SELECT id,active,assignments FROM platform_agents WHERE id=? FOR UPDATE', [agentId]);
+    const [[agent]] = await connection.execute(`SELECT a.id,a.active,a.assignments,COALESCE(p.profile,'desktop') AS profile
+      FROM platform_agents a LEFT JOIN platform_agent_profiles p ON p.agent_id=a.id WHERE a.id=? FOR UPDATE`, [agentId]);
     const assignments = parse(agent?.assignments, []);
     if (!agent || Number(agent.active) !== 1 || !Array.isArray(assignments) || !assignments.some(job => job.companyCnpj === batch.companyCnpj && job.source === batch.source && job.enabled !== false)) {
       fail(403, 'QUESTOR_FORBIDDEN_SCOPE', 'Esta coleta não pertence aos vínculos atuais do agente.');
     }
+    if (agent.profile !== (installationProfile ?? 'desktop') || !acceptsFiscalProvider(installationProfile, batch.provider)) {
+      fail(403, 'QUESTOR_PROFILE', 'A origem do lote fiscal não corresponde à instalação.');
+    }
     return client;
   }
 
-  async commitBatch(agentId, input) {
+  async commitBatch(agentId, input, installationProfile) {
     const batch = validateQuestorBatch(input);
     if (Date.parse(batch.observedAt) > this.clock().getTime() + 300_000) fail(400, 'QUESTOR_FUTURE_OBSERVATION', 'A data da consulta Questor está no futuro.');
     const digest = questorDigest(batch);
     return this.platform.transaction(async connection => {
-      const client = await this.authorize(connection, agentId, batch);
+      const client = await this.authorize(connection, agentId, batch, installationProfile);
       const [[prior]] = await connection.execute('SELECT digest,cursor_after FROM platform_questor_receipts WHERE agent_id=? AND batch_id=? FOR UPDATE', [agentId, batch.batchId]);
       if (prior) {
         if (prior.digest !== digest) fail(409, 'QUESTOR_BATCH_CONFLICT', 'O identificador do lote Questor já foi usado com outro conteúdo.');
         return { existed: true, ok: true, batchId: batch.batchId, cursor: prior.cursor_after };
+      }
+      if (batch.provider === 'zen_legacy') {
+        // Collection starts inside its window; network retries may deliver an already read page later.
+        const { schedule } = scheduleAgentJob(batch, client, this.clock());
+        if (!schedule || schedule.period === 'disabled') fail(409, 'QUESTOR_SCHEDULE_DISABLED', 'A programação deste modelo fiscal está desativada.');
       }
       await connection.execute(`INSERT INTO platform_questor_cursors (company_cnpj,provider,source,client_id)
         VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE company_cnpj=VALUES(company_cnpj)`, [batch.companyCnpj, batch.provider, batch.source, client.id]);
@@ -151,9 +180,12 @@ export class QuestorStore {
           const ownIssuer = batch.source !== 'NFSE' ? key.slice(6, 20) === batch.companyCnpj
             : document.documentKey === null && document.providerCnpj === batch.companyCnpj;
           if (!ownIssuer) {
-            const [[parent]] = await connection.execute(`SELECT issued_at,provider_cnpj,recipient_cnpj,intermediary_cnpj FROM documents
+            const [[parent]] = await connection.execute(`SELECT issued_at,provider_cnpj,recipient_cnpj,intermediary_cnpj,
+              freight_payer_cnpj,sender_cnpj,dispatcher_cnpj,receiver_cnpj FROM documents
               WHERE company_cnpj=? AND source=? AND document_key=? FOR UPDATE`, [batch.companyCnpj, batch.source, key]);
-            if (!parent?.issued_at || ![parent.provider_cnpj, parent.recipient_cnpj, parent.intermediary_cnpj].includes(batch.companyCnpj)) {
+            const transportParties = batch.provider === 'zen_legacy' && batch.source === 'CTE'
+              ? CTE_PARTIES.map(({ column }) => parent?.[column]) : [];
+            if (!parent?.issued_at || ![parent.provider_cnpj, parent.recipient_cnpj, parent.intermediary_cnpj, ...transportParties].includes(batch.companyCnpj)) {
               fail(409, 'QUESTOR_EVENT_UNVERIFIED', 'A nota vinculada ao evento precisa ser confirmada para esta empresa antes da sincronização.');
             }
           }
@@ -164,11 +196,13 @@ export class QuestorStore {
         await connection.execute(`INSERT INTO documents
           (id,company_cnpj,source,document_key,first_nsu,last_nsu,number,issued_at,competence,
            provider_cnpj,recipient_cnpj,intermediary_cnpj,amount_cents,status,municipality_code,event_type,
-           metadata_sha256,received_at,updated_at)
-          VALUES (?,?,?,?,0,0,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE
+           metadata_sha256,received_at,updated_at,freight_payer_cnpj,sender_cnpj,dispatcher_cnpj,receiver_cnpj)
+          VALUES (?,?,?,?,0,0,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE
           number=COALESCE(VALUES(number),number),issued_at=COALESCE(VALUES(issued_at),issued_at),
           competence=COALESCE(VALUES(competence),competence),provider_cnpj=COALESCE(VALUES(provider_cnpj),provider_cnpj),
           recipient_cnpj=COALESCE(VALUES(recipient_cnpj),recipient_cnpj),intermediary_cnpj=COALESCE(VALUES(intermediary_cnpj),intermediary_cnpj),
+          freight_payer_cnpj=COALESCE(VALUES(freight_payer_cnpj),freight_payer_cnpj),sender_cnpj=COALESCE(VALUES(sender_cnpj),sender_cnpj),
+          dispatcher_cnpj=COALESCE(VALUES(dispatcher_cnpj),dispatcher_cnpj),receiver_cnpj=COALESCE(VALUES(receiver_cnpj),receiver_cnpj),
           amount_cents=COALESCE(VALUES(amount_cents),amount_cents),municipality_code=COALESCE(VALUES(municipality_code),municipality_code),
           event_type=CASE WHEN status IN ('cancelled','substituted') AND VALUES(status)='active' THEN event_type ELSE VALUES(event_type) END,
           status=CASE WHEN VALUES(status)='unknown' THEN COALESCE(status,VALUES(status))
@@ -176,7 +210,8 @@ export class QuestorStore {
           metadata_sha256=IF(VALUES(issued_at) IS NOT NULL,VALUES(metadata_sha256),metadata_sha256),updated_at=VALUES(updated_at)`,
         [documentId, batch.companyCnpj, batch.source, key, fields.number ?? null, fields.issuedAt ? new Date(fields.issuedAt) : null,
           fields.competence ?? null, fields.providerCnpj ?? null, fields.recipientCnpj ?? null, fields.intermediaryCnpj ?? null,
-          fields.amountCents ?? null, document.status, fields.municipalityCode ?? null, document.eventType, metadataHash, receivedAt, receivedAt]);
+          fields.amountCents ?? null, document.status, fields.municipalityCode ?? null, document.eventType, metadataHash, receivedAt, receivedAt,
+          fields.freightPayerCnpj ?? null, fields.senderCnpj ?? null, fields.dispatcherCnpj ?? null, fields.receiverCnpj ?? null]);
         await connection.execute(`INSERT INTO platform_questor_documents
           (company_cnpj,source,document_key,provider,client_id,provider_document_id,municipal_reference,metadata_sha256,observed_at,received_at)
           VALUES (?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE provider_document_id=VALUES(provider_document_id),
@@ -190,10 +225,12 @@ export class QuestorStore {
       await connection.execute(`UPDATE platform_questor_cursors SET cursor_value=?,sequence_number=?,observed_at=?,received_at=?${batch.complete ? ',completed_at=?' : ''}
         WHERE company_cnpj=? AND provider=? AND source=? AND client_id=?`,
       [batch.cursorAfter, sequence.toString(), observedAt, receivedAt, ...(batch.complete ? [receivedAt] : []), batch.companyCnpj, batch.provider, batch.source, client.id]);
+      const documentCount = batch.provider === 'zen_legacy'
+        ? batch.documents.filter(document => document.eventType === 'issued').length : batch.documents.length;
       await connection.execute(`INSERT INTO platform_questor_receipts
         (agent_id,batch_id,client_id,company_cnpj,provider,source,digest,cursor_after,document_count,sequence_number,observed_at,received_at,complete)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [agentId, batch.batchId, client.id, batch.companyCnpj, batch.provider, batch.source, digest, batch.cursorAfter, batch.documents.length, sequence.toString(), observedAt, receivedAt, Number(batch.complete)]);
+      [agentId, batch.batchId, client.id, batch.companyCnpj, batch.provider, batch.source, digest, batch.cursorAfter, documentCount, sequence.toString(), observedAt, receivedAt, Number(batch.complete)]);
       return { existed: false, ok: true, batchId: batch.batchId, cursor: batch.cursorAfter };
     });
   }

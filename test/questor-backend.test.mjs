@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { PlatformMySqlStore } from '../src/platform/mysql-store.mjs';
+import { CTE_PARTIES } from '../src/api/cte-parties.mjs';
 import { QuestorStore } from '../src/integrations/questor-store.mjs';
 import { createQuestorAgentRouter, createQuestorPlatformRouter } from '../src/integrations/questor-routes.mjs';
 import { questorDocumentKey, questorDocumentPresentation, validateQuestorBatch, validateQuestorDocument } from '../src/integrations/questor-validation.mjs';
@@ -64,7 +66,10 @@ class Database {
     this.queries.push(sql);
     const ok = [{ affectedRows: 1 }];
     if (this.failAfterDocuments && sql.startsWith('UPDATE platform_questor_cursors')) { this.failAfterDocuments = false; throw Object.assign(new Error('falha simulada'), { code: 'ER_LOCK_DEADLOCK' }); }
-    if (sql.startsWith('SELECT id,active,assignments FROM platform_agents')) return [params[0] === this.agent.id ? [{ ...this.agent }] : []];
+    if (sql.startsWith('SELECT a.id,a.active,a.assignments,') || sql.startsWith('SELECT a.active,a.assignments,')) {
+      assert.match(sql, /platform_agent_profiles.*FOR UPDATE$/);
+      return [params[0] === this.agent.id ? [{ profile:'desktop', ...this.agent }] : []];
+    }
     if (sql.startsWith('SELECT digest,cursor_after FROM platform_questor_receipts')) {
       const found = this.receipts.get(params.join(':')); return [found ? [{ ...found }] : []];
     }
@@ -78,17 +83,17 @@ class Database {
       return [[...this.cursors.values()].filter(row => row.provider === params[0] && params.slice(1).includes(row.company_cnpj))];
     }
     if (sql.startsWith('INSERT INTO documents')) {
-      const [id, company_cnpj, source, document_key, number, issued_at, competence, provider_cnpj, recipient_cnpj, intermediary_cnpj, amount_cents, status, municipality_code, event_type, metadata_sha256, received_at, updated_at] = params;
+      const [id, company_cnpj, source, document_key, number, issued_at, competence, provider_cnpj, recipient_cnpj, intermediary_cnpj, amount_cents, status, municipality_code, event_type, metadata_sha256, received_at, updated_at, freight_payer_cnpj, sender_cnpj, dispatcher_cnpj, receiver_cnpj] = params;
       const prior = this.documents.get(id);
-      const current = { id, company_cnpj, source, document_key, first_nsu: '0', last_nsu: '0', number, issued_at, competence, provider_cnpj, recipient_cnpj, intermediary_cnpj, amount_cents, status, municipality_code, event_type, metadata_sha256, received_at, updated_at };
+      const current = { id, company_cnpj, source, document_key, first_nsu: '0', last_nsu: '0', number, issued_at, competence, provider_cnpj, recipient_cnpj, intermediary_cnpj, amount_cents, status, municipality_code, event_type, metadata_sha256, received_at, updated_at, freight_payer_cnpj, sender_cnpj, dispatcher_cnpj, receiver_cnpj };
       if (prior) {
-        for (const name of ['number', 'issued_at', 'competence', 'provider_cnpj', 'recipient_cnpj', 'intermediary_cnpj', 'amount_cents', 'municipality_code']) current[name] ??= prior[name];
+        for (const name of ['number', 'issued_at', 'competence', 'provider_cnpj', 'recipient_cnpj', 'intermediary_cnpj', 'amount_cents', 'municipality_code', ...CTE_PARTIES.map(({ column }) => column)]) current[name] ??= prior[name];
         current.first_nsu = prior.first_nsu; current.last_nsu = prior.last_nsu;
         if (status === 'unknown' || (['cancelled', 'substituted'].includes(prior.status) && status === 'active')) { current.status = prior.status; current.event_type = prior.event_type; }
       }
       this.documents.set(id, current); return ok;
     }
-    if (sql.startsWith('SELECT issued_at,provider_cnpj,recipient_cnpj,intermediary_cnpj FROM documents')) {
+    if (sql.startsWith('SELECT issued_at,provider_cnpj,recipient_cnpj,intermediary_cnpj, freight_payer_cnpj,')) {
       const row = [...this.documents.values()].find(row => row.company_cnpj === params[0] && row.source === params[1] && row.document_key === params[2]); return [row ? [{ ...row }] : []];
     }
     if (sql.startsWith('INSERT INTO platform_questor_documents')) {
@@ -220,4 +225,98 @@ test('status respeita leitura fiscal, carteira e restrição; jobs não aceita f
   }
   await agent({ route: agentRoute, req: { method: 'GET', url: agentRoute + '?provider=desktop&companyCnpj=' + cnpj + '&source=NFE' }, agent: { id: 'x' }, assignedJobs: scopes, send: () => {} });
   assert.deepEqual(selected, [scopes[0]]);
+});
+
+test('ZEN antigo concilia os mesmos documentos sem compartilhar cursor, recibos ou origem com Desktop', async () => {
+  const db = new Database(), zen = 'zen_legacy';
+  await db.store.commitBatch(db.agent.id, batch());
+  db.agent = {...db.agent, id:'agente-ZEN-antigo', profile:zen, installationProfile:zen};
+  const data = batch({provider:zen,batchId:'zen_fiscal_001',cursorAfter:'periodo-2026',complete:true});
+  const jobs = [{companyCnpj:cnpj,source:'NFE',enabled:true},{companyCnpj:other,source:'NFE',enabled:true},
+    {companyCnpj:cnpj,source:'NFCE',enabled:true},{companyCnpj:cnpj,source:'ZEN_EMPRESA',enabled:true}];
+  const snapshot = await db.store.jobs(db.agent,{assignedJobs:jobs,provider:zen});
+  assert.equal(snapshot.length,1);
+  assert.deepEqual([snapshot[0].provider,snapshot[0].source,snapshot[0].cursor,snapshot[0].inCollectionWindow], [zen,'NFE',null,true]);
+  // The queue can confirm a page read during the day after the collection window closes.
+  db.now = new Date('2026-12-01T23:00:00Z');
+  assert.equal((await db.store.jobs(db.agent,{assignedJobs:jobs,provider:zen}))[0].inCollectionWindow,false);
+  const ack = await db.store.commitBatch(db.agent.id,data,zen);
+  assert.equal(ack.cursor,'periodo-2026');
+  assert.equal((await db.store.commitBatch(db.agent.id,data,zen)).existed,true);
+  assert.equal(db.documents.size,1);
+  assert.deepEqual([...db.provenance.values()].map(row => row.provider).sort(), ['desktop',zen]);
+  assert.equal(db.receipts.size,2);
+  assert.equal(db.events.size,2);
+  assert.equal(db.cursors.get(cnpj + ':desktop:NFE').cursor_value,'cursor-1');
+  assert.equal(db.cursors.get(cnpj + ':zen_legacy:NFE').cursor_value,'periodo-2026');
+  assert.deepEqual((await db.store.status(company)).streams.map(stream => stream.provider).sort(),['desktop',zen]);
+  for (const credential of [undefined,'desktop','zen']) await assert.rejects(db.store.commitBatch(db.agent.id,data,credential),{code:'QUESTOR_PROFILE'});
+  await assert.rejects(db.store.commitBatch(db.agent.id,{...data,provider:'desktop'},zen),{code:'QUESTOR_PROFILE'});
+  await assert.rejects(db.store.jobs({...db.agent,installationProfile:'desktop'},{assignedJobs:jobs,provider:zen}),{code:'QUESTOR_PROFILE'});
+  db.client.invoiceSchedule = {period:'disabled'};
+  // An ACK may have been lost before an administrator disabled this model.
+  assert.equal((await db.store.commitBatch(db.agent.id,data,zen)).existed,true);
+  const second = {...data,batchId:'zen_fiscal_002',cursorBefore:data.cursorAfter,cursorAfter:'seguinte'};
+  await assert.rejects(db.store.commitBatch(db.agent.id,second,zen),{code:'QUESTOR_SCHEDULE_DISABLED'});
+  db.client.notesProvider = 'legacy';
+  await assert.rejects(db.store.commitBatch(db.agent.id,data,zen),{code:'QUESTOR_COMPANY_DISABLED'});
+  db.client.notesProvider = 'questor';
+  db.agent.assignments = [{companyCnpj:cnpj,source:'ZEN_EMPRESA'}];
+  await assert.rejects(db.store.commitBatch(db.agent.id,data,zen),{code:'QUESTOR_FORBIDDEN_SCOPE'});
+  assert.deepEqual(await db.store.jobs(db.agent,{assignedJobs:jobs,provider:zen}),[]);
+  db.agent.active = 0;
+  await assert.rejects(db.store.jobs(db.agent,{assignedJobs:jobs,provider:zen}),{status:401});
+  assert.equal(db.receipts.size,2);
+});
+
+test('migração do ZEN antigo amplia apenas colunas de provedor sem substituir notas ou cursores existentes', async () => {
+  const names = ['platform_questor_cursors','platform_questor_receipts','platform_questor_documents','platform_questor_events'];
+  const widths = new Map(names.map((name,index) => [name,index === 2 ? 16 : 8]));
+  const modified = [];
+  const pool = {
+    query:async sql => {
+      if (sql.startsWith('CREATE TABLE IF NOT EXISTS')) return;
+      const name = /^ALTER TABLE (platform_questor_[a-z]+) MODIFY provider VARCHAR\(16\) CHARACTER SET ascii COLLATE ascii_bin NOT NULL$/.exec(sql)?.[1];
+      assert.ok(widths.has(name)); modified.push(name); widths.set(name,16);
+    },
+    execute:async (sql,args) => {
+      assert.match(sql,/CHARACTER_MAXIMUM_LENGTH<16/); assert.deepEqual(args,names);
+      return [names.filter(name => widths.get(name) < 16).map(tableName => ({tableName}))];
+    },
+  };
+  const store = new QuestorStore({platformStore:{pool}});
+  await store.initialize(); await store.initialize();
+  assert.deepEqual(modified,[names[0],names[1],names[3]]);
+});
+
+test('CT-e exige vínculo fiscal identificado e mantém os papéis para a ficha e o evento recebido depois', async () => {
+  const foreignKey = '312612' + other + '57' + '0'.repeat(22);
+  const invoice = issued({ documentKey: foreignKey, providerCnpj: other, recipientCnpj: '12345678901' });
+  const event = { integrationRecordId: 'cancel-' + foreignKey, documentKey: foreignKey, eventType: 'cancelled', status: 'cancelled' };
+  for (const { field, column } of CTE_PARTIES) {
+    const db = new Database();
+    db.agent.profile = 'zen_legacy';
+    db.agent.assignments = [{ source: 'CTE', companyCnpj: cnpj }];
+    const first = batch({ source: 'CTE', provider: 'zen_legacy', documents: [invoice] });
+    const commit = input => db.store.commitBatch(db.agent.id, input, db.agent.profile);
+    await assert.rejects(commit(first), { code: 'INVALID_QUESTOR_INPUT' });
+    await assert.rejects(commit({ ...first, documents: [{ ...invoice, CnpjClient: cnpj }] }), { code: 'INVALID_QUESTOR_INPUT' });
+    await assert.rejects(commit({ ...first, documents: [{ ...event, [field]: cnpj }] }), { code: 'INVALID_QUESTOR_INPUT' });
+    await assert.rejects(commit({ ...first, documents: [event] }), { code: 'QUESTOR_EVENT_UNVERIFIED' });
+    assert.throws(() => validateQuestorBatch(batch({ documents: [issued({[field]:cnpj})] })), { code: 'INVALID_QUESTOR_INPUT' });
+    assert.throws(() => validateQuestorBatch({ ...first, provider: 'desktop', documents: [{ ...invoice, [field]: cnpj }] }), { code:'INVALID_QUESTOR_INPUT' });
+    await commit({ ...first, documents: [{ ...invoice, [field]: cnpj }] });
+    const second = { ...first, batchId:'cancel_cte_antigo', cursorBefore:'cursor-1', cursorAfter:'cursor-2', documents:[event] };
+    await commit(second);
+    assert.equal((await commit(second)).existed, true);
+    const [canonical] = db.documents.values();
+    assert.equal(canonical[column],cnpj);
+    assert.equal(canonical.status,'cancelled');
+    const result = PlatformMySqlStore.prototype.mapFiscalDocument(canonical);
+    assert.equal(result[field],cnpj);
+    assert.equal(result.providerCnpj,other);
+    assert.equal(result.recipientCnpj,'12345678901');
+    assert.deepEqual([...db.receipts.values()].map(row => row.document_count),[1,0]);
+    assert.equal(db.events.size,2);
+  }
 });

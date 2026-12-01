@@ -1101,6 +1101,7 @@ function showTechnologyPanel(panel) {
     technologyAgentPage = agentPage;
     if (agentPage) closeTechnologyAgents = mountTechnologyAgents(agentRoot, {
       page: agentPage, request, onAuthError: displayError, canManage: canUse('tecnologia', 'agentManage'),
+      canReadFiscal: canUse('fiscal', 'fiscalDocumentsRead'),
       navigate: value => sectorNavigation.selectPanel(value), onChange: () => { if (isAdmin()) void loadAgents().catch(displayError); },
     });
   }

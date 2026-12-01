@@ -2,6 +2,7 @@ import { ApiError } from '../api/validation.mjs';
 import { visibleIdentity } from '../clients/visibility.mjs';
 import { canReadFiscalClient } from '../clients/fiscal-reader.mjs';
 import { canPerform } from '../platform/policy.mjs';
+import { acceptsFiscalProvider } from './agent-profiles.mjs';
 import { QUESTOR_MODELS, QUESTOR_PROVIDERS } from './questor-validation.mjs';
 
 const fail = (status, code, message) => { throw new ApiError(status, code, message); };
@@ -12,14 +13,14 @@ export function createQuestorAgentRouter({ store, clientSchedules } = {}) {
   return async ({ req, res, route, agent, assignedJobs, send, readJson }) => {
     if (!['/v1/agent/questor/jobs', '/v1/agent/questor/batches'].includes(route)) return false;
     if (!agent?.id) fail(401, 'UNAUTHORIZED', 'Agente não autenticado.');
-    if (agent.installationProfile && agent.installationProfile !== 'desktop') fail(403, 'QUESTOR_PROFILE', 'Esta instalação consulta o cadastro de empresas no ZEN.');
+    if (agent.installationProfile === 'zen') fail(403, 'QUESTOR_PROFILE', 'Esta instalação consulta o cadastro de empresas no Novo ZEN.');
     const query = new URL(req.url, 'http://localhost').searchParams;
     if (route.endsWith('/jobs')) {
       if (req.method !== 'GET') fail(405, 'QUESTOR_METHOD', 'Use GET para consultar os vínculos Questor.');
       if ([...query.keys()].some(key => !['provider', 'companyCnpj', 'source'].includes(key) || query.getAll(key).length !== 1) || query.getAll('provider').length !== 1 || !QUESTOR_PROVIDERS.has(query.get('provider'))) {
         fail(400, 'INVALID_QUESTOR_PROVIDER', 'Informe a origem Questor e somente os filtros permitidos.');
       }
-      if (agent.installationProfile && query.get('provider') !== 'desktop') fail(400, 'INVALID_QUESTOR_PROVIDER', 'Use a origem Desktop para a coleta de notas.');
+      if (!acceptsFiscalProvider(agent.installationProfile, query.get('provider'))) fail(403, 'QUESTOR_PROFILE', 'A origem da consulta fiscal não corresponde à instalação.');
       const scoped = query.has('companyCnpj') || query.has('source');
       if (scoped && (!/^\d{14}$/.test(query.get('companyCnpj') || '') || !QUESTOR_MODELS.has(query.get('source')))) {
         fail(400, 'INVALID_QUESTOR_QUERY', 'Informe companyCnpj e source juntos para consultar um vínculo.');
@@ -32,8 +33,8 @@ export function createQuestorAgentRouter({ store, clientSchedules } = {}) {
     if (req.method !== 'POST') fail(405, 'QUESTOR_METHOD', 'Use POST para sincronizar os metadados Questor.');
     if ([...query.keys()].length) fail(400, 'INVALID_QUESTOR_QUERY', 'O recebimento de lotes Questor não utiliza filtros.');
     const batch = await readJson(req, 1_000_000);
-    if (agent.installationProfile && batch?.provider !== 'desktop') fail(400, 'INVALID_QUESTOR_PROVIDER', 'Use a origem Desktop para a coleta de notas.');
-    const receipt = await store.commitBatch(agent.id, batch);
+    if (!acceptsFiscalProvider(agent.installationProfile, batch?.provider)) fail(403, 'QUESTOR_PROFILE', 'A origem do lote fiscal não corresponde à instalação.');
+    const receipt = await store.commitBatch(agent.id, batch, agent.installationProfile);
     const { existed, ...ack } = receipt;
     send(res, existed ? 200 : 201, ack);
     return true;

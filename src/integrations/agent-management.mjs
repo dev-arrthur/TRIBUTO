@@ -1,11 +1,10 @@
-import { isAgentProfile, isZenProfile } from './agent-profiles.mjs';
+import { isAgentProfile, supportsAgentSource } from './agent-profiles.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApiError, CONSULTATION_CATEGORIES, sha256 } from '../api/validation.mjs';
 import { newSecret } from '../platform/auth.mjs';
 import { validNumericCnpj } from '../platform/brazilian-documents.mjs';
 import { canAccessCompany, canPerform } from '../platform/policy.mjs';
 
-const desktopSources = new Set(['NFE', 'NFCE', 'CTE', 'NFSE']);
 const entryPath = /^\/technology\/agents\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 const fail = (status, code, message) => { throw new ApiError(status, code, message); };
 const key = entry => entry.companyCnpj + ':' + entry.source;
@@ -28,7 +27,7 @@ function reviewAssignments(user, entries, profile, original = []) {
       fail(400, 'AGENT_COMPANY', 'Selecione uma empresa disponível na sua carteira.');
     }
     const id = key(entry), prior = previous.get(id);
-    const compatible = isZenProfile(profile) ? entry.source === 'ZEN_EMPRESA' : desktopSources.has(entry.source);
+    const compatible = supportsAgentSource(profile, entry.source);
     if (!compatible && !(prior && profile === 'desktop' && Object.hasOwn(CONSULTATION_CATEGORIES, entry.source))) {
       fail(400, 'AGENT_SOURCE', 'A fonte selecionada pertence a outro tipo de agente.');
     }

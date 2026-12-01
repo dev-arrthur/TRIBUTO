@@ -68,7 +68,9 @@ test('ZEN anterior usa cadastro de empresas e conserva o perfil durante toda a i
   assert.equal(created.body.agent.profile, 'zen_legacy');
   const path = base + '/' + created.body.agent.id;
   await assert.rejects(f.call('PATCH',path,{profile:'zen',name:'Outro'}), {code:'AGENT_PROFILE'});
-  await assert.rejects(f.call('PATCH',path,{assignments:[{...zen,source:'NFSE'}]}), {code:'AGENT_SOURCE'});
+  const entries = [zen,...['NFSE','NFE','NFCE','CTE'].map(source => ({...zen,source}))];
+  assert.deepEqual((await f.call('PATCH',path,{assignments:entries})).body.agent.assignments,entries);
+  await assert.rejects(f.call('PATCH',path,{assignments:[{...zen,source:'TRIB'}]}),{code:'AGENT_SOURCE'});
   await f.call('DELETE',path);
   await assert.rejects(f.call('PATCH',path,{name:'Reabrir'}), {status:404});
 });

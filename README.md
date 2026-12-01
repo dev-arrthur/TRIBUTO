@@ -16,7 +16,7 @@ Em **Empresas & Clientes → ficha da empresa → Módulos → Fiscal**, a equip
 
 Em **Coleta e certificado**, o administrador com acesso à empresa cadastra o arquivo A1 e a senha. O servidor consulta o ADN às **22h de Brasília** enquanto o Web App estiver em execução. **Buscar agora** solicita uma coleta fora do horário e respeita a espera registrada para o CNPJ. A primeira consulta percorre o histórico disponível a partir do NSU zero. Confira o último NSU confirmado, a última conclusão e as notas em **Documentos fiscais**. [Operação do ADN](docs/ADN.md)
 
-A origem das notas pode ser migrada por empresa para **Questor · agente local**, no cadastro. O conector lê consultas homologadas do Desktop/nWeb, preserva o histórico e separa seus recibos dos NSUs anteriores. A instalação real e os campos da consulta fiscal precisam ser validados no servidor do escritório antes da troca. [Guia Questor](docs/QUESTOR.md)
+A origem das notas pode ser migrada por empresa para **Questor · agente local**, no cadastro. O agente local pode buscar notas no Q-Drive do ZEN antigo ou em consultas homologadas do Desktop/nWeb. Cada origem tem recibos próprios e o histórico é preservado. Para o ZEN antigo, confirme o acesso ao Q-Drive. Para o Desktop, valide os campos da consulta fiscal no servidor do escritório. [Guia Questor](docs/QUESTOR.md)
 
 Em **Equipe e acessos**, o administrador define a carteira no cadastro ou em **Editar acesso**. **Todas as empresas** inclui automaticamente empresas cadastradas depois. **Escolher empresas** usa a seleção individual, que fica guardada durante a troca de modo. As permissões de cada módulo definem quais ações o colaborador pode realizar.
 

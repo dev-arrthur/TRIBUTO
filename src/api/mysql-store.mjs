@@ -1,6 +1,7 @@
 import mysql from 'mysql2/promise';
 import { sha256, ApiError } from './validation.mjs';
 import { lockAgentAssignment } from './agent-scope.mjs';
+import { CTE_PARTIES } from './cte-parties.mjs';
 import { TRANSPORT_SCHEMA } from './mysql-schema.mjs';
 
 export function metadata(doc) {
@@ -83,9 +84,13 @@ export class MySqlStore {
       const store = new MySqlStore(pool);
       await pool.query('SELECT 1');
       for (const statement of TRANSPORT_SCHEMA) await pool.query(statement);
-      const [columns] = await pool.query("SHOW COLUMNS FROM documents WHERE Field = 'intermediary_cnpj'");
-      if (!columns.length) {
-        try { await pool.query('ALTER TABLE documents ADD COLUMN intermediary_cnpj VARCHAR(14) CHARACTER SET ascii COLLATE ascii_bin NULL'); }
+      const partyColumns = [
+        ['intermediary_cnpj', 'VARCHAR(14)'], ...CTE_PARTIES.map(({ column }) => [column, 'CHAR(14)']),
+      ];
+      const [columns] = await pool.query('SHOW COLUMNS FROM documents');
+      for (const [column, type] of partyColumns) {
+        if (columns.some(row => row.Field === column)) continue;
+        try { await pool.query(`ALTER TABLE documents ADD COLUMN ${column} ${type} CHARACTER SET ascii COLLATE ascii_bin NULL`); }
         catch (error) { if (error.code !== 'ER_DUP_FIELDNAME') throw error; }
       }
       const [eventColumns] = await pool.query("SHOW COLUMNS FROM document_events WHERE Field IN ('review_reason','review_sha256')");

@@ -14,7 +14,7 @@
     <nav aria-label="Neste guia">
       <strong>Neste guia</strong>
       <a href="#preparar">Preparar o servidor</a><a href="#baixar">Vincular e baixar</a>
-      <a href="#classico">Questor ZEN antigo</a><a href="#novo">Novo ZEN</a><a href="#desktop">Desktop / nWeb</a>
+      <a href="#classico">Questor ZEN antigo</a><a href="#notas-zen-antigo">Coletar notas no Q-Drive</a><a href="#novo">Novo ZEN</a><a href="#desktop">Desktop / nWeb</a>
       <a href="#validar">Confirmar o recebimento</a><a href="#automatico">Iniciar com o Windows</a>
       <a href="#problemas">Resolver problemas</a>
     </nav>
@@ -22,7 +22,7 @@
       <h1>Instalação dos agentes Questor no Windows</h1>
       <p class="intro">Do vínculo da primeira empresa à confirmação da consulta no TRIBUTO. Escolha o agente pela informação que precisa acompanhar.</p>
       <div class="profiles">
-        <a href="#classico"><strong>Questor ZEN antigo</strong><span>Conferir CNPJs no CRM com o Token API Questor Zen.</span></a>
+        <a href="#classico"><strong>Questor ZEN antigo</strong><span>Consultar NF-e, NFC-e, CT-e e NFS-e no Q-Drive e conferir CNPJs no CRM.</span></a>
         <a href="#novo"><strong>Novo ZEN</strong><span>Conferir CNPJs na API v2 com o token de acesso JWT.</span></a>
         <a href="#desktop"><strong>Questor Desktop</strong><span>Coletar dados de notas pelas consultas fiscais do nWeb.</span></a>
       </div>
@@ -39,7 +39,7 @@
         <h2>2. Vincule a empresa e baixe o ZIP</h2>
         <ol>
           <li>Entre no TRIBUTO com acesso de gestão em <strong>Tecnologia → Agentes → Gerenciar</strong>. Localize o perfil desejado e clique em <strong>Editar</strong>. Se precisar de uma instalação independente, use <strong>Novo agente</strong>, dê um nome que identifique o servidor e escolha o tipo. <a href="https://authentic-lightcyan-wallaby-50.hostingersite.com/setor/tecnologia?painel=agentes-gerenciar">Abrir Gerenciar agentes</a></li>
-          <li>Em <strong>Empresas e fontes</strong>, busque pelo nome ou CNPJ e selecione a empresa. Para os dois ZENs, escolha <strong>Cadastro de empresas</strong>. Para o Desktop, selecione o modelo fiscal que deseja coletar. Clique em <strong>Adicionar vínculo</strong> para cada combinação e em <strong>Salvar alterações</strong> ou <strong>Criar agente</strong>.</li>
+          <li>Em <strong>Empresas e fontes</strong>, busque pelo nome ou CNPJ e selecione a empresa. Para conferir o cadastro no CRM, escolha <strong>Cadastro de empresas</strong>. Para receber notas pelo ZEN antigo ou Desktop, selecione os modelos fiscais dessa empresa. Clique em <strong>Adicionar vínculo</strong> para cada combinação e em <strong>Salvar alterações</strong> ou <strong>Criar agente</strong>.</li>
           <li>Na linha desse agente, clique em <strong>Baixar</strong>. Cada ZIP identifica um agente na Central. No Windows, use <strong>Extrair Tudo…</strong> e escolha a pasta fixa daquele perfil. Mantenha os arquivos extraídos juntos.</li>
           <li>Abra <strong>Iniciar.cmd</strong> dentro da pasta em até <strong>20 minutos após o download</strong> para a primeira ativação. O navegador abre o painel local e o ZIP fornece a credencial de ativação do TRIBUTO. Preencha a configuração Questor correspondente a seguir.</li>
         </ol>
@@ -53,6 +53,20 @@
           <li>Clique em <strong>Salvar configuração</strong>. O teste manual verifica a fonte. Depois de salvar, o ciclo automático usa os vínculos da Central e registra o resultado por empresa. <a href="#validar">Conferir o primeiro resultado no TRIBUTO</a></li>
         </ol>
         <p class="note">A operação utilizada é <strong>CRM → Clientes → Consultar Cliente</strong>. O TRIBUTO recebe o CNPJ e o resultado da conferência. Os demais campos da ficha retornada pelo CRM são descartados. <a href="https://documenter.getpostman.com/view/19136635/UyxhonL3#c0c94505-a854-45b6-8e17-e252ef497808">Abrir a operação na coleção da Questor</a></p>
+      </section>
+      <section id="notas-zen-antigo">
+        <h2>Receber notas pelo ZEN antigo já ativado</h2>
+        <p>O Q-Drive do próprio escritório fornece NF-e, NFC-e, CT-e e NFS-e. O agente usa o token já salvo no servidor. Para ativar uma empresa, separe uma nota conhecida que apareça no Q-Drive e confira a série, o número ou a chave e o valor.</p>
+        <ol>
+          <li><strong>Autorize as fontes.</strong> Na Central, abra <strong>Tecnologia → Agentes → Gerenciar → Editar</strong> no mesmo agente ZEN antigo. Selecione a empresa e acrescente os vínculos de NF-e, NFC-e, CT-e e NFS-e que deseja receber. Para aplicar os quatro modelos à carteira que já consta no agente, clique em <strong>Adicionar notas às empresas já vinculadas</strong>. Confira a lista e clique em <strong>Salvar alterações</strong>. Os vínculos de cadastro podem continuar ativos.</li>
+          <li><strong>Configure a origem e o horário.</strong> Em <strong>Empresas &amp; Clientes → Editar cadastro → Consultas de NF</strong>, escolha <strong>Questor · Desktop ou ZEN antigo</strong> como origem. Habilite os horários de NF-e/CT-e e NFC-e nessa etapa e os horários de NFS-e na etapa <strong>Notas de serviço</strong>. Salve. A troca de origem vale para esse CNPJ e pausa a coleta anterior dele. O histórico já recebido permanece na ficha.</li>
+          <li><strong>Atualize o agente no Windows.</strong> Baixe o novo ZIP na linha do agente já ativado. Na conta Windows usada na primeira instalação, finalize a execução atual pelo Prompt (<kbd>Ctrl</kbd> + <kbd>C</kbd>) ou pela tarefa <strong>Maximum TRIBUTO</strong> correspondente no Agendador. Extraia o ZIP completo sobre a mesma pasta de instalação, substituindo os arquivos do programa. A credencial e a fila ficam na pasta de estado da conta.</li>
+          <li><strong>Retome a execução.</strong> Se usava o Agendador, use <strong>Executar</strong> na mesma tarefa. Se usava o Prompt, abra <strong>Iniciar.cmd</strong>. Para abrir o painel local da tarefa agendada, clique novamente em <strong>Iniciar.cmd</strong>. Confira o sinal da Central e os vínculos fiscais recebidos para o ZEN antigo.</li>
+          <li><strong>Concilie uma nota conhecida.</strong> Durante a janela, abra a empresa no <strong>Fiscal</strong> e consulte a aba do modelo, por exemplo <strong>NF-e</strong>. Compare a nota com o Q-Drive. Para NFS-e, a coluna de valor apresenta o líquido. Em <strong>Agentes → Informações</strong>, confira a origem, o CNPJ, o modelo, a hora e o resultado do recebimento. O teste por CNPJ no painel local continua sendo uma consulta ao CRM.</li>
+        </ol>
+        <p class="note"><strong>Onde ficam os XMLs?</strong> O Fiscal recebe os dados e a situação das notas. O agente guarda no servidor os XMLs de emissão que o Q-Drive disponibiliza e cuja identidade consegue verificar. O painel local informa a pasta <strong>XML-Questor</strong>. Os arquivos ficam separados por CNPJ, modelo e competência. Uma nota cancelada pode permanecer listada no Q-Drive sem arquivo de emissão disponível.</p>
+        <p>A primeira carga busca os documentos por data de emissão, do ano atual para trás, até janeiro de 2000. O agente entrega cada página enquanto trabalha. Depois da primeira carga, reconfere o período recente e volta ao acervo antigo periodicamente para localizar inclusões e cancelamentos tardios. A quantidade de documentos e as janelas configuradas determinam o tempo até a conclusão.</p>
+        <p>O agente lê o acervo publicado para cada estabelecimento. Confira no Q-Drive se a empresa, o período e o tipo de documento estão disponíveis para o usuário da chave de acesso. <a href="https://docs.questor.com.br/pt-br/Produtos/Questor_Zen/Q-Drive">Documentação do Q-Drive do ZEN antigo</a></p>
       </section>
       <section id="novo">
         <h2>3B. Configure o Novo ZEN</h2>
@@ -75,7 +89,7 @@
         <ol>
           <li>No painel local, aguarde <strong>Situação na Central</strong> indicar conexão e verifique a hora de <strong>Último sinal confirmado</strong>. O agente envia um sinal aproximadamente a cada 20 segundos enquanto está conectado.</li>
           <li>Confira <strong>Vínculos no último ciclo</strong>. Com o ZEN configurado e uma empresa atribuída, observe <strong>Última consulta confirmada pelo TRIBUTO</strong>. A verificação cadastral se repete, por padrão, a cada hora.</li>
-          <li>Na Central, abra <strong>Tecnologia → Agentes → Gerenciar → Informações</strong>. No histórico, confira o horário, o CNPJ, a fonte e o resultado. Para ZEN, procure <strong>Cadastro confirmado no ZEN</strong>. Em <strong>Visão Geral</strong>, veja a disponibilidade de todos os agentes ou filtre por um deles.</li>
+          <li>Na Central, abra <strong>Tecnologia → Agentes → Gerenciar → Informações</strong>. No histórico, confira o horário, o CNPJ, a fonte e o resultado. Para a consulta ao CRM, procure <strong>Cadastro confirmado no ZEN</strong>. Para a coleta do Q-Drive, verifique o recebimento por modelo fiscal e compare na ficha da empresa. Em <strong>Visão Geral</strong>, veja a disponibilidade de todos os agentes ou filtre por um deles.</li>
         </ol>
         <p class="note"><strong>Critério de instalação concluída.</strong> Confira um sinal recente e uma consulta automática bem-sucedida para o CNPJ vinculado. O teste manual pode funcionar mesmo durante uma interrupção de comunicação com o TRIBUTO.</p>
       </section>
@@ -93,7 +107,9 @@ Iniciar.cmd instalar</code></pre>
           <dt>O Windows não encontra Python ou o navegador não abre.</dt><dd>Confira a versão em um Prompt novo e execute <code>Iniciar.cmd</code> pela pasta extraída. Em execução interativa, use no próprio servidor o endereço local indicado pelo agente. Mantenha esse endereço reservado.</dd>
           <dt>A ativação expirou ou o pacote foi substituído.</dt><dd>Em Gerenciar, confira os vínculos, baixe um ZIP novo para o mesmo agente e faça a primeira ativação dentro de 20 minutos. Se o agente já estiver instalado, preserve os dados locais e encerre a execução anterior antes de atualizar a pasta.</dd>
           <dt>O ZEN antigo recusou o token ou não encontrou o cliente.</dt><dd>Confirme a geração do ZEN, o domínio do escritório e o token em Minha Conta. Confirme que a conta tem acesso ao CRM e que o cliente está cadastrado com o mesmo CNPJ, inclusive o número da filial. Em caso de divergência, confira a ficha no Questor e repita o teste.</dd>
+          <dt>O CRM funciona, mas faltam notas do Q-Drive.</dt><dd>Confira a versão do pacote no servidor, a permissão da conta no Q-Drive, os vínculos fiscais, a origem Questor e a janela de cada modelo. Busque a mesma nota no Q-Drive com o CNPJ e período corretos. Consulte o erro da última coleta fiscal em Informações.</dd>
           <dt>A Central mostra Online, mas ainda não há consultas.</dt><dd>Confira o número de vínculos, a empresa ativa, a fonte e se clicou em Salvar configuração. Confira também o resultado no histórico. No Desktop, valide o catálogo, os mapeamentos, a origem Questor e a janela de coleta do modelo.</dd>
+          <dt>O histórico indica formato de XML não reconhecido ou dados divergentes.</dt><dd>Confira o documento no Q-Drive. Para NFS-e, o agente tenta o arquivo padronizado quando o formato municipal original não é reconhecido e há uma cópia padronizada disponível. Se o vínculo ou os dados não puderem ser confirmados, o agente retém a posição dessa página para nova tentativa. O histórico identifica a empresa e o modelo que precisam de conferência.</dd>
           <dt>O servidor perdeu a conexão ou reiniciou.</dt><dd>Confira o acesso do servidor ao TRIBUTO e à origem Questor. Após reiniciar, entre com a conta usada na instalação, abra o Agendador de Tarefas e verifique a tarefa Maximum TRIBUTO do agente. Os registros locais ficam em <code>%LOCALAPPDATA%\Maximum\TRIBUTO</code>, nas subpastas da Central e do agente, em <code>agente.log</code>.</dd>
           <dt>Preciso trocar um token, atualizar ou retirar um agente.</dt><dd>Para trocar a credencial, reabra o painel com a conta original, informe o novo valor, teste e salve. Para atualizar os arquivos, encerre a instância anterior e preserve o mapeamento fiscal personalizado do Desktop. Para retirar a inicialização automática, execute <code>Iniciar.cmd remover</code> na pasta e encerre a execução que estiver ativa. Para revogar o acesso desse agente ao TRIBUTO, use <strong>Excluir</strong> na Central. O histórico registrado continua disponível.</dd>
         </dl>

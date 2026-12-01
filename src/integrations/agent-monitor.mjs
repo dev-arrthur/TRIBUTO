@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { lockedAgentProfile } from '../api/agent-scope.mjs';
-import { isAgentProfile, isZenProfile } from './agent-profiles.mjs';
+import { supportsAgentSource } from './agent-profiles.mjs';
 import { QUESTOR_AGENT_ID, ZEN_AGENT_ID, ZEN_LEGACY_AGENT_ID } from './agent-packages.mjs';
 import { ApiError } from '../api/validation.mjs';
 import { canAccessCompany, canPerform, companyScope } from '../platform/policy.mjs';
@@ -31,7 +31,6 @@ const tables = [
 const DAY = 86_400_000;
 const agentPattern = /^[a-zA-Z0-9_-]{2,64}$/;
 const eventPattern = /^[a-zA-Z0-9_-]{1,80}$/;
-const sources = new Set(['NFSE', 'NFE', 'NFCE', 'CTE','ZEN_EMPRESA']);
 const bad = message => { throw new ApiError(400, 'INVALID_AGENT_MONITOR', message); };
 const denied = () => { throw new ApiError(403, 'FORBIDDEN', 'Acesso não autorizado para este agente ou vínculo.'); };
 const missing = () => { throw new ApiError(404, 'AGENT_NOT_FOUND', 'Agente não encontrado.'); };
@@ -52,11 +51,11 @@ export function readMonitorEvents(input, now = new Date()) {
   const keys = new Set(['id','companyCnpj','source','provider','status','observedAt','documents','durationMs','batchId','code']);
   return input.events.map(e => {
     if (!object(e) || Object.keys(e).some(k => !keys.has(k)) || !eventPattern.test(typeof e.id === 'string' ? e.id : '') ||
-        typeof e.companyCnpj !== 'string' || !/^\d{14}$/.test(e.companyCnpj) || !sources.has(e.source) ||
-        !isAgentProfile(e.provider) || !['success','error'].includes(e.status)) bad('Confira o identificador, a empresa, a origem e o resultado.');
+        typeof e.companyCnpj !== 'string' || !/^\d{14}$/.test(e.companyCnpj) ||
+        !supportsAgentSource(e.provider, e.source) || !['success','error'].includes(e.status)) bad('Confira o identificador, a empresa, a origem e o resultado.');
     const observed = typeof e.observedAt === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(e.observedAt)
       ? Date.parse(e.observedAt) : NaN;
-    if ((e.source === 'ZEN_EMPRESA') !== isZenProfile(e.provider) || (isZenProfile(e.provider) && e.batchId != null) || !Number.isFinite(observed) ||
+    if ((e.source === 'ZEN_EMPRESA' && e.batchId != null) || !Number.isFinite(observed) ||
         new Date(observed).toISOString().slice(0,19) !== e.observedAt.slice(0,19) || observed > now.getTime() + 300_000 ||
         !nullableInt(e.documents, 1_000_000) || !nullableInt(e.durationMs, 0xffffffff) ||
         (e.batchId != null && (typeof e.batchId !== 'string' || !/^[A-Za-z0-9_-]{8,80}$/.test(e.batchId) || e.status !== 'success')) ||

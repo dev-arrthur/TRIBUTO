@@ -1,4 +1,4 @@
-"""Transactional outbox, polling and receipt validation for the local nWeb collector."""
+"""Transactional outbox, polling and receipt validation for the Questor collectors."""
 import errno
 import json
 import os
@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 from questor_desktop import Desktop, MODELS, QuestorError, check, compact, integer, matches, parse_stamp, validate_document
 
 JOBS = "/v1/agent/questor/jobs?provider=desktop"
+JOB_ENDPOINTS = {"desktop": JOBS, "zen_legacy": "/v1/agent/questor/jobs?provider=zen_legacy"}
 BATCHES = "/v1/agent/questor/batches"
 BATCH_FIELDS = {"batchId", "provider", "companyCnpj", "source", "cursorBefore", "cursorAfter", "observedAt", "complete", "documents"}
 SECRETS = {"token", "tokenapi", "apikey", "secret", "password", "senha"}
@@ -50,18 +51,18 @@ def discover_questor(config, actions=(), env=None):
 
 
 def _scope(job):
-    return "desktop:" + job["companyCnpj"] + ":" + job["source"]
+    return job["provider"] + ":" + job["companyCnpj"] + ":" + job["source"]
 
 
 def _valid_cursor(value):
     return matches(r"[^\x00-\x1f\x7f]{1,4096}", value)
 
 
-def _jobs(response):
+def _jobs(response, provider):
     check(isinstance(response, dict) and isinstance(response.get("jobs"), list), "QUESTOR_JOBS_INVALID")
     result, seen = {}, set()
     for job in response["jobs"]:
-        check(isinstance(job, dict) and job.get("provider") == "desktop" and matches(r"\d{14}",job.get("companyCnpj"))
+        check(isinstance(job, dict) and job.get("provider") == provider and matches(r"[0-9]{14}",job.get("companyCnpj"))
               and job.get("source") in MODELS and type(job.get("inCollectionWindow")) is bool
               and type(job.get("enabled")) is bool and "cursor" in job
               and (job["cursor"] is None or _valid_cursor(job["cursor"])), "QUESTOR_JOBS_INVALID")
@@ -73,9 +74,9 @@ def _jobs(response):
     return result
 
 
-def _validate_batch(batch):
+def _validate_batch(batch, provider):
     code = "QUESTOR_BATCH_INVALID"
-    check(isinstance(batch,dict) and batch.keys() == BATCH_FIELDS and batch["provider"] == "desktop"
+    check(isinstance(batch,dict) and batch.keys() == BATCH_FIELDS and batch["provider"] == provider
           and matches(r"[a-zA-Z0-9_-]{8,80}",batch["batchId"]) and batch["source"] in MODELS
           and matches(r"\d{14}",batch["companyCnpj"]) and type(batch["complete"]) is bool
           and (batch["cursorBefore"] is None or _valid_cursor(batch["cursorBefore"]))
@@ -84,8 +85,16 @@ def _validate_batch(batch):
     parse_stamp(batch["observedAt"])
     docs = batch["documents"]
     check(isinstance(docs, list) and len(docs) <= 100 and len(compact(batch)) <= 1_000_000, code)
+    issued = set()
     for doc in docs:
         validate_document(doc, batch)
+        identity = doc["documentKey"] if doc.get("documentKey") else (
+            doc["providerCnpj"], doc["municipalityCode"], doc["providerDocumentId"])
+        if doc["eventType"] == "issued":
+            issued.add(identity)
+        else:
+            # The legacy reader emits a cancellation alongside its scoped issuance.
+            check(identity in issued, code)
     check(len({doc["integrationRecordId"] for doc in docs}) == len(docs), code)
     return batch
 
@@ -147,15 +156,23 @@ def _open_database(folder):
 
 def _safe_code(error):
     code = getattr(error, "code", "")
-    if matches(r"(?:QUESTOR|INVALID_QUESTOR)_[A-Z0-9_]{1,60}", code):
+    if matches(r"(?:QUESTOR|INVALID_QUESTOR|ZEN_FISCAL|ZEN_LEGACY)_[A-Z0-9_]{1,60}", code):
         return code
     return "QUESTOR_SYNC_FAILED"
 
 
-def _collect(config, db, request, env, log, max_pages, clock, adapter, should_stop):
+def _collect(config, db, request, log, max_pages, clock, adapter_factory, should_stop, on_jobs):
     stats = {"failures":0, "quarantinedCount":0, "added":0, "delivered":0, "queuedBatches":0}
     failed = set()
-    jobs = _jobs(request(JOBS))
+    provider = config["provider"]
+    jobs_path = JOB_ENDPOINTS[provider]
+    adapter = None
+    def load_jobs():
+        current = _jobs(request(jobs_path), provider)
+        if on_jobs:
+            on_jobs(len(current))
+        return current
+    jobs = load_jobs()
     def skip(scope):
         receipt = db.execute("SELECT retry_at FROM receipts WHERE scope=?", (scope,)).fetchone()
         return scope in failed or (receipt and receipt["retry_at"] > clock())
@@ -172,7 +189,7 @@ def _collect(config, db, request, env, log, max_pages, clock, adapter, should_st
             db.execute("UPDATE receipts SET failures=?, retry_at=? WHERE scope=?",
                        (min(attempts,8), clock()+min(HOUR, MINUTE * 2**min(attempts-1,7)), scope))
         log("error", "Consulta Questor pendente de sincronização.", {
-            "companyCnpj":job["companyCnpj"], "provider":"desktop", "source":job["source"], "event":event, "code":_safe_code(exc)})
+            "companyCnpj":job["companyCnpj"], "provider":provider, "source":job["source"], "event":event, "code":_safe_code(exc)})
     def quarantine(row, reason):
         with db:
             db.execute("INSERT INTO quarantine VALUES(?,?,?,?,?)",
@@ -180,8 +197,8 @@ def _collect(config, db, request, env, log, max_pages, clock, adapter, should_st
             db.execute("DELETE FROM outbox WHERE batch_id=?", (row["batch_id"],))
         log("error", "Lote Questor preservado em quarentena.", {"code":reason})
     def deliver(scope, batch):
-        details = {"provider":"desktop", "companyCnpj":batch["companyCnpj"], "source":batch["source"],
-                   "batchId":batch["batchId"], "count":len(batch["documents"]),
+        details = {"provider":provider, "companyCnpj":batch["companyCnpj"], "source":batch["source"],
+                   "batchId":batch["batchId"], "count":sum(doc["eventType"] == "issued" for doc in batch["documents"]),
                    "complete":batch["complete"], "observedAt":batch["observedAt"]}
         # A verified read remains visible when uploading is unavailable. Replay shares the exact telemetry identity.
         log("info", "Página Questor lida.", {**details, "event":"read"})
@@ -197,14 +214,15 @@ def _collect(config, db, request, env, log, max_pages, clock, adapter, should_st
             db.execute("DELETE FROM outbox WHERE scope=? AND batch_id=?", (scope,batch["batchId"]))
         stats["delivered"] += 1
     replayed = False
-    for row in db.execute("SELECT scope,batch_id,payload FROM outbox ORDER BY scope").fetchall():
+    provider_scopes = (provider + ":*",)
+    for row in db.execute("SELECT scope,batch_id,payload FROM outbox WHERE scope GLOB ? ORDER BY scope", provider_scopes).fetchall():
         if should_stop():
             break
         scope, job = row["scope"], jobs.get(row["scope"])
         if not job or skip(scope):
             continue
         try:
-            batch = _validate_batch(json.loads(row["payload"]))
+            batch = _validate_batch(json.loads(row["payload"]), provider)
             check(_scope(batch) == scope and row["batch_id"] == batch["batchId"], "QUESTOR_BATCH_INVALID")
         except (ValueError, QuestorError, TypeError, KeyError):
             quarantine(row, "QUESTOR_BATCH_INVALID")
@@ -222,7 +240,7 @@ def _collect(config, db, request, env, log, max_pages, clock, adapter, should_st
             else:
                 fail(scope, job, exc, "delivery_failed")
     if replayed and not should_stop():
-        jobs = _jobs(request(JOBS))
+        jobs = load_jobs()
     for scope, job in jobs.items():
         if should_stop():
             break
@@ -236,27 +254,41 @@ def _collect(config, db, request, env, log, max_pages, clock, adapter, should_st
             if should_stop():
                 break
             try:
-                if page_number:
-                    scoped = JOBS + "&" + urlencode({"companyCnpj":job["companyCnpj"], "source":job["source"]})
-                    job = _jobs(request(scoped)).get(scope)
-                    if not job or not job["inCollectionWindow"] or job["cursor"] != batch["cursorAfter"]:
+                # Other jobs may have spent several minutes reading XMLs since the full inventory.
+                if page_number or provider == "zen_legacy":
+                    scoped = jobs_path + "&" + urlencode({"companyCnpj":job["companyCnpj"], "source":job["source"]})
+                    job = _jobs(request(scoped), provider).get(scope)
+                    if not job or not job["inCollectionWindow"] or (page_number and job["cursor"] != batch["cursorAfter"]):
                         break
-                if adapter is None:
-                    adapter = Desktop(config["desktop"], env=env)
             except Exception as exc:
                 fail(scope, jobs[scope], exc, "delivery_failed")
                 break
             if should_stop():
                 break
+            if adapter is None:
+                try:
+                    adapter = adapter_factory()
+                except Exception as exc:
+                    # Legacy credentials are common to every fiscal model. A first-time setup
+                    # must not create per-company retry delays before any XML request was made.
+                    if provider == "zen_legacy":
+                        raise
+                    fail(scope, job, exc, "delivery_failed")
+                    break
             try:
                 page = adapter.read_page(job)
             except Exception as exc:
-                fail(scope, job, exc, "failed")
+                if not should_stop():
+                    fail(scope, job, exc, "failed")
                 break
             try:
                 batch = _validate_batch({"batchId":"questor_"+uuid.uuid4().hex, "companyCnpj":job["companyCnpj"],
-                    "source":job["source"], "provider":"desktop", "cursorBefore":job["cursor"], "cursorAfter":page["cursorAfter"],
-                    "observedAt":page["observedAt"], "complete":page["complete"], "documents":page["documents"]})
+                    "source":job["source"], "provider":provider, "cursorBefore":job["cursor"], "cursorAfter":page["cursorAfter"],
+                    "observedAt":page["observedAt"], "complete":page["complete"], "documents":page["documents"]}, provider)
+            except (ValueError, QuestorError, TypeError, KeyError) as exc:
+                fail(scope, job, exc, "failed")
+                break
+            try:
                 with db:
                     db.execute("INSERT INTO outbox VALUES(?,?,?)", (scope,batch["batchId"],compact(batch)))
                 stats["added"] += 1
@@ -268,15 +300,20 @@ def _collect(config, db, request, env, log, max_pages, clock, adapter, should_st
                 break
             if batch["complete"]:
                 break
-    stats["queuedBatches"] = db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]
-    stats["quarantinedCount"] = db.execute("SELECT COUNT(*) FROM quarantine").fetchone()[0]
+    stats["queuedBatches"] = db.execute("SELECT COUNT(*) FROM outbox WHERE scope GLOB ?", provider_scopes).fetchone()[0]
+    stats["quarantinedCount"] = db.execute("SELECT COUNT(*) FROM quarantine WHERE scope GLOB ?", provider_scopes).fetchone()[0]
     return stats
 
 
 def collect_questor_jobs(config, state_directory, request, *, env=None, log=None, max_pages=4, clock=time.time, adapter=None,
-                         should_stop=None):
+                         should_stop=None, adapter_factory=None, on_jobs=None):
     """Collect only explicitly authorized jobs; request(path, method='GET', body=None) is the Central transport."""
-    check(isinstance(config,dict) and config.get("provider") == "desktop", "QUESTOR_CONFIG_INVALID")
+    check(isinstance(config,dict) and config.get("provider") in JOB_ENDPOINTS, "QUESTOR_CONFIG_INVALID")
+    if adapter is not None:
+        adapter_factory = lambda: adapter
+    elif adapter_factory is None:
+        check(config["provider"] == "desktop", "QUESTOR_CONFIG_INVALID")
+        adapter_factory = lambda: Desktop(config["desktop"], env=env)
     folder = Path(state_directory)
     check(folder.is_absolute() and integer(max_pages,1,20), "QUESTOR_CONFIG_INVALID")
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -285,6 +322,7 @@ def collect_questor_jobs(config, state_directory, request, *, env=None, log=None
             return {"failures":0, "quarantinedCount":0, "added":0, "delivered":0, "queuedBatches":0, "busy":True}
         db = _open_database(folder)
         try:
-            return _collect(config, db, request, env, log or (lambda *_:None), max_pages, clock, adapter, should_stop or (lambda:False))
+            return _collect(config, db, request, log or (lambda *_:None), max_pages, clock, adapter_factory,
+                            should_stop or (lambda:False), on_jobs)
         finally:
             db.close()

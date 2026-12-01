@@ -1,0 +1,229 @@
+import base64
+from datetime import date
+from io import BytesIO
+import json
+from pathlib import Path
+import ssl
+import sys
+import unittest
+from unittest.mock import Mock, patch
+from zipfile import ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/agent/python"))
+import zen_fiscal as q
+from zen_legacy import ZenLegacyError
+
+COMPANY = "11222333000181"
+OTHER = "00000000000191"
+TODAY = date(2026, 2, 5)
+
+
+def row(key, company=COMPANY, emission="2026-01-25"):
+    return {"Id": str(key), "CnjpClient": company, "DateEmission": emission, "File": "file" + str(key)}
+
+
+def listed(rows, total=None, offset=0, last=True):
+    return {"items": rows, "metaData": {"TotalItemCount": len(rows) if total is None else total, "HasNextPage": not last,
+            "PageSize": q.PAGE, "PageNumber": offset // q.PAGE + 1, "IsLastPage": last,
+            "FirstItemOnPage": offset + 1, "LastItemOnPage": offset + len(rows)}}
+
+
+def normalize(source, company, item, _load):
+    return [{"integrationRecordId": item["Id"], "status": "active"}]
+
+
+def job(source="NFE", cursor=None):
+    return {"provider": "zen_legacy", "source": source, "companyCnpj": COMPANY, "cursor": cursor}
+
+
+def position(page):
+    data = page["cursorAfter"][4:]
+    return json.loads(base64.urlsafe_b64decode(data + "="*(-len(data) % 4)))
+
+
+class CollectorTests(unittest.TestCase):
+    def setUp(self):
+        self.zen = q.ZenFiscal("https://office.example", "token+teste=", today=lambda: TODAY)
+        self.post = self.zen.transport.post = Mock()
+        self.norm = patch.object(q, "normalize_qdrive_document", side_effect=normalize).start()
+        self.addCleanup(patch.stopall)
+
+    def test_documented_filters_cover_both_directions_and_nfse_xml_types(self):
+        self.post.return_value = listed([])
+        for source, route in q.ROUTES.items():
+            with self.subTest(source=source):
+                result = self.zen.read_page(job(source))
+                actual_route, payload = self.post.call_args.args
+                self.assertEqual(actual_route, route)
+                search = payload if source == "NFSE" else payload["search"]
+                self.assertEqual(search["Client"], [COMPANY])
+                self.assertEqual((search["DateEmissionStart"], search["DateEmissionEnd"]), ("01/01/2026", "05/02/2026"))
+                self.assertEqual((search["Json"], search["Take"], search["Skip"]), (True, q.PAGE, 0))
+                self.assertEqual(search.get("FileNfseXmlType") if source == "NFSE" else search.get("Type"), 0 if source == "NFSE" else 2)
+                self.assertFalse(result["complete"])
+                self.assertEqual(position(result)["end"], "2025-12-31")
+
+    def test_durable_cursor_advances_across_empty_years_then_incremental_and_weekly_rescan(self):
+        self.post.return_value = listed([])
+        cursor = None
+        for year in range(TODAY.year, 1999, -1):
+            p = self.zen.read_page(job(cursor=cursor))
+            self.assertEqual(self.post.call_args.args[1]["search"]["DateEmissionStart"], f"01/01/{year}")
+            self.assertNotEqual(p["cursorAfter"], cursor)
+            self.assertEqual(p["complete"], year == 2000)
+            cursor = p["cursorAfter"]
+        self.zen.today = lambda: date(2026, 2, 7)
+        inc = self.zen.read_page(job(cursor=cursor))
+        self.assertTrue(inc["complete"])
+        self.assertFalse(position(inc)["history"])
+        self.assertEqual(self.post.call_args.args[1]["search"]["DateEmissionStart"], "06/01/2026")
+        self.zen.today = lambda: date(2026, 2, 12)
+        rescan = self.zen.read_page(job(cursor=inc["cursorAfter"]))
+        self.assertTrue(position(rescan)["history"])
+        self.assertFalse(rescan["complete"])
+
+    def test_inconsistent_total_never_drops_valid_rows_and_requires_follow_up_probe(self):
+        sample = listed([row(1)], total=0)
+        self.post.side_effect = [sample, sample, listed([], offset=1)]
+        partial = self.zen.read_page(job())
+        self.assertEqual([d["integrationRecordId"] for d in partial["documents"]], ["1"])
+        self.assertEqual(position(partial)["offset"], 1)
+        next_page = self.zen.read_page(job(cursor=partial["cursorAfter"]))
+        self.assertEqual(next_page["documents"], [])
+        self.assertEqual(position(next_page)["end"], "2025-12-31")
+        self.assertEqual([c.args[1]["search"]["Skip"] for c in self.post.call_args_list], [0, 0, 1])
+
+    def test_ignored_skip_blank_before_total_and_malformed_metadata_do_not_certify_coverage(self):
+        sample = listed([row(1)], total=3, last=False)
+        self.post.return_value = sample
+        first = self.zen.read_page(job())
+        with self.assertRaisesRegex(ZenLegacyError,"INCOMPLETE_PAGE"):
+            self.zen.read_page(job(cursor=first["cursorAfter"]))
+        for malformed in [listed([], total=4, last=False), {"items": {}, "metaData": {}},
+                          {"items":[row(1),row(1)], "metaData":sample["metaData"]}]:
+            self.post.return_value = malformed
+            with self.assertRaises(ZenLegacyError):
+                self.zen.read_page(job())
+
+    def test_previous_known_total_cannot_collapse_to_a_false_empty_page(self):
+        anchor = listed([row(1)], total=4, last=False)
+        self.post.side_effect = [anchor, anchor, listed([],total=0,offset=1)]
+        first = self.zen.read_page(job())
+        with self.assertRaisesRegex(ZenLegacyError, "INCOMPLETE_PAGE"):
+            self.zen.read_page(job(cursor=first["cursorAfter"]))
+
+    def test_missing_client_column_allows_xml_to_prove_additional_parties(self):
+        for source, item in [("NFSE", {"Id":"id", "ProviderCPFCNPJ":OTHER, "TakerCPFCNPJ":OTHER,
+                                      "EmissionDate":"01/02/2026", "XmlOriginalFileId":"x"}),
+                             ("CTE", {"Id":"id", "DateEmission":"2026-02-01", "File":"x"})]:
+            self.post.return_value = listed([item])
+            self.norm.side_effect = ZenLegacyError("ZEN_FISCAL_SCOPE_MISMATCH")
+            with self.assertRaisesRegex(ZenLegacyError,"SCOPE_MISMATCH"):
+                self.zen.read_page(job(source))
+            self.assertEqual(self.norm.call_args.args[:3], (source,COMPANY,item))
+
+    def test_changed_previous_page_restarts_window_and_origin_changes_restart_history(self):
+        self.post.side_effect = [listed([row(1)], total=2, last=False), listed([row(2)]), listed([row(2)])]
+        p = self.zen.read_page(job())
+        resumed = self.zen.read_page(job(cursor=p["cursorAfter"]))
+        self.assertEqual([d["integrationRecordId"] for d in resumed["documents"]], ["2"])
+        self.assertEqual(self.post.call_args.args[1]["search"]["Skip"], 0)
+        fresh = q.ZenFiscal("https://new-office.example", "test", today=lambda: TODAY)
+        fresh.transport.post = Mock(return_value=listed([]))
+        fresh.read_page(job(cursor=resumed["cursorAfter"]))
+        self.assertEqual(fresh.transport.post.call_args.args[1]["search"]["DateEmissionEnd"], "05/02/2026")
+        with self.assertRaisesRegex(ZenLegacyError, "INVALID_CURSOR"):
+            fresh.read_page(job("CTE", p["cursorAfter"]))
+
+    def test_confirmed_limit_subdivides_without_losing_earlier_dates_other_failures_do_not(self):
+        self.post.side_effect = [ZenLegacyError("ZEN_FISCAL_RANGE_LIMIT"), listed([])]
+        first = self.zen.read_page(job())
+        first_start = self.post.call_args.args[1]["search"]["DateEmissionStart"]
+        self.assertEqual(first_start, "19/01/2026")
+        self.assertEqual(position(first)["end"], "2026-01-18")
+        self.post.side_effect = ZenLegacyError("ZEN_LEGACY_RATE_LIMIT")
+        with self.assertRaisesRegex(ZenLegacyError,"RATE_LIMIT"):
+            self.zen.read_page(job(cursor=first["cursorAfter"]))
+        self.assertEqual(self.post.call_count, 3)
+
+    def test_foreign_scope_or_out_of_period_is_rejected_before_document_or_xml_reads(self):
+        for source, item in [("NFE", row(1, OTHER)), ("NFCE", row(2, emission="2025-12-25")),
+                             ("NFSE", {"Id":"id", "EmissionDate":"2026-01-01", "TakerCPFCNPJ":OTHER,
+                                       "ProviderCPFCNPJ":OTHER, "CnpjClient": OTHER, "XmlOriginalFileId":"file"})]:
+            self.post.return_value = listed([item])
+            with self.assertRaisesRegex(ZenLegacyError, "SCOPE_MISMATCH"):
+                self.zen.read_page(job(source))
+        self.norm.assert_not_called()
+        self.assertEqual(self.post.call_count, 3)
+
+    def test_xml_cache_validated_by_archive_and_missing_or_transient_xml_are_distinct(self):
+        self.zen.archive_xml = Mock()
+        self.zen.cached_xml = Mock(return_value=b"<xml/>")
+        self.post.return_value = listed([row(1)])
+        self.zen.read_page(job())
+        company, source, doc, xml, metadata = self.zen.archive_xml.call_args.args
+        self.assertEqual((company,source,doc["integrationRecordId"],xml,metadata["_downloadedFileId"]), (COMPANY,"NFE","1",b"<xml/>","file1"))
+        self.assertEqual(self.post.call_count, 1)
+        self.zen.cached_xml = Mock(return_value=None)
+        self.post.side_effect = [listed([row(1)]), ZenLegacyError("ZEN_LEGACY_API_UNAVAILABLE")]
+        with self.assertRaisesRegex(ZenLegacyError,"API_UNAVAILABLE"):
+            self.zen.read_page(job())
+        self.norm.side_effect = lambda *args: [{"integrationRecordId":"1","status":"cancelled"}]
+        self.post.side_effect = [listed([row(1)]), ZenLegacyError("ZEN_FISCAL_XML_NOT_FOUND")]
+        with self.assertLogs("tributo", level="WARNING") as log:
+            self.assertEqual(len(self.zen.read_page(job())["documents"]), 1)
+        self.assertNotIn(COMPANY, str(log.output))
+
+    def test_stopping_suppresses_every_subsequent_query_and_archive(self):
+        self.post.return_value = listed([row(1)])
+        self.zen.should_stop = lambda: self.post.called
+        self.zen.archive_xml = Mock()
+        with self.assertRaisesRegex(ZenLegacyError, "INTERRUPTED"):
+            self.zen.read_page(job())
+        self.norm.assert_not_called()
+        self.zen.archive_xml.assert_not_called()
+
+
+class TransportTests(unittest.TestCase):
+    def test_fixed_paths_encoded_office_token_tls_and_no_credential_redirect(self):
+        transport = q._Transport("https://office.example:9443","a+b=")
+        with patch.object(q.http.client, "HTTPSConnection") as https:
+            response = https.return_value.getresponse.return_value
+            response.status = 200
+            response.headers.get_content_type.return_value = "application/json"
+            response.read1.side_effect = [b'{"items":[]}',b""]
+            self.assertEqual(transport.post("nfse/filter", {"Client":[COMPANY]}), {"items":[]})
+            self.assertTrue(https.call_args.kwargs["context"].check_hostname)
+            self.assertEqual(https.call_args.kwargs["context"].verify_mode, ssl.CERT_REQUIRED)
+            call = https.return_value.request.call_args
+            self.assertEqual(call.args, ("POST","/api/v1/a%2Bb%3D/nfse/filter"))
+            self.assertEqual(json.loads(call.kwargs["body"]), {"Client":[COMPANY]})
+            response.status = 302
+            with self.assertRaisesRegex(ZenLegacyError, "API_UNAVAILABLE") as exc:
+                transport.post(q.XML_ROUTE, {"fileIds":["exemplo"]})
+            self.assertNotIn("a+b",str(exc.exception))
+            self.assertEqual(https.return_value.request.call_count, 2)
+
+    def test_one_xml_per_download_and_never_extract_to_disk(self):
+        def zipped(files):
+            stream = BytesIO()
+            with ZipFile(stream, "w") as archive:
+                for name in files:
+                    archive.writestr(name,b"<nota/>")
+            return stream.getvalue()
+        self.assertEqual(q._xml_bytes(b"<nota/>"), b"<nota/>")
+        self.assertEqual(q._xml_bytes(zipped(["notas/nota.xml"])), b"<nota/>")
+        for files in [["a.xml","b.xml"], ["../x.xml"], ["a.txt"]]:
+            with self.assertRaises(ZenLegacyError):
+                q._xml_bytes(zipped(files))
+
+    def test_translates_only_confirmed_period_error_and_sanitizes_provider_body(self):
+        transport = q._Transport("https://office.example","test")
+        with patch.object(q.http.client,"HTTPSConnection") as https:
+            response = https.return_value.getresponse.return_value
+            response.status = 422
+            for text, code in [("Período máximo de 31 dias","RANGE_LIMIT"),("credencial bloqueada","API_UNAVAILABLE")]:
+                response.read1.return_value = text.encode()
+                with self.assertRaisesRegex(ZenLegacyError,code) as exc:
+                    transport.post(q.ROUTES["NFCE"],{})
+                self.assertNotIn(text,str(exc.exception))

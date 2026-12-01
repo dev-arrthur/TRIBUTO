@@ -23,7 +23,7 @@ from uuid import UUID, uuid4
 
 from windows_agent import AlreadyRunning, SecretStore, SetupError, scheduled_task, secret_key, single_instance, state_directory, write_json
 
-VERSION = "python-1.2"
+VERSION = "python-1.3"
 BASE = Path(__file__).resolve().parent
 HEARTBEAT = "/v1/agent/heartbeat"
 ACTIVATE = "/v1/agent/activate"
@@ -166,7 +166,9 @@ def stamp():
 def telemetry(details):
     kind = details.get("event")
     company, source = details.get("companyCnpj", ""), details.get("source")
-    if not isinstance(company, str) or not re.fullmatch(r"[0-9]{14}", company) or source not in ("NFE", "NFCE", "NFSE", "CTE"):
+    provider = details.get("provider", "desktop")
+    if (provider not in ("desktop", "zen_legacy") or not isinstance(company, str)
+            or not re.fullmatch(r"[0-9]{14}", company) or source not in ("NFE", "NFCE", "NFSE", "CTE")):
         return None
     if kind not in ("read", "acknowledged", "failed"):
         return None
@@ -174,7 +176,7 @@ def telemetry(details):
     batch = details.get("batchId", "")
     if success and (not isinstance(batch, str) or not VERSION_RE.fullmatch(batch)):
         return None
-    event = {"id": batch if success else str(uuid4()), "provider": "desktop", "companyCnpj": company, "source": source,
+    event = {"id": batch if success else str(uuid4()), "provider": provider, "companyCnpj": company, "source": source,
              "status": "success" if success else "error", "observedAt": details.get("observedAt") or stamp()}
     if success:
         event.update(batchId=batch, documents=details.get("count", 0))
@@ -222,6 +224,7 @@ class MonitorQueue:
                 db.execute("DELETE FROM events WHERE id=?", (key,))
             if on_ack:
                 on_ack(event)
+        return len(rows)
 
 
 def diagnostic_log(level, _message, details):
@@ -250,13 +253,16 @@ class Supervisor:
         self.stop = threading.Event()
         self.ready = threading.Event()
         self.config_changed = threading.Event()
+        self.fiscal_config_changed = threading.Event()
         self.config_lock = threading.RLock()
         self.queue = MonitorQueue(directory)
         self.queued_batches = 0
         self.started = time.monotonic()
         self.status_lock = threading.Lock()
-        self.status = {"centralStatus": "connecting", "centralCode": "", "lastHeartbeat": None,
+        self.status = {"version": VERSION, "centralStatus": "connecting", "centralCode": "", "lastHeartbeat": None,
                        "lastQuery": None, "lastQueryStatus": None, "authorizedJobs": None}
+        if self.profile == "zen_legacy":
+            self.status.update(authorizedFiscalJobs=None, authorizedRegistrationJobs=None, lastFiscalQuery=None, lastFiscalQueryStatus=None)
 
     def runtime_status(self):
         with self.status_lock:
@@ -266,8 +272,11 @@ class Supervisor:
         with self.status_lock:
             self.status.update(centralStatus=status, centralCode=code, **confirmed)
 
-    def jobs_received(self, count):
+    def jobs_received(self, count, *, fiscal=False):
         with self.status_lock:
+            if self.profile == "zen_legacy":
+                self.status["authorizedFiscalJobs" if fiscal else "authorizedRegistrationJobs"] = count
+                count = (self.status["authorizedRegistrationJobs"] or 0) + (self.status["authorizedFiscalJobs"] or 0)
             self.status["authorizedJobs"] = count
 
     def query_received(self, event):
@@ -277,6 +286,14 @@ class Supervisor:
         with self.status_lock:
             if self.status["lastQuery"] is None or timestamp >= self.status["lastQuery"]:
                 self.status.update(lastQuery=timestamp, lastQueryStatus=event["status"])
+            if (self.profile == "zen_legacy" and event.get("provider") == "zen_legacy"
+                    and event.get("source") in ("NFE", "NFCE", "CTE", "NFSE")
+                    and (self.status["lastFiscalQuery"] is None or timestamp >= self.status["lastFiscalQuery"])):
+                self.status.update(lastFiscalQuery=timestamp, lastFiscalQueryStatus=event["status"])
+
+    def settings_saved(self):
+        self.config_changed.set()
+        self.fiscal_config_changed.set()
 
     def should_pause(self):
         return self.stop.is_set() or self.central.revoked.is_set() or not self.ready.is_set()
@@ -351,35 +368,73 @@ class Supervisor:
                                      log=self.log, should_stop=self.should_pause)
         self.queued_batches = int(stats.get("queuedBatches", 0))
 
-    def work(self):
+    def legacy_fiscal_cycle(self):
+        from questor_runner import collect_questor_jobs
+        if self.should_pause():
+            return
+
+        def adapter():
+            from zen_fiscal import ZenFiscal
+            from zen_fiscal_archive import XmlArchive
+            with self.config_lock:
+                origin, token = zen_credentials(self.directory, self.store, "zen_legacy")
+            archive = XmlArchive(self.directory, origin=origin)
+            return ZenFiscal(origin, token, archive_xml=archive.save, cached_xml=archive.cached, should_stop=self.should_pause)
+
+        stats = collect_questor_jobs({"provider": "zen_legacy"}, self.directory, self.central.call,
+                                     log=self.log, adapter_factory=adapter, should_stop=self.should_pause,
+                                     on_jobs=lambda count: self.jobs_received(count, fiscal=True))
+        if not stats.get("busy"):
+            self.queued_batches = stats["queuedBatches"]
+
+    def drain_events(self):
+        try:
+            while not self.should_pause():
+                processed = self.queue.drain(self.central, self.query_received)
+                if processed < 20 or self.profile != "zen_legacy":
+                    break
+        except (CentralError, OSError, sqlite3.Error) as error:
+            LOG.warning("Histórico de consultas aguarda confirmação (%s).", error.code if isinstance(error, CentralError) else "FILA_LOCAL")
+
+    def monitor_work(self):
+        # Registration or a fiscal read can last much longer than a heartbeat.
+        while not self.stop.is_set() and not self.central.revoked.is_set():
+            if self.ready.wait(timeout=1):
+                self.drain_events()
+                self.stop.wait(5)
+
+    def work(self, fiscal=False):
+        wake = self.fiscal_config_changed if fiscal else self.config_changed
+        cycle = self.zen_cycle if self.profile in ZEN_PROFILES else self.desktop_cycle
+        if fiscal:
+            cycle = self.legacy_fiscal_cycle
         while not self.stop.is_set() and not self.central.revoked.is_set():
             if not self.ready.wait(timeout=1):
                 continue
             if self.stop.is_set() or self.central.revoked.is_set():
                 return
-            if self.config_changed.is_set():
-                self.config_changed.clear()
-                self.next_zen = 0
+            if wake.is_set():
+                wake.clear()
+                if not fiscal:
+                    self.next_zen = 0
             try:
-                if self.profile in ZEN_PROFILES:
-                    self.zen_cycle()
-                else:
-                    self.desktop_cycle()
-                self.queue.drain(self.central, self.query_received)
+                cycle()
             except Exception as error:
                 if self.central.revoked.is_set():
                     return
                 code = str(getattr(error, "code", "") or "")
                 LOG.warning("Ciclo pendente (%s). Verifique a conexão e a configuração Questor.", code if CODE_RE.fullmatch(code) else "CONFIGURACAO_LOCAL")
-                try:
-                    self.queue.drain(self.central, self.query_received)
-                except (CentralError, OSError, sqlite3.Error):
-                    pass
-            self.config_changed.wait(20)
+            if self.profile != "zen_legacy":
+                self.drain_events()
+            wake.wait(20)
 
     def run(self, heartbeat_seconds=20):
-        worker = threading.Thread(target=self.work, name="questor", daemon=True)
-        worker.start()
+        workers = [threading.Thread(target=self.work, name="questor", daemon=True)]
+        if self.profile == "zen_legacy":
+            workers.extend((threading.Thread(target=self.work, args=(True,), name="zen-fiscal", daemon=True),
+                            threading.Thread(target=self.monitor_work, name="monitor", daemon=True)))
+        for worker in workers:
+            worker.start()
         online = False
         try:
             while not self.central.revoked.is_set():
@@ -400,9 +455,10 @@ class Supervisor:
         finally:
             self.stop.set()
             self.ready.set()
-            self.config_changed.set()
+            self.settings_saved()
             # Do not wait for a stalled nWeb call on revocation. SQLite recovers the outbox on the next authorized run.
-            worker.join(timeout=1)
+            for worker in workers:
+                worker.join(timeout=1)
         if self.central.revoked.is_set():
             self.connection("revoked", "AGENT_REVOKED")
         return self.central.revoked.is_set()
@@ -485,7 +541,7 @@ def run_agent(package, directory, store, config_path, open_browser):
             central = Central(package["apiBaseUrl"])
             supervisor = Supervisor(central, directory, store, config_path, profile)
             controller = PanelController(package, directory, store, config_path,
-                                         supervisor.runtime_status, supervisor.config_changed.set)
+                                         supervisor.runtime_status, supervisor.settings_saved)
             # A panel save can update both the credentials and the config file.
             supervisor.config_lock = controller.lock
             panel = start_panel(controller, panel_directory, open_browser=open_browser)

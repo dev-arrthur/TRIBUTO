@@ -12,12 +12,14 @@ Abra **Tecnologia → Agentes → Gerenciar**. Em **Editar**, confira o perfil, 
 
 1. Clique em **Baixar**, extraia o ZIP inteiro em uma pasta permanente por agente e abra `Iniciar.cmd` no Windows com Python 3.10 ou superior. A primeira ativação deve acontecer em até 20 minutos após o download. Para ler o guia offline, abra `Guia-de-instalacao.html` na pasta extraída, ao lado de `guia-agentes-questor.css`.
 2. No painel que abrir no navegador do servidor, preencha os campos do perfil da instalação. Nos perfis ZEN, digite um CNPJ que você tenha autorização para consultar e faça o teste. O resultado manual aparece no painel local.
-3. Salve a configuração. A rotina automática usa os vínculos da Central. Para Desktop, mapeie também as consultas fiscais. Para qualquer um dos perfis ZEN, atribua a fonte **Cadastro de empresas** (`ZEN_EMPRESA`) aos CNPJs desejados.
+3. Salve a configuração. A rotina automática usa os vínculos da Central. Para Desktop, mapeie também as consultas fiscais. Para conferir o CRM, atribua **Cadastro de empresas** (`ZEN_EMPRESA`). Para o Q-Drive do ZEN antigo, atribua cada modelo fiscal e habilite a origem Questor e os horários na ficha da empresa.
 4. Para trocar o token ou acompanhar o estado, abra `Iniciar.cmd` na mesma conta Windows. A coleta continua ao fechar a aba enquanto o processo estiver aberto. O `LEIA-ME.txt` do ZIP também orienta como instalar a inicialização automática no logon.
 
 A ativação exige conexão com a Central e o teste usa o endereço do Questor escolhido. O Windows protege os tokens salvos para a conta que configurou o agente. Se a primeira ativação expirar, baixe um novo pacote daquele agente. [Configuração do Questor](QUESTOR.md)
 
 Em **Agentes → Visão Geral**, selecione a frota ou um agente e o período. A disponibilidade começa no primeiro contato e registra as interrupções. A média considera os agentes com tempo observado. Em **Informações**, o histórico mostra empresa, fonte, horário e resultado das consultas registradas. **Excluir** revoga as instalações vinculadas e retira o agente da lista operacional. A revogação preserva os eventos já registrados.
+
+Para aproveitar a instalação existente do ZEN antigo, baixe o ZIP da mesma linha, encerre o processo anterior, extraia na mesma pasta e reinicie a tarefa com a mesma conta Windows. O agente reutiliza o token. Confira uma nota conhecida no Fiscal e, quando disponível, seu XML de emissão na pasta **XML-Questor** indicada no painel local. [Passo a passo para notas do Q-Drive](../web/guia-agentes-questor.html#notas-zen-antigo)
 
 ## Coletor anterior em Node.js
 

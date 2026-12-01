@@ -1,10 +1,12 @@
+import { questorProviderName } from './questor-status.js';
 import { readCertificate } from './client-wizard.js';
 
 const sourceNames = { NFE: 'NF-e', NFCE: 'NFC-e', CTE: 'CT-e', NFSE: 'NFS-e' };
 const categoryNames = { cnds: 'Certidões negativas', tributarias: 'Pendências tributárias e fiscais' };
 const regularityNames = { regular: 'Regular', pending: 'Pendente', overdue: 'Em atraso', unknown: 'Sem confirmação' };
 const noteStatuses = { active: 'Vigente', cancelled: 'Cancelada', substituted: 'Substituída', unknown: 'Sem informação' };
-const roleNames = { issued: 'Emitente / prestador', received: 'Destinatário / tomador', intermediary: 'Intermediário' };
+const roleNames = { issued: 'Emitente / prestador', received: 'Destinatário / tomador', intermediary: 'Intermediário',
+  freightPayer: 'Tomador do frete', sender: 'Remetente', dispatcher: 'Expedidor', receiver: 'Recebedor' };
 const tabs = { resumo: 'Resumo', documentos: 'Documentos fiscais', pendencias: 'Controle de pendências', acesso: 'Coleta e certificado' };
 const officialManual = 'https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual';
 const publicLookup = 'https://www.nfse.gov.br/consultapublica';
@@ -261,13 +263,19 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
     pair(info, 'Competência', monthLabel(doc.competence));
     pair(info, 'Emissão', when(doc.issuedAt));
     pair(info, 'Valor', amount(doc.amountCents));
-    pair(info, 'CNPJ do emitente / prestador', documentLabel(doc.providerCnpj));
-    pair(info, 'CNPJ do destinatário / tomador', documentLabel(doc.recipientCnpj));
+    pair(info, doc.source === 'CTE' ? 'Emitente do CT-e' : 'CNPJ do emitente / prestador', documentLabel(doc.providerCnpj));
+    pair(info, doc.source === 'CTE' ? 'Destinatário do CT-e' : 'CNPJ do destinatário / tomador', documentLabel(doc.recipientCnpj));
     if (doc.intermediaryCnpj) pair(info, 'CNPJ do intermediário', documentLabel(doc.intermediaryCnpj));
+    if (doc.source === 'CTE') {
+      for (const [field, label] of Object.entries({ freightPayerCnpj: 'Tomador do frete', senderCnpj: 'Remetente',
+        dispatcherCnpj: 'Expedidor', receiverCnpj: 'Recebedor' })) {
+        if (doc[field]) pair(info, label, documentLabel(doc[field]));
+      }
+    }
     if (doc.nsu != null) pair(info, 'Último NSU', doc.nsu);
     if (doc.integration === 'questor') pair(info, 'Origem da sincronização', 'Questor · agente local');
     for (const integration of doc.integrations || []) {
-      pair(info, integration.provider === 'zen' ? 'Questor ZEN' : 'Questor Desktop', when(integration.receivedAt));
+      pair(info, questorProviderName(integration.provider), when(integration.receivedAt));
       if (integration.providerDocumentId) pair(info, 'Identificador na origem', integration.providerDocumentId);
     }
     pair(info, 'Atualizado na Central', when(doc.updatedAt || doc.receivedAt));
@@ -301,16 +309,17 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
           description.append(el('strong', labels[event.eventType] || 'Evento fiscal'),
             el('small', 'Recebido em ' + when(event.receivedAt)));
           if (event.reviewReason) description.append(el('small', event.reviewReason));
-          line.append(description, el('span', event.nsu == null ? 'Questor' : 'NSU ' + event.nsu));
+          line.append(description, el('span', event.provider ? questorProviderName(event.provider) : event.nsu == null ? '—' : 'NSU ' + event.nsu));
           eventRows.append(line);
         }
-        if (!result.events.length) eventRows.append(feedback('Nenhum evento recebido para esta chave.'));
+        if (!result.events.length) eventRows.append(feedback('Nenhum evento recebido para este documento.'));
         listPager(eventRows, result, page, loadEvents);
       } catch (error) {
         if (eventRows.isConnected && current === eventSerial) showError(eventRows, error, () => loadEvents(page));
       }
     }
-    if (doc.documentKey) void loadEvents(1);
+    if (doc.documentKey || doc.localReference) void loadEvents(1);
+    else eventRows.append(feedback('Documento sem referência para consulta do histórico.'));
   }
 
   function documents() {
@@ -381,6 +390,9 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, req
           const name = sourceNames[doc.source] + (doc.number ? ' nº ' + doc.number : '');
           const identity = row.insertCell();
           identity.append(el('strong', name), el('small', doc.eventOnly ? 'Somente evento recebido' : roleNames[doc.role] || 'Papel não informado'));
+          for (const origin of new Set((doc.integrations || []).map(integration => questorProviderName(integration.provider)))) {
+            identity.append(badge(origin, 'origin'));
+          }
           row.insertCell().textContent = monthLabel(doc.competence);
           row.insertCell().append(badge(noteStatuses[doc.status] || 'Sem informação', doc.status));
           row.insertCell().textContent = amount(doc.amountCents);

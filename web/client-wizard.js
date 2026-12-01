@@ -165,7 +165,7 @@ export function renderClientProfile(target, client, { modules = CLIENT_MODULES }
     ['Módulos no Portal do Cliente', enabledModules.join(', ') || 'Nenhum módulo liberado'],
     ['NFC-e', scheduleSummary(client.consumerSchedule)], ['NF-e e CT-e', scheduleSummary(client.invoiceSchedule)], ['Notas de serviço', scheduleSummary(client.serviceInvoiceSchedule)],
     ['Consultas e coleta GOB', gobScheduleSummary(client.gobSchedule)],
-    ['Origem das notas fiscais', client.notesProvider === 'questor' ? 'Questor · agente local' : 'Coletor atual'],
+    ['Origem das notas fiscais', client.notesProvider === 'questor' ? 'Questor · Desktop ou ZEN antigo' : 'Coletor atual'],
   ]);
   target.append(details);
   if (!client.contacts?.length) return;
@@ -574,10 +574,10 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
   const invoice = schedulePanel(0);
   const serviceInvoice = schedulePanel(1);
   const gob = gobSchedulePanel();
-  const notesProvider = select([['legacy', 'Coletor atual'], ['questor', 'Questor · agente local']]);
+  const notesProvider = select([['legacy', 'Coletor atual'], ['questor', 'Questor · Desktop ou ZEN antigo']]);
   notesProvider.id = 'client-notes-provider';
   panels[3].append(field('Origem das notas fiscais', notesProvider),
-    el('p', 'client-wizard-note', 'Configure e teste o agente Questor antes de trocar a origem. Ao selecionar Questor, esta empresa passa a receber notas pelo agente local, nos horários ativos abaixo. O histórico recebido permanece disponível.'));
+    el('p', 'client-wizard-note', 'Em Tecnologia → Agentes → Gerenciar, vincule esta empresa e os modelos fiscais ao agente Desktop ou ZEN antigo. Selecione Questor e ative os horários de NF-e/CT-e e NFC-e nesta etapa e de NFS-e na próxima. Depois, consulte os documentos em Fiscal → Notas Fiscais.'));
   panels[3].append(el('p', 'client-wizard-description', 'Defina o período previsto para consultar notas fiscais.'), ...invoice.elements, el('h3', '', 'Captura de NFC-e'), ...consumer.elements);
   panels[3].append(gob.group);
   panels[4].append(el('p', 'client-wizard-description', 'Defina o período previsto para consultar notas fiscais de serviço (NFS-e).'), ...serviceInvoice.elements);

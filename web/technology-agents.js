@@ -1,16 +1,20 @@
+import { fiscalCompanyTabUrl } from './fiscal-navigation.js';
+
 const API = '/technology/agents';
 export const AGENT_OVERVIEW = 'agentes-visao-geral';
 export const AGENT_MANAGE = 'agentes-gerenciar';
 const models = { NFE: 'NF-e', NFCE: 'NFC-e', CTE: 'CT-e', NFSE: 'NFS-e', ZEN_EMPRESA: 'Cadastro de empresas' };
+const fiscalModels = ['NFE', 'NFCE', 'CTE', 'NFSE'];
+const assignmentLimit = 1000;
 const profileNames = {
   desktop: 'Questor Desktop · nWeb',
   zen: 'Novo ZEN · Cadastro de empresas',
-  zen_legacy: 'Questor ZEN antigo · Cadastro de empresas',
+  zen_legacy: 'Questor ZEN antigo · Cadastro e notas fiscais',
 };
 const setupNotes = {
   desktop: 'No Windows, configure o acesso ao nWeb e os mapeamentos do Questor Desktop para as fontes selecionadas.',
   zen: 'No Windows, configure a origem da API do Novo ZEN e a credencial de acesso para consultar os cadastros.',
-  zen_legacy: 'No painel do agente, informe a origem HTTPS do escritório e o Token API Questor Zen. Teste a consulta de um cliente do CRM pelo CNPJ.',
+  zen_legacy: 'Selecione a empresa e as fontes desta instalação. Para coletar notas, use o agente python-1.3 ou posterior e ative Questor e os horários dos modelos na ficha da empresa.',
 };
 const eventResults = {
   ZEN_COMPANY_VERIFIED: 'Cadastro confirmado no ZEN',
@@ -29,18 +33,45 @@ const eventResults = {
   ZEN_LEGACY_COMPANY_NOT_FOUND: 'Empresa não encontrada no ZEN antigo',
   ZEN_LEGACY_SCOPE_MISMATCH: 'O cadastro no ZEN antigo diverge do CNPJ vinculado',
   ZEN_LEGACY_UNAUTHORIZED: 'O ZEN antigo recusou a credencial',
-  ZEN_LEGACY_FORBIDDEN: 'Acesso ao cadastro negado pelo ZEN antigo',
+  ZEN_LEGACY_FORBIDDEN: 'Acesso negado pelo ZEN antigo',
   ZEN_LEGACY_RATE_LIMIT: 'Limite de consultas do ZEN antigo atingido',
   ZEN_LEGACY_API_UNAVAILABLE: 'API do ZEN antigo indisponível',
+  ZEN_FISCAL_INVALID_RESPONSE: 'O Q-Drive retornou uma resposta inválida',
+  ZEN_FISCAL_INVALID_CURSOR: 'Posição de leitura do Q-Drive inválida',
+  ZEN_FISCAL_INCOMPLETE_PAGE: 'O Q-Drive devolveu uma página incompleta',
+  ZEN_FISCAL_SCOPE_MISMATCH: 'A consulta do Q-Drive diverge da empresa ou do modelo',
+  ZEN_FISCAL_RANGE_LIMIT: 'Limite do Q-Drive atingido para o período',
+  ZEN_FISCAL_XML_NOT_FOUND: 'Arquivo XML não encontrado no Q-Drive',
+  ZEN_FISCAL_INTERRUPTED: 'Consulta fiscal interrompida',
+  ZEN_LEGACY_FISCAL_INVALID_DOCUMENT: 'O documento do Q-Drive contém dados inválidos',
+  ZEN_LEGACY_FISCAL_SCOPE_MISMATCH: 'Os participantes do documento divergem do CNPJ vinculado',
+  ZEN_LEGACY_FISCAL_INVALID_XML: 'O XML do Q-Drive não passou na conferência',
+  ZEN_LEGACY_FISCAL_UNSUPPORTED_XML: 'Formato do XML não reconhecido',
+  QUESTOR_ZEN_XML_ARCHIVE: 'O arquivo XML não pôde ser salvo ou conferido no servidor Windows',
   QUESTOR_DESKTOP_ACCESS_DENIED: 'Acesso ao nWeb negado',
   QUESTOR_DESKTOP_TIMEOUT: 'Tempo de resposta do nWeb excedido',
   QUESTOR_DESKTOP_UNAVAILABLE: 'nWeb indisponível',
   QUESTOR_DESKTOP_QUERY_NOT_CONFIGURED: 'Consulta do nWeb ainda não configurada',
 };
 export function sourcesFor(profile) {
-  if (profile === 'zen' || profile === 'zen_legacy') return ['ZEN_EMPRESA'];
-  return profile === 'desktop' ? ['NFE', 'NFCE', 'CTE', 'NFSE'] : [];
+  if (profile === 'zen') return ['ZEN_EMPRESA'];
+  if (profile === 'zen_legacy') return ['ZEN_EMPRESA', ...fiscalModels];
+  return profile === 'desktop' ? [...fiscalModels] : [];
 }
+// Prepare the complete change before applying it so the editor can reject an oversized draft.
+export function fiscalBindingsForLinkedCompanies(bindings, companiesById) {
+  const linked = new Set([...bindings.values()].map(item => item.companyCnpj));
+  const additions = [];
+  for (const companyCnpj of linked) {
+    const company = companiesById.get(companyCnpj);
+    if (!company || company.active === false) continue;
+    for (const source of fiscalModels) {
+      if (!bindings.has(companyCnpj + ':' + source)) additions.push({ companyCnpj, source, startNsu: '0' });
+    }
+  }
+  return { additions, exceedsLimit: bindings.size + additions.length > assignmentLimit };
+}
+
 const dates = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'America/Sao_Paulo',
   dateStyle: 'short',
@@ -170,7 +201,7 @@ export function assignmentPatch(current, nextName, nextBindings) {
   return payload;
 }
 
-export function mountTechnologyAgents(host, { page, request, canManage, navigate, onAuthError, onChange }) {
+export function mountTechnologyAgents(host, { page, request, canManage, canReadFiscal = false, navigate, onAuthError, onChange }) {
   const management = page === AGENT_MANAGE;
   const panel = el('section', 'ta-workspace');
   const title = el('header', 'ta-title');
@@ -386,7 +417,7 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
               stamp(item.observedAt),
               ...(!id ? [item.agentName || item.agentId] : []),
               cnpj(item.companyCnpj) || '—',
-              item.source === 'ZEN_EMPRESA' && profileNames[item.provider] ? profileNames[item.provider] : models[item.source] || item.source || '—',
+              [models[item.source] || item.source || '—', { zen_legacy: 'ZEN antigo', zen: 'Novo ZEN' }[item.provider]].filter(Boolean).join(' · '),
               { query: 'Consulta', batch: 'Envio de lote', snapshot: 'Consulta registrada' }[item.kind] ||
                 item.kind,
               eventResults[item.code] ||
@@ -427,8 +458,16 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
     const bindings = el('details', 'ta-card');
     bindings.append(el('summary', '', 'Empresas e fontes vinculadas (' + agent.assignments.length + ')'));
     const ul = el('ul', 'ta-bindings');
-    for (const item of agent.assignments)
-      ul.append(el('li', '', cnpj(item.companyCnpj) + ' · ' + (models[item.source] || item.source)));
+    for (const item of agent.assignments) {
+      const row = el('li', '', cnpj(item.companyCnpj) + ' · ' + (models[item.source] || item.source));
+      if (canReadFiscal && fiscalModels.includes(item.source)) {
+        const link = el('a', 'text-button', 'Ver notas');
+        link.href = fiscalCompanyTabUrl(item.companyCnpj, item.source.toLowerCase());
+        link.setAttribute('aria-label', 'Ver ' + models[item.source] + ' da empresa ' + cnpj(item.companyCnpj));
+        row.append(' ', link);
+      }
+      ul.append(row);
+    }
     if (!agent.assignments.length) ul.append(el('li', 'ta-empty', 'Nenhuma empresa vinculada para consulta.'));
     bindings.append(ul);
     d.body.append(header, stats, detail, bindings, history);
@@ -445,6 +484,7 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
         const item = data.agents.find((a) => a.id === agent.id) || agent;
         stats.replaceChildren(metrics(data.summary));
         detail.replaceChildren();
+        if (item.profile === 'zen_legacy') detail.append(el('p', 'ta-form-note', 'A coleta de notas do Q-Drive exige python-1.3 ou posterior. Para atualizar uma instalação antiga, baixe o ZIP deste mesmo agente.'));
         for (const [label, value] of Object.entries({
           'Tipo de agente': profileNames[item.profile] || 'Instalação anterior',
           Servidor: item.hostname || '—',
@@ -571,8 +611,26 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
     profile.value = agent?.profile || 'desktop';
     profile.disabled = Boolean(agent);
     const connectorNote = el('p', 'ta-form-note');
+    const singleSource = field('Fonte', source);
+    const sourceGroup = el('fieldset', 'ta-source-group');
+    sourceGroup.append(el('legend', '', 'Fontes da empresa'));
+    const sourceChecks = new Map();
+    for (const key of sourcesFor('zen_legacy')) {
+      const input = el('input');
+      input.type = 'checkbox';
+      input.value = key;
+      sourceChecks.set(key, input);
+      const label = el('label');
+      label.append(input, el('span', '', models[key]));
+      sourceGroup.append(label);
+    }
+    sourceGroup.append(action('Marcar os quatro modelos fiscais', () => {
+      fiscalModels.forEach(key => { sourceChecks.get(key).checked = true; });
+    }));
     let currentProfile = profile.value;
     function updateSources() {
+      singleSource.hidden = profile.value === 'zen_legacy';
+      sourceGroup.hidden = !singleSource.hidden;
       nsuField.hidden = profile.value !== 'desktop';
       if (nsuField.hidden) nsu.value = '0';
       source.replaceChildren(...sourcesFor(profile.value).map((key) => new Option(models[key], key)));
@@ -586,6 +644,7 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
       }
       currentProfile = profile.value;
       bindings.clear();
+      for (const input of sourceChecks.values()) input.checked = false;
       showBindings();
       updateSources();
     };
@@ -629,7 +688,7 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
             (companiesById.get(item.companyCnpj)?.name || cnpj(item.companyCnpj)) +
               ' · ' +
               (models[item.source] || item.source) +
-              (item.source === 'ZEN_EMPRESA' ? '' : ' · NSU ' + item.startNsu)
+              (profile.value === 'desktop' ? ' · NSU ' + item.startNsu : '')
           ),
           action('Remover', () => {
             bindings.delete(key);
@@ -644,29 +703,49 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
     if (!companies.some((c) => c.active !== false))
       note.textContent = 'Nenhuma empresa ativa disponível para vincular. Confira a carteira deste acesso.';
     const add = action('Adicionar vínculo', () => {
-      if (!companySelect.value || !source.value || !/^(0|[1-9]\d{0,14})$/.test(nsu.value)) {
-        note.textContent = nsuField.hidden ? 'Selecione a empresa e a fonte.' : 'Selecione a empresa, a fonte e um NSU válido.';
+      const chosen = profile.value === 'zen_legacy' ? [...sourceChecks.values()].filter(input => input.checked).map(input => input.value) : [source.value].filter(Boolean);
+      if (!companySelect.value || !chosen.length || !/^(0|[1-9]\d{0,14})$/.test(nsu.value)) {
+        note.textContent = nsuField.hidden ? 'Selecione uma empresa e pelo menos uma fonte.' : 'Selecione a empresa, a fonte e um NSU válido.';
         return;
       }
-      const key = companySelect.value + ':' + source.value;
-      if (!bindings.has(key) && bindings.size >= 1000) {
+      const added = chosen.filter(model => !bindings.has(companySelect.value + ':' + model));
+      if (bindings.size + added.length > assignmentLimit) {
         note.textContent = 'O limite é de 1.000 vínculos por agente.';
         return;
       }
-      bindings.set(key, { companyCnpj: companySelect.value, source: source.value, startNsu: nsu.value });
+      for (const model of chosen) {
+        bindings.set(companySelect.value + ':' + model, { companyCnpj: companySelect.value, source: model, startNsu: nsu.value });
+      }
       showBindings();
-      note.textContent = 'Vínculo atualizado.';
+      note.textContent = chosen.length === 1 ? 'Vínculo atualizado.' : chosen.length + ' vínculos atualizados.';
     });
     const bind = el('fieldset', 'ta-form');
     bind.append(
       el('legend', '', 'Empresas e fontes'),
       field('Buscar empresa', search),
       field('Empresa', companySelect),
-      field('Fonte', source),
+      singleSource,
+      sourceGroup,
       nsuField,
-      add,
-      list
+      add
     );
+    if (agent?.profile === 'zen_legacy') {
+      bind.append(action('Adicionar notas às empresas já vinculadas', () => {
+        const { additions, exceedsLimit } = fiscalBindingsForLinkedCompanies(bindings, companiesById);
+        if (exceedsLimit) {
+          note.textContent = 'A inclusão das ' + additions.length + ' fontes ultrapassaria o limite de 1.000 vínculos. Escolha os modelos por empresa.';
+          return;
+        }
+        if (!additions.length) {
+          note.textContent = 'Nenhum modelo a acrescentar às empresas ativas já vinculadas e visíveis na sua carteira.';
+          return;
+        }
+        for (const item of additions) bindings.set(item.companyCnpj + ':' + item.source, item);
+        showBindings();
+        note.textContent = additions.length + (additions.length === 1 ? ' vínculo fiscal preparado.' : ' vínculos fiscais preparados.') + ' Revise a lista e salve as alterações.';
+      }));
+    }
+    bind.append(list);
     const save = el('button', 'ta-button ta-primary', agent ? 'Salvar alterações' : 'Criar agente');
     save.type = 'submit';
     form.append(field('Nome do agente', name), field('Tipo de agente', profile), connectorNote, bind, note, save);

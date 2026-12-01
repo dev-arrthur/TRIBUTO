@@ -306,3 +306,12 @@
     padding: 0.55rem 0.4rem;
   }
 }
+
+.ta-form .ta-source-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem .9rem;
+}
+.ta-source-group label { display: inline-flex; align-items: center; gap: .35rem; }
+.ta-source-group input { accent-color: var(--blue); }

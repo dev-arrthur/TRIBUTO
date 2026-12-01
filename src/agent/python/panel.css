@@ -67,6 +67,7 @@ summary { cursor: pointer; color: var(--accent); font-weight: 650; font-size: .8
 pre { background: var(--page); color: var(--ink); max-height: 17rem; overflow: auto; padding: .75rem; border-radius: .35rem; }
 .check { display: flex; gap: .55rem; align-items: baseline; margin-top: .55rem; font-size: .85rem; }
 .check small { display: block; }
+#xmlArchivePath { font-family: Consolas, ui-monospace, monospace; font-size: .82rem; }
 input[type=checkbox] { accent-color: var(--brand); }
 .actions { display: flex; gap: .65rem; flex-wrap: wrap; margin-top: 1.5rem; }
 button { cursor: pointer; border: 1px solid #b2a3a8; border-radius: .45rem; background: var(--surface); color: var(--ink); min-height: 2.6rem; padding: .5rem .95rem; font-size: .875rem; font-weight: 650; }

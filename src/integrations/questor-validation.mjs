@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
+import { CTE_PARTIES } from '../api/cte-parties.mjs';
 import { ApiError } from '../api/validation.mjs';
 
-export const QUESTOR_PROVIDERS = new Set(['desktop', 'zen']);
+export const QUESTOR_PROVIDERS = new Set(['desktop', 'zen', 'zen_legacy']);
 export const QUESTOR_MODELS = new Set(['NFE', 'NFCE', 'CTE', 'NFSE']);
 const parties = /^(?:\d{11}|\d{14})$/;
 const utc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
@@ -19,6 +20,9 @@ const validDay = value => Number.isFinite(Date.parse(value.slice(0, 10) + 'T00:0
 export function validateQuestorDocument(input, { companyCnpj, source, provider }) {
   check(object(input) && /^\d{14}$/.test(companyCnpj) && QUESTOR_MODELS.has(source) && QUESTOR_PROVIDERS.has(provider), 'documento');
   const allowed = new Set(['integrationRecordId', 'providerDocumentId', 'documentKey', 'number', 'issuedAt', 'competence', 'providerCnpj', 'recipientCnpj', 'intermediaryCnpj', 'amountCents', 'status', 'municipalityCode', 'eventType']);
+  if (provider === 'zen_legacy' && source === 'CTE' && input.eventType === 'issued') {
+    for (const { field } of CTE_PARTIES) allowed.add(field);
+  }
   check(Object.keys(input).every(key => allowed.has(key)), 'somente metadados');
   check(identifier(input.integrationRecordId), 'integrationRecordId');
   check(input.providerDocumentId === undefined || identifier(input.providerDocumentId), 'providerDocumentId');
@@ -46,11 +50,17 @@ export function validateQuestorDocument(input, { companyCnpj, source, provider }
   check(party(input.providerCnpj) && party(input.recipientCnpj) && party(input.intermediaryCnpj ?? null), 'participantes');
   if (source !== 'NFSE') check(typeof input.providerCnpj === 'string' && input.documentKey.slice(6, 20) === input.providerCnpj.padStart(14, '0'), 'emitente da chave fiscal');
   check(source === 'NFSE' || input.intermediaryCnpj === undefined, 'intermediário');
-  check([input.providerCnpj, input.recipientCnpj, source === 'NFSE' ? input.intermediaryCnpj : null].includes(companyCnpj), 'CNPJ consultado fora da nota');
+  const transportParties = {};
+  if (source === 'CTE') for (const { field } of CTE_PARTIES) {
+    if (input[field] === undefined) continue;
+    check(typeof input[field] === 'string' && parties.test(input[field]), field);
+    transportParties[field] = input[field];
+  }
+  check([input.providerCnpj, input.recipientCnpj, input.intermediaryCnpj, ...Object.values(transportParties)].includes(companyCnpj), 'CNPJ consultado fora da nota');
   check(Number.isSafeInteger(input.amountCents) && input.amountCents >= 0, 'valor');
   check(input.municipalityCode === null || (typeof input.municipalityCode === 'string' && /^\d{7}$/.test(input.municipalityCode)), 'município');
   return { ...identity, number: input.number, issuedAt: new Date(input.issuedAt).toISOString(), competence: input.competence,
-    providerCnpj: input.providerCnpj, recipientCnpj: input.recipientCnpj,
+    providerCnpj: input.providerCnpj, recipientCnpj: input.recipientCnpj, ...transportParties,
     ...(input.intermediaryCnpj ? { intermediaryCnpj: input.intermediaryCnpj } : {}), amountCents: input.amountCents,
     status: input.status, municipalityCode: input.municipalityCode, eventType: 'issued' };
 }

@@ -105,8 +105,15 @@
           <div class="metric"><h3>Situação na Central</h3><p id="centralStatus" class="badge" data-tone="neutral" role="status">Aguardando</p><p id="centralDetail" class="help"></p></div>
           <div class="metric"><h3>Último sinal confirmado</h3><p id="lastHeartbeat" class="metric-value">Aguardando confirmação</p></div>
           <div class="metric"><h3>Última consulta confirmada pelo TRIBUTO</h3><p id="lastQuery" class="metric-value">Aguardando confirmação</p><p id="queryResult" class="help" hidden></p></div>
+          <div class="metric" id="fiscalLastMetric" hidden><h3>Última consulta fiscal confirmada</h3><p id="fiscalLast" class="metric-value">Aguardando confirmação</p><p id="fiscalResult" class="help" hidden></p></div>
           <div class="metric"><h3>Vínculos no último ciclo</h3><p id="jobs" class="metric-value">Aguardando sincronização</p>
+            <p id="fiscalJobs" class="help" hidden></p><p id="fiscalJobsHelp" class="help" hidden>Em Tecnologia → Agentes → Gerenciar, vincule os modelos ao CNPJ. Na ficha da empresa, selecione Questor como origem e ative os horários dos modelos.</p>
             <p id="jobsHelp" class="help" hidden>Atribua empresas e fontes a este agente. <a id="manageLink" target="_blank" rel="noopener noreferrer">Gerenciar no TRIBUTO ↗</a></p></div>
+          <div id="xmlArchive" class="metric field" hidden>
+            <label for="xmlArchivePath">Pasta local dos XMLs verificados</label>
+            <input id="xmlArchivePath" readonly spellcheck="false" aria-describedby="archiveHelp">
+            <p id="archiveHelp" class="help">O agente guarda aqui os arquivos que o Q-Drive disponibiliza e que passam na conferência. Consulte os dados e o histórico das notas em TRIBUTO → Fiscal → Notas Fiscais da empresa.</p>
+          </div>
         </div>
         <footer class="monitor-footer"><span id="updatedAt"></span><button id="refresh" type="button" class="text-button">Atualizar</button></footer>
       </aside>

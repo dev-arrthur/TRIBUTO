@@ -1,3 +1,4 @@
+import { CTE_PARTIES } from '../api/cte-parties.mjs';
 import { lockedAgentProfile } from '../api/agent-scope.mjs';
 import { isZenProfile } from '../integrations/agent-profiles.mjs';
 import { randomUUID } from 'node:crypto';
@@ -743,6 +744,8 @@ export class PlatformMySqlStore {
       sha256: row.metadata_sha256, receivedAt: sqlDate(row.received_at), updatedAt: sqlDate(row.updated_at),
       issuedAt: sqlDate(row.issued_at), competence: row.competence, number: row.number,
       providerCnpj: row.provider_cnpj, recipientCnpj: row.recipient_cnpj, intermediaryCnpj: row.intermediary_cnpj ?? null,
+      ...(row.source === 'CTE' ? Object.fromEntries(CTE_PARTIES
+        .filter(({ column }) => row[column]).map(({ field, column }) => [field, row[column]])) : {}),
       amountCents: sqlMoney(row.amount_cents),
       status: row.status || 'unknown', municipalityCode: row.municipality_code,
       eventType: row.event_type };

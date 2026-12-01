@@ -1,12 +1,12 @@
 # Questor no Fiscal do TRIBUTO
 
-O agente Python oferece três perfis. O Desktop consulta notas pelo nWeb. O Novo ZEN e o ZEN Antigo conferem cadastros de empresas. A Central define os CNPJs e as fontes de cada agente. O guia de instalação está em **Tecnologia → Agentes → Gerenciar** e no arquivo `Guia-de-instalacao.html` do ZIP. [Guia HTML](../web/guia-agentes-questor.html)
+O agente Python oferece três perfis. O Desktop consulta notas pelo nWeb. O ZEN antigo importa notas do Q-Drive e consulta os clientes do CRM. O Novo ZEN confere cadastros de empresas. A Central define os CNPJs e as fontes de cada agente. O guia de instalação está em **Tecnologia → Agentes → Gerenciar** e no arquivo `Guia-de-instalacao.html` do ZIP. [Guia HTML](../web/guia-agentes-questor.html)
 
 | Perfil Windows | Leitura | Configuração |
 | --- | --- | --- |
 | Questor Desktop | Catálogo nWeb e consultas fiscais paginadas, filtradas por CNPJ | Endereço nWeb, TokenApi e campos das consultas homologadas do escritório. |
 | Questor Novo ZEN | `GET /api/v2/Empresas` com filtro `InscricaoFederal` | Origem HTTPS da API v2 e token JWT de leitura. |
-| Questor ZEN Antigo | `GET /api/v1/{token}/clientes/{CNPJ}` no CRM | Origem HTTPS do escritório e chave **Token API Questor Zen**. |
+| Questor ZEN Antigo | CRM e Q-Drive (NF-e, NFC-e, CT-e e NFS-e) | Origem HTTPS do escritório e chave **Token API Questor Zen**. |
 
 ## Conferir uma empresa nos perfis ZEN
 
@@ -17,6 +17,19 @@ Em **Tecnologia → Agentes → Gerenciar**, escolha o perfil correspondente ao 
 **Novo ZEN.** Confirme a origem HTTPS da API v2 com o escritório e informe o JWT com permissão de leitura. O agente filtra por `InscricaoFederal` e exige exatamente um cadastro com o CNPJ solicitado. Ao expirar o JWT, substitua o token no painel local, na mesma conta Windows. [Consultar empresas no Novo ZEN](https://83b03guvrf.apidog.io/consulta-informa%C3%A7%C3%B5es-sobre-as-empresas-com-base-nos-filtros-fornecidos-21860129e0)
 
 Nos dois perfis, preencha somente a origem HTTPS, sem o caminho da página de login ou `/empresa/inicio`. A seção de acompanhamento distingue o sinal recebido pela Central do resultado das consultas. O histórico registra o CNPJ, a fonte, o resultado e a quantidade de cadastros confirmados. Os detalhes retornados pelo CRM permanecem no agente.
+
+## Coleta fiscal do Q-Drive no ZEN antigo
+
+O agente usa o mesmo token e a mesma origem HTTPS da instalação já ativada. Cada CNPJ e modelo exige vínculo próprio, origem de notas Questor e horário de coleta habilitado. O editor permite preparar os quatro modelos para as empresas já vinculadas e revisar a lista antes de salvar. O painel Fiscal recebe os metadados e a situação de cada documento. No servidor Windows, o arquivo local guarda os XMLs de emissão que o Q-Drive fornece e que correspondem à nota consultada. A cópia é organizada em `XML-Questor/CNPJ/modelo/AAAA-MM` dentro da pasta de estado do agente. O guia detalha como atualizar os arquivos preservando a instalação. [Instalação e conferência](../web/guia-agentes-questor.html#notas-zen-antigo)
+
+| Modelo | Consulta de leitura na API v1 |
+| --- | --- |
+| NF-e | [Consultar NF-e](https://documenter.getpostman.com/view/19136635/UyxhonL3#f06c4125-f3bf-4e11-b0f2-b8dcff294c3d) |
+| NFC-e | [Consultar NFC-e](https://documenter.getpostman.com/view/19136635/UyxhonL3#2912a169-e458-4fa6-8bbf-b6b432d9658c) |
+| CT-e | [Consultar CT-e](https://documenter.getpostman.com/view/19136635/UyxhonL3#1dadc5b9-7543-41ba-8c63-bf778b95fa21) |
+| NFS-e | [Consultar NFS-e](https://documenter.getpostman.com/view/19136635/UyxhonL3#7b4b713b-ef7c-4c6a-a367-eb1be2a74f81) |
+
+A varredura inicial cobre períodos de emissão do ano atual até 01/01/2000. Os ciclos seguintes voltam ao período mais recente com 30 dias de sobreposição e repetem a leitura do acervo após sete dias da última conclusão histórica. Recibos e cursores são independentes por CNPJ, modelo e provedor. A listagem é filtrada por inscrição do cliente, datas de emissão e paginação. O arquivo completo vem da operação de leitura `obterxmlporids`. A API pode apresentar notas canceladas sem arquivo de emissão disponível. O CNPJ, o modelo e a identidade do documento são conferidos antes da entrega. Para NFS-e, o valor é líquido, como nas notas de serviço já recebidas pelo ADN. As operações de importação, edição e cancelamento disponibilizadas pela Questor não fazem parte deste fluxo.
 
 ## 1. Descobrir a instalação real do Desktop
 

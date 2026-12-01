@@ -155,3 +155,28 @@ test('carteira completa inclui PJ avulsa no Fiscal e respeita sigilo na busca e 
   await assert.rejects(request(reader, summary, { user: { ...user, companyAccessMode: 'selected' } }), { status: 404 });
   await assert.rejects(request(reader, summary, { user: { ...user, moduleGrants: {} } }), { status: 403 });
 });
+
+test('consulta de CT-e identifica cada papel de transporte e restringe tanto o filtro quanto a busca à empresa', async () => {
+  const columns = { freightPayer:'freight_payer_cnpj', sender:'sender_cnpj', dispatcher:'dispatcher_cnpj', receiver:'receiver_cnpj' };
+  const base = '/fiscal/companies/' + id + '/documents';
+  for (const [role, column] of Object.entries(columns)) {
+    const store = {
+      rows: async (sql, params) => {
+        assert.match(sql, /FROM documents WHERE company_cnpj=\? AND source=\?/);
+        if (params.includes('abc')) {
+          assert.ok(sql.includes(column + '=?'));
+          assert.ok(sql.includes('LOCATE(?,' + column + ')>0'));
+          assert.deepEqual(params.slice(0, 3), [cnpj, 'CTE', cnpj]);
+        }
+        return [{ id:'cte', source:'CTE', [column]:cnpj, issued_at:new Date(observed) }];
+      },
+      count: async () => 1,
+      mapFiscalDocument: row => ({ id:row.id }),
+    };
+    const reader = createFiscalReader({ clients:{ get:async () => ({ id, cnpj, type:'pj' }) }, store });
+    for (const query of ['?source=CTE','?source=CTE&q=abc&role=' + role]) {
+      const result = await request(reader, base, { query });
+      assert.equal(result.documents[0].role, role);
+    }
+  }
+});

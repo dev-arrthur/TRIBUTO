@@ -107,7 +107,7 @@ const profiles = {
     originLabel: 'Origem da API do Novo ZEN', originHelp: 'Use a origem HTTPS da API, sem o caminho /empresa/inicio.', tokenLabel: 'Token de acesso (JWT)',
   },
   zen_legacy: {
-    name: 'Questor ZEN antigo', description: 'Confira pelo CNPJ o cadastro de um cliente no CRM do Questor ZEN antigo.',
+    name: 'Questor ZEN antigo', description: 'Confira cadastros no CRM e colete as notas fiscais dos modelos vinculados no Q-Drive do escritório.',
     originLabel: 'Endereço HTTPS do escritório', originHelp: 'Informe a origem do ZEN antigo, até o domínio e sem o caminho /empresa/inicio.', tokenLabel: 'Token API Questor Zen',
   },
 };
@@ -117,7 +117,7 @@ function fillConfig(data) {
   const profile = profiles[data.profile];
   const desktop = data.profile === 'desktop';
   config = { profile: data.profile, origin: data.origin || '', hasToken: data.hasToken === true, tokenLocked: data.tokenLocked === true };
-  byId('identity').textContent = data.name || 'Agente ' + profile.name;
+  byId('identity').textContent = [data.name || 'Agente ' + profile.name, data.version].filter(Boolean).join(' · ');
   byId('profile').textContent = profile.name;
   byId('sourceDescription').textContent = profile.description;
   byId('originLabel').textContent = profile.originLabel;
@@ -127,8 +127,10 @@ function fillConfig(data) {
   byId('originHelp').textContent = data.originLocked ? 'O endereço foi definido no ambiente desta conta.' : profile.originHelp;
   byId('tokenLabel').textContent = profile.tokenLabel;
   byId('legacyTokenHint').hidden = data.profile !== 'zen_legacy';
-  byId('testConnection').textContent = data.profile === 'zen_legacy' ? 'Testar consulta por CNPJ' : 'Testar conexão';
-  byId('cnpjHelp').textContent = 'Informe uma empresa autorizada para testar a consulta cadastral no ' + profile.name + '.';
+  byId('testConnection').textContent = data.profile === 'zen_legacy' ? 'Testar cadastro por CNPJ' : 'Testar conexão';
+  byId('cnpjHelp').textContent = data.profile === 'zen_legacy'
+    ? 'O teste consulta o cadastro no CRM. A leitura das notas do Q-Drive segue os horários definidos no TRIBUTO.'
+    : 'Informe uma empresa autorizada para testar a consulta cadastral no ' + profile.name + '.';
   byId('token').value = '';
   byId('token').maxLength = data.profile === 'zen' ? 16384 : 2048;
   byId('desktopAdvanced').hidden = !desktop;
@@ -171,6 +173,23 @@ function updateMonitor(data) {
   const count = data.authorizedJobs;
   byId('jobs').textContent = Number.isInteger(count) && count >= 0 ? count + (count === 1 ? ' vínculo autorizado' : ' vínculos autorizados') : 'Aguardando sincronização';
   byId('jobsHelp').hidden = count !== 0;
+  const legacy = data.profile === 'zen_legacy';
+  byId('fiscalLastMetric').hidden = byId('fiscalJobs').hidden = !legacy;
+  byId('xmlArchive').hidden = !legacy || !data.xmlArchivePath;
+  byId('fiscalJobsHelp').hidden = !legacy || data.authorizedFiscalJobs !== 0;
+  if (legacy) {
+    const fiscal = data.authorizedFiscalJobs;
+    const registrations = data.authorizedRegistrationJobs;
+    const modelCount = Number.isInteger(fiscal) ? fiscal + (fiscal === 1 ? ' vínculo fiscal' : ' vínculos fiscais') : 'Aguardando vínculos fiscais';
+    const registrationCount = Number.isInteger(registrations) ? registrations + (registrations === 1 ? ' cadastro' : ' cadastros') : 'aguardando cadastros';
+    byId('fiscalJobs').textContent = modelCount + ' · ' + registrationCount;
+    byId('fiscalLast').textContent = dateText(data.lastFiscalQuery);
+    const fiscalResult = data.lastFiscalQuery && ({ success: 'Consulta fiscal concluída', error: 'Consulta fiscal com erro' })[data.lastFiscalQueryStatus];
+    byId('fiscalResult').textContent = fiscalResult || '';
+    byId('fiscalResult').hidden = !fiscalResult;
+    const archive = byId('xmlArchivePath');
+    if (archive.value !== (data.xmlArchivePath || '')) archive.value = data.xmlArchivePath || '';
+  }
   lastRead = Date.now();
   byId('updatedAt').textContent = 'Atualizado às ' + formatClock.format(lastRead);
 }

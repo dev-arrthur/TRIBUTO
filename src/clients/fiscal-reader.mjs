@@ -1,3 +1,4 @@
+import { CTE_PARTIES } from '../api/cte-parties.mjs';
 import { visibleIdentity } from './visibility.mjs';
 import { ApiError } from '../api/validation.mjs';
 import { canAccessCompany, canPerform, companyScope, hasAllCompanyAccess } from '../platform/policy.mjs';
@@ -5,7 +6,8 @@ import { taxCategories, taxRegularity } from './fiscal-regularity.mjs';
 
 const sources = ['NFE', 'NFCE', 'CTE', 'NFSE'];
 const statuses = ['regular', 'pending', 'overdue', 'unknown'];
-const roles = { issued: 'provider_cnpj', received: 'recipient_cnpj', intermediary: 'intermediary_cnpj' };
+const roles = { issued: 'provider_cnpj', received: 'recipient_cnpj', intermediary: 'intermediary_cnpj',
+  ...Object.fromEntries(CTE_PARTIES.map(({ role, column }) => [role, column])) };
 const companyPath = /^\/fiscal\/companies\/(\d{14}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/(summary|issues|documents|collection)(?:\/(NFE|NFCE|CTE|NFSE)\/(\d{44}|\d{50}|QNFSE_[a-f\d]{64})\/events)?$/;
 const jsonValue = (value, empty) => typeof value === 'string' ? JSON.parse(value) : value ?? empty;
 const asIso = value => value instanceof Date ? value.toISOString() : new Date(value.replace(' ', 'T') + 'Z').toISOString();
@@ -141,8 +143,9 @@ async function readDocuments(store, cnpj, filters) {
   if (filters.status) { parts.push("COALESCE(status,'unknown')=?"); params.push(filters.status); }
   if (filters.q) {
     const key = filters.q.replace(/[\s./-]/g, '') || filters.q;
-    parts.push('(LOCATE(?,number)>0 OR LOCATE(?,document_key)>0 OR LOCATE(?,provider_cnpj)>0 OR LOCATE(?,recipient_cnpj)>0 OR LOCATE(?,intermediary_cnpj)>0)');
-    params.push(filters.q, key, key, key, key);
+    const searchable = ['document_key', ...Object.values(roles)];
+    parts.push('(LOCATE(?,number)>0 OR ' + searchable.map(column => `LOCATE(?,${column})>0`).join(' OR ') + ')');
+    params.push(filters.q, ...searchable.map(() => key));
   }
   const where = ' FROM documents WHERE ' + parts.join(' AND ');
   const offset = (filters.page - 1) * filters.limit;

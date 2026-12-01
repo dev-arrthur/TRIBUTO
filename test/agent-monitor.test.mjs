@@ -160,3 +160,22 @@ test('migração amplia somente o campo do provedor de instalações existentes'
   assert.equal(migrations.length,1);
   assert.match(migrations[0],/ALTER TABLE platform_agent_query_events MODIFY provider VARCHAR\(16\) CHARACTER SET ascii COLLATE ascii_bin NOT NULL/);
 });
+
+test('telemetria fiscal do ZEN antigo exige vínculo do modelo e conserva a identidade do lote para conciliação', async () => {
+  const fiscal = {...event,provider:'zen_legacy'};
+  const values = [];
+  const live = {active:1,profile:'zen_legacy',assignments:[{companyCnpj:cnpj,source:'ZEN_EMPRESA'}]};
+  const store = new AgentMonitorStore({transaction:fn => fn({execute:async (sql,args) => {
+    if (sql.startsWith('SELECT a.active')) return [[live]];
+    assert.match(sql,/INSERT INTO platform_agent_query_events/); values.push(args); return [{}];
+  }})}, {clock:()=>day});
+  const identity = {...agent,installationProfile:'zen_legacy'};
+  const save = (actor,e) => store.recordEvents(actor,{events:[e]});
+  await assert.rejects(save(identity,fiscal),{status:403});
+  live.assignments.push(assignment);
+  assert.equal(await save(identity,fiscal),1);
+  assert.deepEqual([values[0][3],values[0][4],values[0][10]],['NFE','zen_legacy',event.batchId]);
+  await assert.rejects(save({...identity,installationProfile:'desktop'},fiscal),{status:403});
+  await assert.rejects(save(identity,{...fiscal,provider:'zen'}),{status:400});
+  await assert.rejects(save(identity,{...fiscal,source:'ZEN_EMPRESA'}),{status:400});
+});
