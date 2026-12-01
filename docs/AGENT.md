@@ -2,14 +2,20 @@
 
 ## Instalar o agente Python pelo módulo Tecnologia
 
-Abra **Tecnologia → Agentes → Gerenciar**. O painel oferece dois agentes iniciais, **Questor Desktop · Servidor local** e **Questor ZEN · Cadastro de empresas**. Abra as informações de cada agente, confira seus vínculos e atribua somente as empresas e fontes que ele deverá consultar.
+Abra **Tecnologia → Agentes → Gerenciar**. Em **Editar**, confira o perfil, os CNPJs e as fontes atribuídos à instalação. O botão **Guia de instalação** abre as instruções da Central. A cópia no ZIP pode ser consultada sem internet. [Guia HTML](../web/guia-agentes-questor.html)
 
-1. Clique em **Baixar**, extraia o ZIP em uma pasta permanente do servidor Windows e abra `Iniciar.cmd` com Python 3.10 ou superior instalado. Na primeira instalação, faça isso em até 20 minutos após o download. Cada ZIP já identifica a Central e o agente.
-2. No painel que abre no navegador do servidor, preencha os campos do seu perfil. O **Desktop** pede o endereço nWeb e o TokenApi. O **Novo ZEN** pede a origem HTTPS da API e o JWT. Para testar o ZEN, informe um CNPJ que o escritório esteja autorizado a consultar.
-3. Teste a conexão e salve. Para iniciar a coleta Desktop, cadastre também o mapeamento das consultas fiscais. O agente usa as empresas e as fontes atribuídas na Central. A tela local informa o último sinal confirmado e a última consulta recebida nesta execução.
-4. Para trocar um token ou consultar o estado, abra `Iniciar.cmd` novamente na mesma conta Windows. A coleta continua ao fechar a aba. Para execução automática no logon, consulte `LEIA-ME.txt` no ZIP.
+| Perfil | Configuração no Windows | O que o teste verifica |
+| --- | --- | --- |
+| Questor Desktop / nWeb | Endereço do nWeb e TokenApi da instalação | Leitura do catálogo de consultas disponíveis. A coleta de notas exige mapeamento fiscal. |
+| Questor Novo ZEN | Origem HTTPS da API v2, JWT e CNPJ autorizado para o teste | Existência do cadastro de uma empresa no Gerenciador de Empresas do Novo ZEN. |
+| Questor ZEN Antigo | Origem HTTPS do escritório, Token API Questor Zen e CNPJ autorizado para o teste | Cadastro correspondente ao CNPJ no CRM do ZEN Antigo. |
 
-O navegador se comunica com o processo local. As credenciais salvas ficam protegidas pelo Windows. Se o primeiro vínculo expirar, baixe um novo pacote daquele agente. As opções de terminal continuam disponíveis. A [configuração do Questor](QUESTOR.md) detalha os vínculos e os campos de cada integração.
+1. Clique em **Baixar**, extraia o ZIP inteiro em uma pasta permanente por agente e abra `Iniciar.cmd` no Windows com Python 3.10 ou superior. A primeira ativação deve acontecer em até 20 minutos após o download. Para ler o guia offline, abra `Guia-de-instalacao.html` na pasta extraída, ao lado de `guia-agentes-questor.css`.
+2. No painel que abrir no navegador do servidor, preencha os campos do perfil da instalação. Nos perfis ZEN, digite um CNPJ que você tenha autorização para consultar e faça o teste. O resultado manual aparece no painel local.
+3. Salve a configuração. A rotina automática usa os vínculos da Central. Para Desktop, mapeie também as consultas fiscais. Para qualquer um dos perfis ZEN, atribua a fonte **Cadastro de empresas** (`ZEN_EMPRESA`) aos CNPJs desejados.
+4. Para trocar o token ou acompanhar o estado, abra `Iniciar.cmd` na mesma conta Windows. A coleta continua ao fechar a aba enquanto o processo estiver aberto. O `LEIA-ME.txt` do ZIP também orienta como instalar a inicialização automática no logon.
+
+A ativação exige conexão com a Central e o teste usa o endereço do Questor escolhido. O Windows protege os tokens salvos para a conta que configurou o agente. Se a primeira ativação expirar, baixe um novo pacote daquele agente. [Configuração do Questor](QUESTOR.md)
 
 Em **Agentes → Visão Geral**, selecione a frota ou um agente e o período. A disponibilidade começa no primeiro contato e registra as interrupções. A média considera os agentes com tempo observado. Em **Informações**, o histórico mostra empresa, fonte, horário e resultado das consultas registradas. **Excluir** revoga as instalações vinculadas e retira o agente da lista operacional. A revogação preserva os eventos já registrados.
 

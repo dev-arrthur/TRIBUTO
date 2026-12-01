@@ -61,12 +61,41 @@ test('Gestão grava perfil, valida fontes e carteira, invalida ZIP pendente ao a
   assert.deepEqual(f.audit, ['agent.create', 'agent.update', 'agent.update', 'agent.revoke']);
 });
 
-test('ZEN entrega apenas empresas ativas com vínculo cadastral habilitado', async () => {
-  const registry = Object.create(PlatformMySqlStore.prototype);
-  registry.rows = async (sql, ids) => {
-    assert.match(sql, /WHERE active=1/); assert.deepEqual(ids,[cnpj, hidden]); return [{ cnpj }];
-  };
-  assert.deepEqual(await registry.listZenJobs([]), []);
-  assert.deepEqual(await registry.listZenJobs([zen, zen, { ...zen, companyCnpj: hidden }, { ...zen, companyCnpj: '00000000000000', enabled: false },
-    { ...zen, companyCnpj: '00000000000000', source: 'NFE' }]), [{ companyCnpj: cnpj, source: 'ZEN_EMPRESA', enabled: true }]);
+test('ZEN anterior usa cadastro de empresas e conserva o perfil durante toda a instalação', async () => {
+  const f = fixture();
+  const data = { name:'ZEN Antigo', profile:'zen_legacy', assignments:[zen] };
+  const created = await f.call('POST', base, data);
+  assert.equal(created.body.agent.profile, 'zen_legacy');
+  const path = base + '/' + created.body.agent.id;
+  await assert.rejects(f.call('PATCH',path,{profile:'zen',name:'Outro'}), {code:'AGENT_PROFILE'});
+  await assert.rejects(f.call('PATCH',path,{assignments:[{...zen,source:'NFSE'}]}), {code:'AGENT_SOURCE'});
+  await f.call('DELETE',path);
+  await assert.rejects(f.call('PATCH',path,{name:'Reabrir'}), {status:404});
+});
+
+test('ZEN entrega apenas empresas ativas com vínculo cadastral atual do perfil da instalação', async () => {
+  for (const profile of ['zen', 'zen_legacy']) {
+    const registry = Object.create(PlatformMySqlStore.prototype);
+    let active = 1, assignments = [];
+    registry.transaction = work => work({ execute: async (sql, args) => {
+      if (sql.startsWith('SELECT a.active')) {
+        assert.match(sql, /platform_agent_profiles[\s\S]+FOR UPDATE$/);
+        assert.deepEqual(args,['id']);
+        return [[{ active, profile, assignments }]];
+      }
+      assert.match(sql, /WHERE active=1/);
+      assert.deepEqual(args,[cnpj, hidden]);
+      return [[{ cnpj }]];
+    }});
+    const agent = { id:'id', installationProfile:profile, assignments:[zen] };
+    assert.deepEqual(await registry.listZenJobs(agent), []);
+    assignments = [zen, zen, { ...zen, companyCnpj:hidden }, { ...zen, companyCnpj:'00000000000000', enabled:false },
+      { ...zen, companyCnpj:'00000000000000', source:'NFE' }];
+    assert.deepEqual(await registry.listZenJobs(agent), [{ companyCnpj:cnpj, source:'ZEN_EMPRESA', enabled:true }]);
+    for (const other of ['desktop', undefined, profile === 'zen' ? 'zen_legacy' : 'zen']) {
+      await assert.rejects(registry.listZenJobs({ ...agent, installationProfile:other }), {status:403});
+    }
+    active = 0;
+    await assert.rejects(registry.listZenJobs(agent), {status:401});
+  }
 });

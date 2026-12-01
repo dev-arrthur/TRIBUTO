@@ -62,6 +62,11 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
       assert.equal(result.status, 200);
       assert.equal(result.headers.get('content-type'), mime);
     }
+    for (const [path, mime] of [['html', 'text/html'], ['css', 'text/css']]) {
+      const guide = await fetch(origin + '/guia-agentes-questor.' + path);
+      assert.equal(guide.status, 200);
+      assert.equal(guide.headers.get('content-type'), mime + '; charset=utf-8');
+    }
     assert.equal((await fetch(`${origin}/healthz`)).status, 200);
     assert.equal((await fetch(`${origin}/.env.example`)).status, 404);
   } finally { await new Promise(resolve => server.close(resolve)); }

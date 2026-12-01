@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { QUESTOR_AGENT_ID, ZEN_AGENT_ID } from './agent-packages.mjs';
+import { lockedAgentProfile } from '../api/agent-scope.mjs';
+import { isAgentProfile, isZenProfile } from './agent-profiles.mjs';
+import { QUESTOR_AGENT_ID, ZEN_AGENT_ID, ZEN_LEGACY_AGENT_ID } from './agent-packages.mjs';
 import { ApiError } from '../api/validation.mjs';
 import { canAccessCompany, canPerform, companyScope } from '../platform/policy.mjs';
 
@@ -13,7 +15,7 @@ const tables = [
   `CREATE TABLE IF NOT EXISTS platform_agent_query_events (
     agent_id VARCHAR(64) ${ASCII} NOT NULL, event_id VARCHAR(80) ${ASCII} NOT NULL,
     company_cnpj CHAR(14) ${ASCII} NOT NULL, source VARCHAR(16) ${ASCII} NOT NULL,
-    provider VARCHAR(8) ${ASCII} NOT NULL, outcome VARCHAR(8) ${ASCII} NOT NULL,
+    provider VARCHAR(16) ${ASCII} NOT NULL, outcome VARCHAR(8) ${ASCII} NOT NULL,
     observed_at DATETIME(3) NOT NULL, document_count INT UNSIGNED NULL, duration_ms INT UNSIGNED NULL,
     error_code VARCHAR(64) ${ASCII} NULL, batch_id VARCHAR(80) ${ASCII} NULL, digest CHAR(64) ${ASCII} NOT NULL,
     PRIMARY KEY(agent_id,event_id), UNIQUE KEY agent_query_batch (agent_id,batch_id),
@@ -51,10 +53,10 @@ export function readMonitorEvents(input, now = new Date()) {
   return input.events.map(e => {
     if (!object(e) || Object.keys(e).some(k => !keys.has(k)) || !eventPattern.test(typeof e.id === 'string' ? e.id : '') ||
         typeof e.companyCnpj !== 'string' || !/^\d{14}$/.test(e.companyCnpj) || !sources.has(e.source) ||
-        !['desktop','zen'].includes(e.provider) || !['success','error'].includes(e.status)) bad('Confira o identificador, a empresa, a origem e o resultado.');
+        !isAgentProfile(e.provider) || !['success','error'].includes(e.status)) bad('Confira o identificador, a empresa, a origem e o resultado.');
     const observed = typeof e.observedAt === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(e.observedAt)
       ? Date.parse(e.observedAt) : NaN;
-    if ((e.source === 'ZEN_EMPRESA') !== (e.provider === 'zen') || (e.provider === 'zen' && e.batchId != null) || !Number.isFinite(observed) ||
+    if ((e.source === 'ZEN_EMPRESA') !== isZenProfile(e.provider) || (isZenProfile(e.provider) && e.batchId != null) || !Number.isFinite(observed) ||
         new Date(observed).toISOString().slice(0,19) !== e.observedAt.slice(0,19) || observed > now.getTime() + 300_000 ||
         !nullableInt(e.documents, 1_000_000) || !nullableInt(e.durationMs, 0xffffffff) ||
         (e.batchId != null && (typeof e.batchId !== 'string' || !/^[A-Za-z0-9_-]{8,80}$/.test(e.batchId) || e.status !== 'success')) ||
@@ -117,6 +119,11 @@ export class AgentMonitorStore {
   constructor(platformStore, { clock = () => new Date() } = {}) { this.platform = platformStore; this.clock = clock; }
   async initialize() {
     for (const sql of tables) await this.platform.pool.query(sql);
+    const [[column]] = await this.platform.pool.execute(`SELECT CHARACTER_MAXIMUM_LENGTH AS capacity FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='platform_agent_query_events' AND COLUMN_NAME='provider'`);
+    if (Number(column?.capacity) < 16) {
+      await this.platform.pool.query(`ALTER TABLE platform_agent_query_events MODIFY provider VARCHAR(16) ${ASCII} NOT NULL`);
+    }
     // Only the most recently stored snapshot per company/category exists before this version.
     await this.platform.pool.execute(`INSERT IGNORE INTO platform_agent_consultation_log
       (agent_id,digest,company_cnpj,category,observed_at,item_count)
@@ -160,12 +167,13 @@ export class AgentMonitorStore {
       // Re-read the enrollment under lock so a stale credential lookup cannot add telemetry after revocation or reassignment.
       let permitted;
       if (Array.isArray(agent.assignments)) {
-        const [[live]] = await db.execute('SELECT active,assignments FROM platform_agents WHERE id=? FOR UPDATE', [agent.id]);
-        if (!Number(live?.active)) throw new ApiError(401, 'UNAUTHORIZED', 'Credencial do agente inválida.');
-        const jobs = assignments(live.assignments);
-        permitted = e => jobs.some(j => j.companyCnpj === e.companyCnpj && j.source === e.source && j.enabled !== false);
+        const live = await lockedAgentProfile(db, agent.id);
+        const credentialProfile = agent.installationProfile ?? 'desktop';
+        if (credentialProfile !== live.profile) denied();
+        permitted = e => e.provider === live.profile &&
+          live.assignments.some(j => j.companyCnpj === e.companyCnpj && j.source === e.source && j.enabled !== false);
       } else {
-        permitted = e => agent.companies?.includes(e.companyCnpj) && agent.sources?.includes(e.source);
+        permitted = e => e.provider === 'desktop' && agent.companies?.includes(e.companyCnpj) && agent.sources?.includes(e.source);
       }
       for (const e of events) {
         if (!permitted(e)) denied();
@@ -250,7 +258,7 @@ export class AgentMonitorStore {
       const stats = presenceStats(spans,starts.get(a.id)?.first_seen,from.getTime(),until);
       const n = counts.get(a.id);
       return { id:a.id,name:a.name,active,managed:a.managed,assignments:a.assignments,online,hostname:a.hostname || null,
-        profile:a.profile === 'zen' ? 'zen' : 'desktop',seeded:[QUESTOR_AGENT_ID,ZEN_AGENT_ID].includes(a.id),
+        profile:a.profile ?? 'desktop',seeded:[QUESTOR_AGENT_ID,ZEN_AGENT_ID,ZEN_LEGACY_AGENT_ID].includes(a.id),
         version:a.version || null,createdAt:iso(a.created_at),lastSeenAt:iso(a.server_time),lastQueryAt:iso(last.get(a.id)?.last_query),
         queuedBatches:a.queued_batches == null ? null : Number(a.queued_batches),
         processUptimeSeconds:recent?.process_seconds == null ? null : Number(recent.process_seconds),

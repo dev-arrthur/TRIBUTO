@@ -1,27 +1,26 @@
 # Questor no Fiscal do TRIBUTO
 
-O conector preparado nesta versão lê consultas do Questor Desktop pela API **nWeb** no servidor Windows e transmite os metadados ao TRIBUTO por HTTPS. A configuração é feita uma vez no servidor; os CNPJs, modelos e horários autorizados vêm do painel. O banco reúne as notas importadas com o histórico existente e mostra a origem em cada documento.
+O agente Python oferece três perfis. O Desktop consulta notas pelo nWeb. O Novo ZEN e o ZEN Antigo conferem cadastros de empresas. A Central define os CNPJs e as fontes de cada agente. O guia de instalação está em **Tecnologia → Agentes → Gerenciar** e no arquivo `Guia-de-instalacao.html` do ZIP. [Guia HTML](../web/guia-agentes-questor.html)
 
-**Situação da implantação:** o código foi testado com servidores HTTP e respostas simuladas do contrato documentado. Falta executar a descoberta e homologar as consultas fiscais na instalação real da Maximum. Não foi feita uma conexão com o nWeb do escritório nem uma instalação Windows neste ambiente. O endereço informado do ZEN é `https://maximumassessoria.app.questorpublico.com.br/empresa/inicio`; esse endereço, sozinho, não confirma a geração do produto.
-
-## O que a documentação realmente oferece
-
-| Produto | Contrato confirmado | Aplicação nesta versão |
+| Perfil Windows | Leitura | Configuração |
 | --- | --- | --- |
-| Desktop / nWeb | Catálogo de consultas, descrição dos parâmetros e consulta paginada com filtro. | Adaptador de leitura, descoberta e mapeamento explícito dos campos da consulta fiscal real. |
-| Novo ZEN / Gerenciador de Empresas | A consulta autenticada `GET /api/v2/Empresas` aceita o filtro `InscricaoFederal`. | O agente Novo ZEN verifica os CNPJs atribuídos e registra o resultado de cada consulta no painel de Tecnologia. |
-| Novo ZEN / Q-Drive | As operações públicas `POST /api/v2/QDrive/DocumentosFiscais/Importar` e `POST /api/v2/QDrive/Nfse/Importar` recebem arquivos para o ZEN. | A coleta fiscal do TRIBUTO usa consultas homologadas do Desktop/nWeb. |
-| ZEN legado | A página oficial aponta para uma coleção Postman. | A coleção recusou acesso deste ambiente. Seus endpoints de leitura não foram presumidos. |
+| Questor Desktop | Catálogo nWeb e consultas fiscais paginadas, filtradas por CNPJ | Endereço nWeb, TokenApi e campos das consultas homologadas do escritório. |
+| Questor Novo ZEN | `GET /api/v2/Empresas` com filtro `InscricaoFederal` | Origem HTTPS da API v2 e token JWT de leitura. |
+| Questor ZEN Antigo | `GET /api/v1/{token}/clientes/{CNPJ}` no CRM | Origem HTTPS do escritório e chave **Token API Questor Zen**. |
 
-As consultas genéricas do nWeb não comprovam, por si, que todos os XMLs estejam disponíveis. A cobertura depende das rotinas, dos filtros e dos dados existentes no Questor. Não foram implementados emissão, manifestação, cancelamento, importação no Questor ou execução de processos. Os arquivos XML/PDF completos não são enviados nem arquivados por este conector; o painel recebe somente os campos fiscais permitidos.
+## Conferir uma empresa nos perfis ZEN
 
-## Verificar CNPJs no Novo ZEN pelo agente Python
+Em **Tecnologia → Agentes → Gerenciar**, escolha o perfil correspondente ao produto contratado, atribua os CNPJs e a fonte `ZEN_EMPRESA` e baixe o ZIP. No Windows, extraia todo o pacote e abra `Iniciar.cmd`. Para testar, informe um CNPJ autorizado, com 14 dígitos ou a máscara brasileira. O teste faz uma leitura no Questor e mostra o resultado localmente. Ao salvar, o ciclo automático consulta os CNPJs atribuídos e registra os resultados em **Tecnologia → Agentes → Informações**.
 
-Em **Tecnologia → Agentes**, escolha o perfil **Novo ZEN**, atribua as empresas e baixe o pacote desse agente. No servidor Windows, extraia o ZIP e execute `Iniciar.cmd`. No painel local, informe a origem HTTPS da API v2 confirmada para o escritório e o JWT de acesso. Informe um CNPJ autorizado para testar a conexão e salve a configuração. A página `/empresa/inicio` é o endereço informado para acesso pelo navegador. Confirme com a Questor a geração do produto e a origem da API antes de informar a credencial.
+**ZEN Antigo.** Na conta do escritório, abra **Minha Conta → Token API Questor Zen** e copie a chave. No painel do agente, informe a origem HTTPS, por exemplo `https://escritorio.example`, e cole apenas o token no campo próprio. Na coleção Postman publicada pela Questor, a operação é **CRM → Clientes → Consultar Cliente**. O agente envia o token em um segmento codificado da rota e no cabeçalho `Authorization: Bearer`. O exemplo publicado de sucesso é HTTP 200 com um objeto JSON que inclui `InscricaoFederal`. A confirmação exige que essa inscrição coincida com o CNPJ consultado. Registre em chamados somente o código do erro, pois a URL completa da requisição contém a credencial. [Documentação oficial](https://docs.questor.com.br/pt-br/Produtos/Questor_Zen/sincronizacoes-integracoes/api-docs/api_zen) · [Consultar Cliente no Postman](https://documenter.getpostman.com/view/19136635/UyxhonL3#c0c94505-a854-45b6-8e17-e252ef497808)
 
-Acompanhe a ativação do agente pelo sinal confirmado no painel. A cada ciclo ele consulta cada CNPJ atribuído e verifica se a resposta identifica exatamente uma empresa com a mesma inscrição. O histórico distingue cadastro confirmado, cadastro ausente ou ambíguo, divergência de CNPJ, falha de autenticação e indisponibilidade da API. O painel recebe o CNPJ, o resultado e a contagem de cadastros confirmados. Quando o JWT expirar, obtenha uma nova credencial autorizada e atualize o token no painel local pela mesma conta Windows.
+**Novo ZEN.** Confirme a origem HTTPS da API v2 com o escritório e informe o JWT com permissão de leitura. O agente filtra por `InscricaoFederal` e exige exatamente um cadastro com o CNPJ solicitado. Ao expirar o JWT, substitua o token no painel local, na mesma conta Windows. [Consultar empresas no Novo ZEN](https://83b03guvrf.apidog.io/consulta-informa%C3%A7%C3%B5es-sobre-as-empresas-com-base-nos-filtros-fornecidos-21860129e0)
 
-## 1. Descobrir a instalação real
+Nos dois perfis, preencha somente a origem HTTPS, sem o caminho da página de login ou `/empresa/inicio`. A seção de acompanhamento distingue o sinal recebido pela Central do resultado das consultas. O histórico registra o CNPJ, a fonte, o resultado e a quantidade de cadastros confirmados. Os detalhes retornados pelo CRM permanecem no agente.
+
+## 1. Descobrir a instalação real do Desktop
+
+A primeira coleta depende da homologação das rotinas fiscais do nWeb no servidor do escritório. A cobertura de notas depende dos modelos, filtros e períodos disponíveis nessas rotinas. O agente envia metadados por HTTPS à Central e preserva os arquivos fiscais no sistema de origem.
 
 No próprio servidor onde o Questor está instalado, confirme que o **nWeb está em execução** e qual é a porta. O exemplo usa `http://127.0.0.1:8080`, acessível somente pelo servidor. Não é necessário publicar o nWeb na internet para este agente.
 
@@ -103,7 +102,7 @@ O novo transporte usa recibos e cursores próprios, sem transformar paginação 
 | --- | --- | --- |
 | CNDs e FGTS | Webhook do Novo ZEN ao cadastrar/capturar certidões. | Validade, situação, protocolo, PDF e alertas por CNPJ. Pode substituir essas fontes do GOB após homologação. |
 | Caixa Postal | Webhook do Novo ZEN ao consultar mensagens, com destinatário/CNPJ e leitura. | Avisos, assuntos, datas e acompanhamento da equipe. Pode substituir a fonte equivalente do GOB após homologação. |
-| Cadastro | O agente Novo ZEN já verifica a existência do CNPJ atribuído. | Ampliar a conferência para código Questor, IE/IM, CNAE e regime mediante revisão. |
+| Cadastro | Os agentes Novo ZEN e ZEN Antigo verificam o cadastro dos CNPJs atribuídos em suas respectivas APIs. | Ampliar a conferência para código Questor, IE/IM, CNAE e regime mediante revisão. |
 | Conferência fiscal | Consultas fiscais homologadas do Desktop e notas armazenadas. | Comparação de recebidas/escrituradas, cancelamentos, valores por competência e participantes. |
 | DCTFWeb, Simples e demais obrigações | Recursos do produto e integrações específicas, conforme contratação. | Exigir contrato de leitura/retorno comprovado antes de substituir a consulta GOB correspondente. |
 

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <link rel="stylesheet" href="guia-agentes-questor.css">
+  <title>Instalação dos agentes Questor no Windows | TRIBUTO</title>
+</head>
+<body>
+  <a class="skip" href="#conteudo">Ir ao conteúdo</a>
+  <header><div class="bar"><span class="brand">Maximum<span>.</span></span><span>TRIBUTO · Tecnologia</span></div></header>
+  <div class="layout">
+    <nav aria-label="Neste guia">
+      <strong>Neste guia</strong>
+      <a href="#preparar">Preparar o servidor</a><a href="#baixar">Vincular e baixar</a>
+      <a href="#classico">Questor ZEN antigo</a><a href="#novo">Novo ZEN</a><a href="#desktop">Desktop / nWeb</a>
+      <a href="#validar">Confirmar o recebimento</a><a href="#automatico">Iniciar com o Windows</a>
+      <a href="#problemas">Resolver problemas</a>
+    </nav>
+    <main id="conteudo">
+      <h1>Instalação dos agentes Questor no Windows</h1>
+      <p class="intro">Do vínculo da primeira empresa à confirmação da consulta no TRIBUTO. Escolha o agente pela informação que precisa acompanhar.</p>
+      <div class="profiles">
+        <a href="#classico"><strong>Questor ZEN antigo</strong><span>Conferir CNPJs no CRM com o Token API Questor Zen.</span></a>
+        <a href="#novo"><strong>Novo ZEN</strong><span>Conferir CNPJs na API v2 com o token de acesso JWT.</span></a>
+        <a href="#desktop"><strong>Questor Desktop</strong><span>Coletar dados de notas pelas consultas fiscais do nWeb.</span></a>
+      </div>
+      <section id="preparar">
+        <h2>1. Prepare o servidor</h2>
+        <ol>
+          <li>Entre no Windows com a conta que manterá o agente em execução. Use essa mesma conta na configuração e na instalação automática. O Windows protege as credenciais locais com DPAPI, associada à conta.</li>
+          <li>Abra o <strong>Prompt de Comando</strong> e execute <code>py -3 --version</code> ou <code>python --version</code>. É necessária a versão <strong>3.10 ou superior</strong>. Se precisar instalar, habilite o comando Python no instalador e abra um novo Prompt. O pacote usa a biblioteca padrão do Python. <a href="https://www.python.org/downloads/windows/">Baixar Python para Windows</a></li>
+          <li>Prepare uma pasta fixa por agente, como <code>C:\Maximum\Agentes\ZEN-Antigo</code>, <code>C:\Maximum\Agentes\Novo-ZEN</code> e <code>C:\Maximum\Agentes\Desktop</code>. O servidor precisa alcançar o TRIBUTO e a origem Questor do perfil. O painel de configuração abre no próprio computador.</li>
+          <li>Separe um CNPJ ativo que você possa consultar nas duas pontas. Para ZEN, separe o endereço e o token da geração utilizada pelo escritório. Para Desktop, confirme com o administrador do Questor o endereço, a porta e o TokenApi do nWeb.</li>
+        </ol>
+      </section>
+      <section id="baixar">
+        <h2>2. Vincule a empresa e baixe o ZIP</h2>
+        <ol>
+          <li>Entre no TRIBUTO com acesso de gestão em <strong>Tecnologia → Agentes → Gerenciar</strong>. Localize o perfil desejado e clique em <strong>Editar</strong>. Se precisar de uma instalação independente, use <strong>Novo agente</strong>, dê um nome que identifique o servidor e escolha o tipo. <a href="https://authentic-lightcyan-wallaby-50.hostingersite.com/setor/tecnologia?painel=agentes-gerenciar">Abrir Gerenciar agentes</a></li>
+          <li>Em <strong>Empresas e fontes</strong>, busque pelo nome ou CNPJ e selecione a empresa. Para os dois ZENs, escolha <strong>Cadastro de empresas</strong>. Para o Desktop, selecione o modelo fiscal que deseja coletar. Clique em <strong>Adicionar vínculo</strong> para cada combinação e em <strong>Salvar alterações</strong> ou <strong>Criar agente</strong>.</li>
+          <li>Na linha desse agente, clique em <strong>Baixar</strong>. Cada ZIP identifica um agente na Central. No Windows, use <strong>Extrair Tudo…</strong> e escolha a pasta fixa daquele perfil. Mantenha os arquivos extraídos juntos.</li>
+          <li>Abra <strong>Iniciar.cmd</strong> dentro da pasta em até <strong>20 minutos após o download</strong> para a primeira ativação. O navegador abre o painel local e o ZIP fornece a credencial de ativação do TRIBUTO. Preencha a configuração Questor correspondente a seguir.</li>
+        </ol>
+      </section>
+      <section id="classico">
+        <h2>3A. Configure o Questor ZEN antigo</h2>
+        <ol>
+          <li>Entre no ZEN do escritório com uma conta administradora. Abra <strong>Minha Conta</strong> e clique em <strong>Token API Questor Zen</strong> para copiar a chave exibida. <a href="https://docs.questor.com.br/pt-br/Produtos/Questor_Zen/sincronizacoes-integracoes/gestao-contabil/config-sinc-zen-gestaocontabil">Onde localizar o token na documentação da Questor</a></li>
+          <li>No painel local do agente <strong>Questor ZEN antigo</strong>, informe a origem HTTPS do escritório. Se o endereço termina em <code>/empresa/inicio</code>, copie somente a parte até o domínio, por exemplo <code>https://seuescritorio.app.questorpublico.com.br</code>. Cole o token no campo protegido <strong>Token API Questor Zen</strong>.</li>
+          <li>Em <strong>CNPJ para teste</strong>, informe um cliente que esteja no CRM desse escritório, com ou sem máscara. Clique em <strong>Testar consulta por CNPJ</strong>. O agente só confirma o teste quando a inscrição federal da resposta coincide com o CNPJ informado.</li>
+          <li>Clique em <strong>Salvar configuração</strong>. O teste manual verifica a fonte. Depois de salvar, o ciclo automático usa os vínculos da Central e registra o resultado por empresa. <a href="#validar">Conferir o primeiro resultado no TRIBUTO</a></li>
+        </ol>
+        <p class="note">A operação utilizada é <strong>CRM → Clientes → Consultar Cliente</strong>. O TRIBUTO recebe o CNPJ e o resultado da conferência. Os demais campos da ficha retornada pelo CRM são descartados. <a href="https://documenter.getpostman.com/view/19136635/UyxhonL3#c0c94505-a854-45b6-8e17-e252ef497808">Abrir a operação na coleção da Questor</a></p>
+      </section>
+      <section id="novo">
+        <h2>3B. Configure o Novo ZEN</h2>
+        <ol>
+          <li>Use este perfil quando o escritório tiver a API v2 do Novo ZEN habilitada. Obtenha com o administrador a origem HTTPS da API e um <strong>token de acesso JWT</strong> válido para consultar empresas. O endereço da tela de entrada do portal pode ser diferente do endereço da API. <a href="https://83b03guvrf.apidog.io/realiza-o-login-de-um-usu%C3%A1rio-na-api-utilizando-e-mail-e-senha-21860125e0">Autenticação na documentação do Novo ZEN</a></li>
+          <li>No painel local aberto pelo ZIP do <strong>Novo ZEN</strong>, informe a origem HTTPS, o JWT e um CNPJ autorizado. Clique em <strong>Testar conexão</strong> e em <strong>Salvar configuração</strong>. Quando o JWT expirar, obtenha outro e substitua-o nessa mesma tela.</li>
+        </ol>
+      </section>
+      <section id="desktop">
+        <h2>3C. Configure o Desktop para coleta fiscal</h2>
+        <ol>
+          <li>Confirme que o nWeb está em execução e abra o painel local do ZIP <strong>Questor Desktop · nWeb</strong>. Informe a origem real e o <strong>TokenApi</strong>. Se ambos estiverem no mesmo servidor, um exemplo é <code>http://127.0.0.1:8080</code>. Confirme a porta da instalação. Para acesso remoto, prefira a origem HTTPS disponibilizada pelo administrador.</li>
+          <li>Clique em <strong>Testar conexão</strong> e confira o catálogo de consultas disponíveis. Para iniciar a coleta, abra <strong>Configuração avançada do nWeb → Ver exemplo de mapeamento</strong>. Configure uma consulta de leitura homologada por modelo utilizado (NF-e, NFC-e, CT-e ou NFS-e).</li>
+          <li>Substitua os marcadores do exemplo pelos nomes reais da rotina, do filtro por CNPJ, das colunas fiscais e dos valores de situação. Valide os campos com quem administra o Questor. Clique em <strong>Salvar configuração</strong>.</li>
+          <li>Em <strong>Empresas &amp; Clientes</strong>, abra a empresa, selecione <strong>Questor</strong> como origem das notas e habilite as janelas por modelo. Em <strong>Agentes → Gerenciar</strong>, confirme o vínculo entre esse mesmo CNPJ e cada fonte fiscal. Dentro da janela, confira um documento conhecido na ficha da empresa.</li>
+        </ol>
+      </section>
+      <section id="validar">
+        <h2>4. Confirme a primeira consulta na Central</h2>
+        <ol>
+          <li>No painel local, aguarde <strong>Situação na Central</strong> indicar conexão e verifique a hora de <strong>Último sinal confirmado</strong>. O agente envia um sinal aproximadamente a cada 20 segundos enquanto está conectado.</li>
+          <li>Confira <strong>Vínculos no último ciclo</strong>. Com o ZEN configurado e uma empresa atribuída, observe <strong>Última consulta confirmada pelo TRIBUTO</strong>. A verificação cadastral se repete, por padrão, a cada hora.</li>
+          <li>Na Central, abra <strong>Tecnologia → Agentes → Gerenciar → Informações</strong>. No histórico, confira o horário, o CNPJ, a fonte e o resultado. Para ZEN, procure <strong>Cadastro confirmado no ZEN</strong>. Em <strong>Visão Geral</strong>, veja a disponibilidade de todos os agentes ou filtre por um deles.</li>
+        </ol>
+        <p class="note"><strong>Critério de instalação concluída.</strong> Confira um sinal recente e uma consulta automática bem-sucedida para o CNPJ vinculado. O teste manual pode funcionar mesmo durante uma interrupção de comunicação com o TRIBUTO.</p>
+      </section>
+      <section id="automatico">
+        <h2>5. Ative a inicialização automática</h2>
+        <p>Depois de validar a primeira consulta, encerre a execução manual com <kbd>Ctrl</kbd> + <kbd>C</kbd> na janela que iniciou o agente. Abra o Prompt de Comando na mesma conta e execute, ajustando a pasta ao perfil instalado.</p>
+        <pre><code>cd /d "C:\Maximum\Agentes\ZEN-Antigo"
+Iniciar.cmd instalar</code></pre>
+        <p>O comando cria a tarefa <strong>Maximum TRIBUTO</strong> seguida do identificador do agente e solicita a execução imediata. Ela volta a iniciar a cada entrada dessa conta no Windows. <strong>Depois de reiniciar o servidor, essa conta precisa entrar no Windows.</strong> É possível bloquear a sessão e deixar o agente trabalhando.</p>
+        <p>Repita o comando na pasta de cada agente utilizado. Para reabrir o painel local, dê dois cliques em <strong>Iniciar.cmd</strong>. Fechar a aba deixa o processo em execução. Confira um novo sinal no TRIBUTO após a troca da execução manual pela automática.</p>
+      </section>
+      <section id="problemas">
+        <h2>Se a instalação parar em algum ponto</h2>
+        <dl>
+          <dt>O Windows não encontra Python ou o navegador não abre.</dt><dd>Confira a versão em um Prompt novo e execute <code>Iniciar.cmd</code> pela pasta extraída. Em execução interativa, use no próprio servidor o endereço local indicado pelo agente. Mantenha esse endereço reservado.</dd>
+          <dt>A ativação expirou ou o pacote foi substituído.</dt><dd>Em Gerenciar, confira os vínculos, baixe um ZIP novo para o mesmo agente e faça a primeira ativação dentro de 20 minutos. Se o agente já estiver instalado, preserve os dados locais e encerre a execução anterior antes de atualizar a pasta.</dd>
+          <dt>O ZEN antigo recusou o token ou não encontrou o cliente.</dt><dd>Confirme a geração do ZEN, o domínio do escritório e o token em Minha Conta. Confirme que a conta tem acesso ao CRM e que o cliente está cadastrado com o mesmo CNPJ, inclusive o número da filial. Em caso de divergência, confira a ficha no Questor e repita o teste.</dd>
+          <dt>A Central mostra Online, mas ainda não há consultas.</dt><dd>Confira o número de vínculos, a empresa ativa, a fonte e se clicou em Salvar configuração. Confira também o resultado no histórico. No Desktop, valide o catálogo, os mapeamentos, a origem Questor e a janela de coleta do modelo.</dd>
+          <dt>O servidor perdeu a conexão ou reiniciou.</dt><dd>Confira o acesso do servidor ao TRIBUTO e à origem Questor. Após reiniciar, entre com a conta usada na instalação, abra o Agendador de Tarefas e verifique a tarefa Maximum TRIBUTO do agente. Os registros locais ficam em <code>%LOCALAPPDATA%\Maximum\TRIBUTO</code>, nas subpastas da Central e do agente, em <code>agente.log</code>.</dd>
+          <dt>Preciso trocar um token, atualizar ou retirar um agente.</dt><dd>Para trocar a credencial, reabra o painel com a conta original, informe o novo valor, teste e salve. Para atualizar os arquivos, encerre a instância anterior e preserve o mapeamento fiscal personalizado do Desktop. Para retirar a inicialização automática, execute <code>Iniciar.cmd remover</code> na pasta e encerre a execução que estiver ativa. Para revogar o acesso desse agente ao TRIBUTO, use <strong>Excluir</strong> na Central. O histórico registrado continua disponível.</dd>
+        </dl>
+      </section>
+      <footer>Uma cópia deste guia acompanha cada ZIP em <strong>Guia-de-instalacao.html</strong>. Para imprimir ou salvar em PDF, pressione <kbd>Ctrl</kbd> + <kbd>P</kbd> no navegador.</footer>
+    </main>
+  </div>
+</body>
+</html>

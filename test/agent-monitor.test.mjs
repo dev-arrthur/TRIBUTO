@@ -53,7 +53,7 @@ test('Heartbeats mantêm uma janela contínua, iniciam outra após queda e respe
 test('Fila de telemetria admite nova entrega idêntica, rejeita alteração e revalida escopo dentro da transação', async () => {
   const events=new Map();let live=[assignment],active=1;
   const platform={transaction:fn=>fn({execute:async(sql,p)=>{
-    if(sql.startsWith('SELECT active'))return [[{active,assignments:live}]];
+    if(sql.startsWith('SELECT a.active'))return [[{active,profile:'desktop',assignments:live}]];
     if(sql.startsWith('SELECT digest'))return [[events.get(p[1])].filter(Boolean)];
     const id=p[1];
     if(events.has(id))throw Object.assign(Error(),{code:'ER_DUP_ENTRY'});
@@ -120,4 +120,43 @@ test('Todo o histórico aceita eventos antigos e revogados, sem incluí-los nas 
   await get('/history?days=all');
   assert.ok(sqls.every(([sql,p])=>!p.some(v=>v instanceof Date) && p.includes('revoked-agent') && sql.match(/company_cnpj NOT IN/g).length===4));
   await assert.rejects(get('?days=all'), {status:400});
+});
+
+test('o evento de cadastro identifica a instalação ZEN e preserva eventos das duas gerações', async () => {
+  const retained = [];
+  const linked = {...assignment,source:'ZEN_EMPRESA'};
+  let profile = 'zen_legacy';
+  const platform = { transaction:work => work({execute:async (sql,args) => {
+    if (sql.startsWith('SELECT a.active')) return [[{active:1,profile,assignments:[linked]}]];
+    assert.match(sql,/INSERT INTO platform_agent_query_events/);
+    retained.push(args[4]); return [{}];
+  }}) };
+  const store = new AgentMonitorStore(platform,{clock:()=>day});
+  for (profile of ['zen_legacy','zen']) {
+    const identity = { ...agent, installationProfile:profile };
+    const verified = {...event,...linked,batchId:null,code:'ZEN_COMPANY_VERIFIED',provider:profile,documents:1};
+    assert.equal(await store.recordEvents(identity,{events:[verified]}),1);
+    const other = profile === 'zen' ? 'zen_legacy' : 'zen';
+    for (const wrong of [other,'desktop']) {
+      await assert.rejects(store.recordEvents({...identity,installationProfile:wrong},{events:[verified]}),{status:403});
+    }
+    await assert.rejects(store.recordEvents(agent,{events:[verified]}),{status:403});
+    await assert.rejects(store.recordEvents(identity,{events:[{...verified,provider:other}]}),{status:403});
+    await assert.rejects(store.recordEvents(identity,{events:[{...verified,companyCnpj:'00000000000000'}]}),{status:403});
+    assert.throws(()=>readMonitorEvents({events:[{...verified,batchId:'anexo123'}]},day),{status:400});
+  }
+  assert.deepEqual(retained,['zen_legacy','zen']);
+});
+
+test('migração amplia somente o campo do provedor de instalações existentes', async () => {
+  let size = 8;
+  const migrations = [];
+  const pool = { query: async sql => {
+    if (sql.startsWith('ALTER')) { migrations.push(sql); size = 16; }
+  }, execute: async sql => sql.startsWith('SELECT CHARACTER_MAXIMUM_LENGTH') ? [[{capacity:size}]] : [{}] };
+  const store = new AgentMonitorStore({pool});
+  await store.initialize();
+  await store.initialize();
+  assert.equal(migrations.length,1);
+  assert.match(migrations[0],/ALTER TABLE platform_agent_query_events MODIFY provider VARCHAR\(16\) CHARACTER SET ascii COLLATE ascii_bin NOT NULL/);
 });

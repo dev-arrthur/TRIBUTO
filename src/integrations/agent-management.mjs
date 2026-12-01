@@ -1,3 +1,4 @@
+import { isAgentProfile, isZenProfile } from './agent-profiles.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApiError, CONSULTATION_CATEGORIES, sha256 } from '../api/validation.mjs';
 import { newSecret } from '../platform/auth.mjs';
@@ -27,7 +28,7 @@ function reviewAssignments(user, entries, profile, original = []) {
       fail(400, 'AGENT_COMPANY', 'Selecione uma empresa disponível na sua carteira.');
     }
     const id = key(entry), prior = previous.get(id);
-    const compatible = profile === 'zen' ? entry.source === 'ZEN_EMPRESA' : desktopSources.has(entry.source);
+    const compatible = isZenProfile(profile) ? entry.source === 'ZEN_EMPRESA' : desktopSources.has(entry.source);
     if (!compatible && !(prior && profile === 'desktop' && Object.hasOwn(CONSULTATION_CATEGORIES, entry.source))) {
       fail(400, 'AGENT_SOURCE', 'A fonte selecionada pertence a outro tipo de agente.');
     }
@@ -65,7 +66,7 @@ export function createAgentManagementRouter(store) {
       let previous = [], name, profile;
       if (creating) {
         profile = data.profile ?? 'desktop';
-        if (!['zen', 'desktop'].includes(profile)) fail(400, 'AGENT_PROFILE', 'Selecione o tipo do agente.');
+        if (!isAgentProfile(profile)) fail(400, 'AGENT_PROFILE', 'Selecione o tipo do agente.');
       } else {
         const [[row]] = await connection.execute(`SELECT a.name,a.active,a.assignments,p.profile FROM platform_agents a
           LEFT JOIN platform_agent_profiles p ON p.agent_id=a.id WHERE a.id=? FOR UPDATE`, [id]);

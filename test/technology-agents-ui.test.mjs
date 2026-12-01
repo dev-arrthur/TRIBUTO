@@ -27,7 +27,9 @@ test('edição preserva fontes anteriores e envia versão esperada para proteger
   assert.deepEqual(assignmentPatch(old, old.name, []), { assignments: [], expected: old });
 });
 
-test('perfis Desktop e Novo ZEN exibem fontes próprias para novos vínculos', () => {
+test('perfis Desktop, Novo ZEN e Questor ZEN antigo exibem as fontes próprias para novos vínculos', () => {
   assert.deepEqual(sourcesFor('zen'), ['ZEN_EMPRESA']);
+  assert.deepEqual(sourcesFor('zen_legacy'), ['ZEN_EMPRESA']);
+  assert.deepEqual(sourcesFor('desconhecido'), []);
   assert.deepEqual(sourcesFor('desktop'), ['NFE', 'NFCE', 'CTE', 'NFSE']);
 });

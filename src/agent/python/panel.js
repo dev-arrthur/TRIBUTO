@@ -79,8 +79,8 @@ function centralLinks(raw) {
 }
 
 function sameOrigin() {
-  const value = byId('origin').value.trim().replace(/\/$/, '');
-  return config.profile === 'zen' ? value.toLowerCase() === config.origin.toLowerCase() : value === config.origin;
+  try { return new URL(byId('origin').value.trim()).origin === new URL(config.origin).origin; }
+  catch { return false; }
 }
 
 function updateTokenField() {
@@ -97,22 +97,40 @@ function updateTokenField() {
     : 'Informe a credencial de acesso deste endereço.';
 }
 
+const profiles = {
+  desktop: {
+    name: 'Desktop · nWeb', description: 'Conecte o agente ao nWeb para a coleta de documentos fiscais.',
+    originLabel: 'Endereço do nWeb', originHelp: 'Use o endereço e a porta do nWeb desta instalação.', tokenLabel: 'TokenApi do Questor',
+  },
+  zen: {
+    name: 'Novo ZEN', description: 'Conecte o agente à API do Novo ZEN para conferir o cadastro das empresas.',
+    originLabel: 'Origem da API do Novo ZEN', originHelp: 'Use a origem HTTPS da API, sem o caminho /empresa/inicio.', tokenLabel: 'Token de acesso (JWT)',
+  },
+  zen_legacy: {
+    name: 'Questor ZEN antigo', description: 'Confira pelo CNPJ o cadastro de um cliente no CRM do Questor ZEN antigo.',
+    originLabel: 'Endereço HTTPS do escritório', originHelp: 'Informe a origem do ZEN antigo, até o domínio e sem o caminho /empresa/inicio.', tokenLabel: 'Token API Questor Zen',
+  },
+};
+
 function fillConfig(data) {
+  if (!Object.prototype.hasOwnProperty.call(profiles, data.profile)) throw new Error('Perfil do agente desconhecido. Confira o pacote baixado no TRIBUTO.');
+  const profile = profiles[data.profile];
   const desktop = data.profile === 'desktop';
-  if (!desktop && data.profile !== 'zen') throw new Error('Perfil do agente desconhecido. Confira o pacote baixado no TRIBUTO.');
   config = { profile: data.profile, origin: data.origin || '', hasToken: data.hasToken === true, tokenLocked: data.tokenLocked === true };
-  byId('identity').textContent = data.name || 'Agente ' + (desktop ? 'Questor Desktop' : 'Novo ZEN');
-  byId('profile').textContent = desktop ? 'Desktop · nWeb' : 'Novo ZEN';
-  byId('sourceDescription').textContent = desktop ? 'Conecte o agente ao nWeb para a coleta de documentos fiscais.' : 'Conecte o agente à API do Novo ZEN para conferir o cadastro das empresas.';
-  byId('originLabel').textContent = desktop ? 'Endereço do nWeb' : 'Origem da API do Novo ZEN';
+  byId('identity').textContent = data.name || 'Agente ' + profile.name;
+  byId('profile').textContent = profile.name;
+  byId('sourceDescription').textContent = profile.description;
+  byId('originLabel').textContent = profile.originLabel;
   byId('origin').value = config.origin;
-  byId('origin').placeholder = desktop ? 'http://127.0.0.1:8080' : 'https://api.exemplo.com.br';
+  byId('origin').placeholder = desktop ? 'http://127.0.0.1:8080' : 'https://…';
   byId('origin').readOnly = data.originLocked === true;
-  byId('originHelp').textContent = data.originLocked ? 'O endereço foi definido no ambiente desta conta.'
-    : desktop ? 'Use o endereço e a porta do nWeb desta instalação.' : 'Use a origem HTTPS da API, sem o caminho /empresa/inicio.';
-  byId('tokenLabel').textContent = desktop ? 'TokenApi do Questor' : 'Token de acesso (JWT)';
+  byId('originHelp').textContent = data.originLocked ? 'O endereço foi definido no ambiente desta conta.' : profile.originHelp;
+  byId('tokenLabel').textContent = profile.tokenLabel;
+  byId('legacyTokenHint').hidden = data.profile !== 'zen_legacy';
+  byId('testConnection').textContent = data.profile === 'zen_legacy' ? 'Testar consulta por CNPJ' : 'Testar conexão';
+  byId('cnpjHelp').textContent = 'Informe uma empresa autorizada para testar a consulta cadastral no ' + profile.name + '.';
   byId('token').value = '';
-  byId('token').maxLength = desktop ? 2048 : 16384;
+  byId('token').maxLength = data.profile === 'zen' ? 16384 : 2048;
   byId('desktopAdvanced').hidden = !desktop;
   byId('zenTestField').hidden = desktop;
   if (desktop) {
@@ -205,6 +223,9 @@ function payload(test) {
   if (!addr || !['https:', 'http:'].includes(addr.protocol) || addr.username || addr.password ||
       !['/', ''].includes(addr.pathname) || addr.search || addr.hash) {
     reportField(originField, 'Informe apenas o endereço da origem e a porta, sem caminho, parâmetros ou credenciais.');
+  }
+  if (config.profile !== 'desktop' && addr.protocol !== 'https:') {
+    reportField(originField, 'Informe o endereço HTTPS da instalação do ' + profiles[config.profile].name + '.');
   }
   const data = { origin };
   if (!byId('token').disabled && byId('token').value.trim()) data.token = byId('token').value.trim();

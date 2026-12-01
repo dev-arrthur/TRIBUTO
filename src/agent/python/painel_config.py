@@ -11,7 +11,8 @@ from local_panel import PanelInputError
 from questor_desktop import Desktop, QuestorError
 from questor_runner import _contains_secret, load_questor_config
 from windows_agent import atomic_file, secret_key, write_json
-from zen import validate_origin, validate_token, ZenError
+import zen
+import zen_legacy
 from zen_panel_test import check_zen_connection
 
 
@@ -36,14 +37,22 @@ def effective_desktop_path(directory, config_path):
     return (override if override.is_file() else Path(config_path)).resolve()
 
 
+def zen_adapter(profile):
+    if profile == "zen":
+        return zen
+    if profile == "zen_legacy":
+        return zen_legacy
+    raise ValueError("Perfil ZEN inválido.")
+
+
 def _origin(value, profile):
     if not isinstance(value, str) or len(value) > 512 or not value.isascii() or re.search(r"[\x00-\x20\x7f\\?#@]", value):
         raise PanelInputError("Informe o endereço da API sem espaços, caminho, parâmetros ou credenciais.")
-    if profile == "zen":
+    if profile in ("zen", "zen_legacy"):
         try:
-            return validate_origin(value)
-        except ZenError:
-            raise PanelInputError("Informe a origem HTTPS da API do Novo ZEN, sem caminho ou parâmetros.") from None
+            return zen_adapter(profile).validate_origin(value)
+        except (zen.ZenError, zen_legacy.ZenLegacyError):
+            raise PanelInputError("Informe a origem HTTPS confirmada pelo escritório, sem caminho ou parâmetros.") from None
     try:
         url = urlsplit(value)
         if (url.scheme in ("http", "https") and url.path in ("", "/") and url.hostname
@@ -108,7 +117,7 @@ class PanelController:
     def __init__(self, package, directory, store, config_path, runtime_status, on_saved):
         self.package = package
         self.profile = package.get("profile", "desktop")
-        if self.profile not in ("desktop", "zen"):
+        if self.profile not in ("desktop", "zen", "zen_legacy"):
             raise PanelInputError("Perfil de agente desconhecido.")
         self.directory = Path(directory)
         self.config_path = config_path
@@ -128,18 +137,20 @@ class PanelController:
             key = _env_key(desktop.get("tokenEnv", DESKTOP_KEY))
             env_token = os.environ.get(key or DESKTOP_KEY) or None
             return _Settings(origin, key, bool(env_token), env_token, config)
-        env_origin = os.environ.get("QUESTOR_ZEN_API_ORIGIN")
-        conf = self.directory / "zen.json"
+        prefix = "QUESTOR_" + self.profile.upper()
+        env_origin = os.environ.get(prefix + "_API_ORIGIN")
+        conf = self.directory / (self.profile + ".json")
         try:
             origin = env_origin or ""
             if not origin and conf.exists():
                 origin = json.loads(conf.read_text("utf-8"))["apiOrigin"]
         except (OSError, ValueError, TypeError, KeyError):
-            raise PanelInputError("Não foi possível carregar zen.json. Confira o arquivo desta instalação.") from None
+            raise PanelInputError("Não foi possível carregar " + conf.name + ". Confira o arquivo desta instalação.") from None
         if origin:
             origin = _origin(origin, self.profile)
-        env_token = os.environ.get("QUESTOR_ZEN_TOKEN") if env_origin else None
-        return _Settings(origin, "QUESTOR_ZEN_TOKEN", bool(env_origin), env_token, {})
+        token_key = prefix + "_TOKEN"
+        env_token = os.environ.get(token_key) if env_origin else None
+        return _Settings(origin, token_key, bool(env_origin), env_token, {})
 
     def _stored(self, origin):
         try:
@@ -206,11 +217,13 @@ class PanelController:
             token = settings.env_token or supplied or (self._stored(origin) if origin == settings.origin else None)
             if not token:
                 raise PanelInputError("Informe o token deste endereço para continuar.")
-        if self.profile == "zen":
+        if self.profile in ("zen", "zen_legacy"):
             try:
-                validate_token(token)
-            except ZenError:
-                raise PanelInputError("Informe um token JWT do Novo ZEN com três partes separadas por pontos.") from None
+                zen_adapter(self.profile).validate_token(token)
+            except (zen.ZenError, zen_legacy.ZenLegacyError):
+                if self.profile == "zen":
+                    raise PanelInputError("Informe um token JWT do Novo ZEN com três partes separadas por pontos.") from None
+                raise PanelInputError("Informe o Token API Questor Zen emitido pelo escritório.") from None
             changed = {"apiOrigin": origin} if origin != settings.origin else None
             return _Prepared(origin, token, bool(supplied), changed)
         try:
@@ -225,7 +238,7 @@ class PanelController:
     def save(self, payload):
         with self.lock:
             prepared = self._prepare(payload)
-            filename = "questor.json" if self.profile == "desktop" else "zen.json"
+            filename = "questor.json" if self.profile == "desktop" else self.profile + ".json"
             path = self.directory / filename
             previous = None
             if prepared.changed_config is not None:
@@ -255,8 +268,9 @@ class PanelController:
     def test(self, payload):
         with self.lock:
             prepared = self._prepare(payload)
-        if self.profile == "zen":
-            ok, message = check_zen_connection(prepared.origin, prepared.token, payload.get("cnpj"))
+        if self.profile in ("zen", "zen_legacy"):
+            check = check_zen_connection if self.profile == "zen" else zen_legacy.check_zen_legacy_connection
+            ok, message = check(prepared.origin, prepared.token, payload.get("cnpj"))
             if not ok:
                 raise PanelInputError(message)
             return {"message": message}

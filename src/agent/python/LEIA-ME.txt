@@ -6,11 +6,15 @@ CENTRAL MAXIMUM — AGENTE PYTHON PARA WINDOWS
 4. Dê dois cliques em Iniciar.cmd. O navegador desse computador abrirá a configuração do agente. Na primeira instalação, abra o pacote em até 20 minutos após o download. O vínculo com o TRIBUTO usa a ativação que veio no ZIP.
 5. Preencha os campos do seu perfil no navegador, teste a conexão e salve. Você pode voltar à mesma tela abrindo Iniciar.cmd novamente. Fechar a aba mantém o agente em execução enquanto o processo estiver aberto.
 
+GUIA DE INSTALAÇÃO
+
+Na Central, abra Tecnologia > Agentes > Gerenciar > Guia de instalação. Para ler as mesmas instruções offline, abra Guia-de-instalacao.html na pasta extraída do ZIP. Mantenha guia-agentes-questor.css na mesma pasta. A ativação e as consultas ao Questor precisam de conexão com os respectivos serviços.
+
 QUESTOR DESKTOP / NWEB
 
 Informe o endereço do nWeb que atende o escritório e o TokenApi. No próprio servidor, um endereço típico é http://127.0.0.1:8080. Confira a porta da sua instalação. O teste consulta o catálogo de leitura do nWeb.
 
-Para coletar notas, preencha o mapeamento avançado com as consultas fiscais homologadas para os modelos que utiliza. Cada entrada identifica o modelo (NFE, NFCE, CTE ou NFSE), a rotina do catálogo, o campo real de filtro por CNPJ e as colunas fiscais. A documentação em docs/QUESTOR.md traz um exemplo. A configuração inicial permite testar o catálogo antes de mapear as consultas.
+Para coletar notas, preencha o mapeamento avançado com as consultas fiscais homologadas para os modelos que utiliza. Cada entrada identifica o modelo (NFE, NFCE, CTE ou NFSE), a rotina do catálogo, o campo real de filtro por CNPJ e as colunas fiscais. O painel local mostra um exemplo de mapeamento na seção avançada. A configuração inicial permite testar o catálogo antes de mapear as consultas.
 
 Em Empresas & Clientes, selecione Questor como origem das notas e habilite os horários por modelo. Em Tecnologia > Agentes > Gerenciar, atribua os CNPJs e as fontes a esse agente.
 
@@ -20,13 +24,19 @@ Informe a origem HTTPS da API do Novo ZEN habilitada para o escritório e o toke
 
 Em Tecnologia > Agentes > Gerenciar, atribua os CNPJs e a fonte ZEN_EMPRESA a esse agente. Quando o JWT expirar, abra o painel na mesma conta Windows, informe o novo token e salve.
 
+ZEN ANTIGO / CRM DE EMPRESAS
+
+Abra Minha Conta > Token API Questor Zen no ZEN Antigo do escritório e copie a chave de acesso. No painel local, informe a origem HTTPS do escritório até o domínio, sem /empresa/inicio, e cole a chave no campo de token. Em CNPJ de teste, informe uma empresa autorizada e clique em Testar consulta por CNPJ. O agente consulta o cliente no CRM por leitura e confirma se a inscrição federal devolvida corresponde à informada.
+
+Salve a configuração. Em Tecnologia > Agentes > Gerenciar, atribua os CNPJs e a fonte Cadastro de empresas (ZEN_EMPRESA) a esse agente. Quando precisar substituir a chave, abra Iniciar.cmd na mesma conta Windows. Para suporte, use a mensagem do painel. O endereço completo da chamada do ZEN Antigo contém a chave do escritório.
+
 ACOMPANHAMENTO
 
-O sinal de vida é enviado ao TRIBUTO a cada 20 segundos. A tela local mostra quando o TRIBUTO confirmou o sinal e recebeu um resultado de consulta. Em Tecnologia > Agentes > Gerenciar > Informações você pode consultar o histórico de cada agente.
+O sinal de vida é enviado ao TRIBUTO a cada 20 segundos. A tela local mostra quando o TRIBUTO confirmou o sinal e recebeu um resultado do ciclo automático. O teste manual aparece apenas no painel local. Em Tecnologia > Agentes > Gerenciar > Informações você pode consultar o histórico de cada agente.
 
 O painel abre apenas no próprio computador e usa os componentes do Python. O Windows protege os tokens salvos para a conta que fez a configuração. Se a primeira ativação vencer, extraia um novo pacote do mesmo agente. Para uma atualização de versão, encerre primeiro o agente antigo (CMD ou Agendador de Tarefas) e preserve seu questor.json homologado e a pasta de estado.
 
-Os comandos Iniciar.cmd configurar, configurar-zen e diagnosticar continuam disponíveis para operação pelo terminal. Para detalhar uma consulta Desktop do catálogo, use py -3 agente.py diagnosticar --consulta NOME_INTERNO.
+No terminal, use Iniciar.cmd configurar no pacote do agente. Os perfis ZEN também aceitam comandos específicos. Use Iniciar.cmd configurar-zen no Novo ZEN e Iniciar.cmd configurar-zen-antigo no ZEN Antigo. O comando Iniciar.cmd diagnosticar confere a configuração local dos perfis ZEN. Para testar um CNPJ na API, use o painel. No Desktop, o diagnóstico consulta o catálogo nWeb. Para detalhar uma consulta Desktop, use py -3 agente.py diagnosticar --consulta NOME_INTERNO.
 
 INICIALIZAÇÃO AUTOMÁTICA OPCIONAL
 
@@ -38,4 +48,4 @@ DIAGNÓSTICO
 
 O caminho de agente.log aparece no CMD. A pasta de estado fica em %LOCALAPPDATA%\Maximum\TRIBUTO\<central>\<id>. Preserve os arquivos dessa pasta, inclusive as filas de metadados e eventos. O log identifica a configuração ou conexão que precisa de atenção. Os tokens e o conteúdo das notas não são exibidos.
 
-Para ambientes gerenciados, o agente também aceita credenciais do processo. TRIBUTO_AGENT_TOKEN pode fornecer uma credencial individual persistida pelo administrador antes da ativação, com 43 caracteres base64url aleatórios (32 bytes de entropia). Mantenha o mesmo valor nas reinicializações. Para o nWeb use a variável exclusiva QUESTOR_DESKTOP_TOKEN, ou a indicada em desktop.tokenEnv. Para o ZEN forneça QUESTOR_ZEN_API_ORIGIN e QUESTOR_ZEN_TOKEN juntos. Nunca coloque tokens em atalhos, argumentos, JSON compartilhado ou scripts de inicialização.
+Para ambientes gerenciados, o agente também aceita credenciais do processo. TRIBUTO_AGENT_TOKEN pode fornecer uma credencial individual persistida pelo administrador antes da ativação, com 43 caracteres base64url aleatórios (32 bytes de entropia). Mantenha o mesmo valor nas reinicializações. Para o nWeb use a variável exclusiva QUESTOR_DESKTOP_TOKEN, ou a indicada em desktop.tokenEnv. Para o Novo ZEN, forneça QUESTOR_ZEN_API_ORIGIN e QUESTOR_ZEN_TOKEN juntos. Para o ZEN Antigo, forneça QUESTOR_ZEN_LEGACY_API_ORIGIN e QUESTOR_ZEN_LEGACY_TOKEN juntos. Nunca coloque tokens em atalhos, argumentos, JSON compartilhado ou scripts de inicialização.

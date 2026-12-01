@@ -3,7 +3,7 @@ import test from 'node:test';
 import { randomBytes } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 import { sha256 } from '../src/api/validation.mjs';
-import { AgentPackages, agentPublicOrigin, QUESTOR_AGENT_ID, ZEN_AGENT_ID } from '../src/integrations/agent-packages.mjs';
+import { AgentPackages, agentPublicOrigin, QUESTOR_AGENT_ID, ZEN_AGENT_ID, ZEN_LEGACY_AGENT_ID } from '../src/integrations/agent-packages.mjs';
 import { zipAgentFiles } from '../src/integrations/agent-packages-zip.mjs';
 
 const actor = { _id: 'a693fa12-d022-4cad-b10d-7c8acb56a5d6', active: true, role: 'admin', moduleGrants: {} };
@@ -52,7 +52,7 @@ function fixture() {
       assert.match(sql, /a\.active=1/);
       const ticket = [...tickets.values()].find(i => i.credential_hash === hash && i.consumed_at);
       const agent = agents.get(ticket?.agent_id);
-      return agent?.active ? agent : null;
+      return agent?.active ? { ...agent, profile: profiles.get(agent.id) || 'desktop' } : null;
     } };
   return { packages: new AgentPackages(platform, { clock: () => new Date(now) }), agents, tickets, audit,
     advance: ms => { now += ms; } };
@@ -71,7 +71,11 @@ test('o cadastro inicial permanece vazio e a inicialização preserva edições,
   assert.equal(JSON.parse(agent.assignments)[0].companyCnpj, cnpj);
   f.agents.delete(QUESTOR_AGENT_ID);
   await f.packages.initialize();
-  assert.equal(f.agents.size, 1);
+  assert.equal(f.agents.size, 2);
+  assert.equal((await f.packages.issue(actor, ZEN_LEGACY_AGENT_ID)).profile, 'zen_legacy');
+  f.agents.get(ZEN_LEGACY_AGENT_ID).active = 0;
+  await f.packages.initialize();
+  await assert.rejects(f.packages.issue(actor, ZEN_LEGACY_AGENT_ID), {code:'AGENT_NOT_FOUND'});
   assert.ok(f.agents.get(ZEN_AGENT_ID));
   assert.equal((await f.packages.issue(actor, ZEN_AGENT_ID)).profile, 'zen');
 });
@@ -151,6 +155,13 @@ test('os perfis Desktop e ZEN aceitam somente seus vínculos específicos', asyn
   await assert.rejects(f.packages.issue(actor, QUESTOR_AGENT_ID), { code: 'AGENT_PROFILE_SCOPE' });
   f.agents.get(ZEN_AGENT_ID).assignments = JSON.stringify([{ companyCnpj: cnpj, source: 'ZEN_EMPRESA' }]);
   assert.equal((await f.packages.issue(actor, ZEN_AGENT_ID)).profile, 'zen');
+  f.agents.get(ZEN_LEGACY_AGENT_ID).assignments = JSON.stringify([{companyCnpj:cnpj,source:'ZEN_EMPRESA'}]);
+  const legacy = await f.packages.issue(actor, ZEN_LEGACY_AGENT_ID);
+  const secret = token();
+  await f.packages.activate({ agentId:legacy.agentId, ticket:legacy.activationTicket, token:secret });
+  assert.equal((await f.packages.findByInstallationHash(sha256(secret))).installationProfile,'zen_legacy');
+  f.agents.get(ZEN_LEGACY_AGENT_ID).assignments = JSON.stringify([{companyCnpj:cnpj,source:'NFSE'}]);
+  await assert.rejects(f.packages.issue(actor,ZEN_LEGACY_AGENT_ID), {code:'AGENT_PROFILE_SCOPE'});
   await assert.rejects(f.packages.handlePlatform({ req: { method: 'POST' }, route: '/technology/agents/' + '-'.repeat(36) + '/package', user: actor }), { code: 'AGENT_NOT_FOUND' });
 });
 
@@ -164,14 +175,22 @@ test('pacote contém somente instalador, conector e manifesto com ativação ef�
   assert.match(res.headers['cache-control'], /no-store/);
   const entries = unpack(res.body);
   assert.deepEqual([...entries.keys()].sort(), [
-    'agente.py', 'windows_agent.py', 'questor_desktop.py', 'questor_runner.py', 'zen.py',
+    'agente.py', 'windows_agent.py', 'questor_desktop.py', 'questor_runner.py', 'zen.py', 'zen_legacy.py',
     'local_panel.py', 'painel_config.py', 'zen_panel_test.py', 'panel.html', 'panel.css', 'panel.js',
-    'Iniciar.cmd', 'LEIA-ME.txt', 'questor.json', 'agent-package.json',
+    'Iniciar.cmd', 'LEIA-ME.txt', 'Guia-de-instalacao.html', 'guia-agentes-questor.css', 'questor.json', 'agent-package.json',
   ].sort());
   const manifest = JSON.parse(entries.get('agent-package.json'));
   assert.deepEqual(Object.keys(manifest).sort(), ['schemaVersion','agentId','name','profile','apiBaseUrl','activationTicket','expiresAt'].sort());
   assert.equal(manifest.apiBaseUrl, agentPublicOrigin());
   assert.equal(manifest.profile, 'desktop');
   assert.ok(f.tickets.has(sha256(manifest.activationTicket)));
+  for (const [id, profile] of [[ZEN_AGENT_ID,'zen'],[ZEN_LEGACY_AGENT_ID,'zen_legacy']]) {
+    await f.packages.handlePlatform({ req:{method:'POST'},res,user:actor,route:'/technology/agents/' + id + '/package' });
+    const zenEntries = unpack(res.body);
+    assert.deepEqual([...zenEntries.keys()].sort(), [...entries.keys()].sort());
+    assert.equal(JSON.parse(zenEntries.get('agent-package.json')).profile, profile);
+    assert.match(zenEntries.get('Guia-de-instalacao.html'), /href=["'](?:\.\/)?guia-agentes-questor\.css["']/);
+    assert.ok(zenEntries.get('guia-agentes-questor.css').trim().length > 0);
+  }
   assert.throws(() => zipAgentFiles([{ name: '../private', content: '' }]));
 });

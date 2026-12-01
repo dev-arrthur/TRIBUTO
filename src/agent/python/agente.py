@@ -23,12 +23,13 @@ from uuid import UUID, uuid4
 
 from windows_agent import AlreadyRunning, SecretStore, SetupError, scheduled_task, secret_key, single_instance, state_directory, write_json
 
-VERSION = "python-1.1"
+VERSION = "python-1.2"
 BASE = Path(__file__).resolve().parent
 HEARTBEAT = "/v1/agent/heartbeat"
 ACTIVATE = "/v1/agent/activate"
 EVENTS = "/v1/agent/monitor/events"
 ZEN_JOBS = "/v1/agent/zen/jobs"
+ZEN_PROFILES = ("zen", "zen_legacy")
 JOBS = "/v1/agent/jobs"
 VERSION_RE = re.compile(r"[A-Za-z0-9_-]{1,80}\Z")
 TOKEN_RE = re.compile(r"[A-Za-z0-9._~-]{32,256}\Z")
@@ -53,8 +54,8 @@ def load_package(path):
     if raw.get("schemaVersion") != 1:
         raise SetupError("Versão do pacote inválida. Baixe o ZIP novamente.")
     profile = raw.get("profile", "desktop")
-    if profile not in ("desktop", "zen"):
-        raise SetupError("Perfil do pacote não reconhecido. Baixe o agente Desktop ou ZEN.")
+    if profile not in ("desktop", *ZEN_PROFILES):
+        raise SetupError("Perfil do pacote não reconhecido. Baixe novamente o pacote deste agente.")
     agent_id = str(UUID(raw["agentId"]))
     origin = raw.get("apiBaseUrl", "")
     url = urlsplit(origin)
@@ -138,7 +139,7 @@ def activate(package, state_path, store, central, external=None):
             return
         # A newly downloaded ZIP may be used only to update the program files.
         try:
-            central.call(JOBS)
+            central.call(ZEN_JOBS if package.get("profile") in ZEN_PROFILES else JOBS)
             return
         except CentralError as error:
             if error.status != 401:
@@ -297,27 +298,42 @@ class Supervisor:
         self.connection("online", lastHeartbeat=stamp())
 
     def zen_report(self, cnpj, source, ok, code, records):
-        event = {"id": str(uuid4()), "companyCnpj": cnpj, "source": source, "provider": "zen",
+        event = {"id": str(uuid4()), "companyCnpj": cnpj, "source": source, "provider": self.profile,
                  "status": "success" if ok else "error", "observedAt": stamp(), "code": code, "documents": records}
         self.queue.record(event)
         if not ok:
             LOG.warning("Consulta de cadastro ZEN pendente (%s).", code)
 
     def zen_cycle(self):
-        from zen import run_zen_cycle
-        if time.monotonic() < self.next_zen:
+        if self.should_pause() or time.monotonic() < self.next_zen:
             return
         jobs = self.central.call(ZEN_JOBS)
         if not isinstance(jobs, dict) or not isinstance(jobs.get("jobs"), list):
             raise CentralError(200, "ZEN_JOBS_INVALID")
-        count = sum(1 for job in jobs["jobs"] if job.get("enabled") is True and job.get("source") == "ZEN_EMPRESA")
-        self.jobs_received(count)
-        if count:
-            with self.config_lock:
-                origin, token = zen_credentials(self.directory, self.store)
-            run_zen_cycle(origin, token, jobs, self.zen_report, should_stop=self.should_pause)
+        companies = set()
+        for job in jobs["jobs"]:
+            if not isinstance(job, dict) or type(job.get("enabled")) is not bool:
+                raise CentralError(200, "ZEN_JOBS_INVALID")
+            if job["enabled"]:
+                cnpj = job.get("companyCnpj")
+                if job.get("source") != "ZEN_EMPRESA" or not isinstance(cnpj, str) or not re.fullmatch("[0-9]{14}", cnpj):
+                    raise CentralError(200, "ZEN_JOBS_INVALID")
+                companies.add(cnpj)
+        self.jobs_received(len(companies))
+        if companies and not self.should_pause():
+            self.collect_zen(jobs)
         interval = jobs.get("pollEverySeconds", 3600)
         self.next_zen = time.monotonic() + (max(60, min(86400, interval)) if type(interval) is int else 3600)
+
+    def collect_zen(self, jobs):
+        if self.profile == "zen_legacy":
+            from zen_legacy import run_zen_legacy_cycle as run_cycle
+        else:
+            from zen import run_zen_cycle as run_cycle
+        with self.config_lock:
+            origin, token = zen_credentials(self.directory, self.store, self.profile)
+        if not self.should_pause():
+            run_cycle(origin, token, jobs, self.zen_report, should_stop=self.should_pause)
 
     def desktop_cycle(self):
         from painel_config import effective_desktop_path
@@ -345,7 +361,7 @@ class Supervisor:
                 self.config_changed.clear()
                 self.next_zen = 0
             try:
-                if self.profile == "zen":
+                if self.profile in ZEN_PROFILES:
                     self.zen_cycle()
                 else:
                     self.desktop_cycle()
@@ -392,29 +408,34 @@ class Supervisor:
         return self.central.revoked.is_set()
 
 
-def zen_credentials(directory, store):
-    from zen import validate_origin, validate_token
-    env_origin = os.environ.get("QUESTOR_ZEN_API_ORIGIN")
+def zen_credentials(directory, store, profile="zen"):
+    from painel_config import zen_adapter
+    adapter = zen_adapter(profile)
+    prefix = "QUESTOR_" + profile.upper()
+    conf = directory / (profile + ".json")
+    env_origin = os.environ.get(prefix + "_API_ORIGIN")
     if env_origin:
         raw = env_origin
-    elif (directory / "zen.json").exists():
-        raw = json.loads((directory / "zen.json").read_text("utf-8"))["apiOrigin"]
+    elif conf.exists():
+        raw = json.loads(conf.read_text("utf-8"))["apiOrigin"]
     else:
-        raise SetupError("Execute Iniciar.cmd configurar-zen para definir a origem da API e o token.")
-    origin = validate_origin(raw)
+        raise SetupError("Abra Iniciar.cmd para configurar o endereço e a credencial deste agente.")
+    origin = adapter.validate_origin(raw)
     # Environment-issued tokens require an explicit paired origin.
-    token = (os.environ.get("QUESTOR_ZEN_TOKEN") if env_origin else None) or store.get(secret_key("zen", origin))
-    return origin, validate_token(token)
+    token = (os.environ.get(prefix + "_TOKEN") if env_origin else None) or store.get(secret_key(profile, origin))
+    return origin, adapter.validate_token(token)
 
 
 def configure(profile, directory, store, config_path):
-    if profile == "zen":
-        from zen import validate_origin, validate_token
-        print("Informe a origem HTTPS da API do Novo ZEN confirmada para a sua instalação.")
-        origin = validate_origin(input("Origem da API: ").strip())
-        token = validate_token(getpass("Token de acesso ZEN (oculto): ").strip())
-        store.put(secret_key("zen", origin), token)
-        write_json(directory / "zen.json", {"apiOrigin": origin})
+    if profile in ZEN_PROFILES:
+        from painel_config import zen_adapter
+        adapter = zen_adapter(profile)
+        label = "Novo ZEN" if profile == "zen" else "Questor ZEN antigo"
+        print("Informe a origem HTTPS do " + label + " confirmada para a sua instalação.")
+        origin = adapter.validate_origin(input("Origem HTTPS: ").strip())
+        token = adapter.validate_token(getpass("Token de acesso do " + label + " (oculto): ").strip())
+        store.put(secret_key(profile, origin), token)
+        write_json(directory / (profile + ".json"), {"apiOrigin": origin})
     else:
         from questor_runner import load_questor_config
         from questor_desktop import Desktop
@@ -521,7 +542,8 @@ def run_collection(package, state, store, supervisor):
 def main(argv=None):
     from painel_config import effective_desktop_path
     parser = argparse.ArgumentParser(description="Agente individual da Central Maximum")
-    parser.add_argument("comando", choices=("iniciar", "instalar", "remover", "configurar", "configurar-zen", "diagnosticar"), default="iniciar", nargs="?")
+    commands = ("iniciar", "instalar", "remover", "configurar", "configurar-zen", "configurar-zen-antigo", "diagnosticar")
+    parser.add_argument("comando", choices=commands, default="iniciar", nargs="?")
     parser.add_argument("--configurar-zen", action="store_true")
     parser.add_argument("--background", action="store_true", help="Executar o agente sem abrir o navegador.")
     parser.add_argument("--consulta", help="Nome interno da consulta no catálogo do Questor Desktop")
@@ -532,15 +554,16 @@ def main(argv=None):
     config_path = BASE / "questor.json"
     profile = package["profile"]
     command = "configurar-zen" if args.configurar_zen else args.comando
-    if command in ("configurar", "configurar-zen"):
-        if command == "configurar-zen" and profile != "zen":
-            raise SetupError("Abra o pacote de perfil Novo ZEN para configurar a API desse agente.")
+    if command in ("configurar", "configurar-zen", "configurar-zen-antigo"):
+        expected = {"configurar-zen": "zen", "configurar-zen-antigo": "zen_legacy"}.get(command)
+        if expected and profile != expected:
+            raise SetupError("Abra o pacote do perfil correspondente ou use Iniciar.cmd configurar.")
         configure(profile, directory, store, effective_desktop_path(directory, config_path) if profile == "desktop" else config_path)
         return 0
     if command == "diagnosticar":
-        if profile == "zen":
-            zen_credentials(directory, store)
-            print("A origem da API e o token estão configurados. A consulta aos CNPJs ocorre ao iniciar.")
+        if profile in ZEN_PROFILES:
+            zen_credentials(directory, store, profile)
+            print("A origem HTTPS e a credencial estão configuradas nesta conta.")
         else:
             from questor_runner import discover_questor, load_questor_config
             cfg = load_questor_config(str(effective_desktop_path(directory, config_path)))

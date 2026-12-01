@@ -12,7 +12,7 @@ export function createQuestorAgentRouter({ store, clientSchedules } = {}) {
   return async ({ req, res, route, agent, assignedJobs, send, readJson }) => {
     if (!['/v1/agent/questor/jobs', '/v1/agent/questor/batches'].includes(route)) return false;
     if (!agent?.id) fail(401, 'UNAUTHORIZED', 'Agente não autenticado.');
-    if (agent.installationProfile === 'zen') fail(403, 'QUESTOR_PROFILE', 'Esta instalação consulta o cadastro de empresas no ZEN.');
+    if (agent.installationProfile && agent.installationProfile !== 'desktop') fail(403, 'QUESTOR_PROFILE', 'Esta instalação consulta o cadastro de empresas no ZEN.');
     const query = new URL(req.url, 'http://localhost').searchParams;
     if (route.endsWith('/jobs')) {
       if (req.method !== 'GET') fail(405, 'QUESTOR_METHOD', 'Use GET para consultar os vínculos Questor.');

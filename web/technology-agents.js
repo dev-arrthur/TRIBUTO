@@ -2,7 +2,16 @@ const API = '/technology/agents';
 export const AGENT_OVERVIEW = 'agentes-visao-geral';
 export const AGENT_MANAGE = 'agentes-gerenciar';
 const models = { NFE: 'NF-e', NFCE: 'NFC-e', CTE: 'CT-e', NFSE: 'NFS-e', ZEN_EMPRESA: 'Cadastro de empresas' };
-const profileNames = { desktop: 'Questor Desktop · nWeb', zen: 'Novo ZEN · Cadastro de empresas' };
+const profileNames = {
+  desktop: 'Questor Desktop · nWeb',
+  zen: 'Novo ZEN · Cadastro de empresas',
+  zen_legacy: 'Questor ZEN antigo · Cadastro de empresas',
+};
+const setupNotes = {
+  desktop: 'No Windows, configure o acesso ao nWeb e os mapeamentos do Questor Desktop para as fontes selecionadas.',
+  zen: 'No Windows, configure a origem da API do Novo ZEN e a credencial de acesso para consultar os cadastros.',
+  zen_legacy: 'No painel do agente, informe a origem HTTPS do escritório e o Token API Questor Zen. Teste a consulta de um cliente do CRM pelo CNPJ.',
+};
 const eventResults = {
   ZEN_COMPANY_VERIFIED: 'Cadastro confirmado no ZEN',
   ZEN_COMPANY_NOT_FOUND: 'Empresa não encontrada no ZEN',
@@ -13,13 +22,24 @@ const eventResults = {
   ZEN_RATE_LIMIT: 'Limite de consultas do ZEN atingido',
   ZEN_API_UNAVAILABLE: 'API do ZEN indisponível',
   ZEN_INVALID_RESPONSE: 'Resposta do ZEN inválida',
+  ZEN_LEGACY_INVALID_ORIGIN: 'Endereço do ZEN antigo inválido',
+  ZEN_LEGACY_INVALID_TOKEN: 'Token API Questor Zen inválido',
+  ZEN_LEGACY_INVALID_RESPONSE: 'Resposta do ZEN antigo inválida',
+  ZEN_LEGACY_INVALID_JOBS: 'Vínculos para a consulta do ZEN antigo inválidos',
+  ZEN_LEGACY_COMPANY_NOT_FOUND: 'Empresa não encontrada no ZEN antigo',
+  ZEN_LEGACY_SCOPE_MISMATCH: 'O cadastro no ZEN antigo diverge do CNPJ vinculado',
+  ZEN_LEGACY_UNAUTHORIZED: 'O ZEN antigo recusou a credencial',
+  ZEN_LEGACY_FORBIDDEN: 'Acesso ao cadastro negado pelo ZEN antigo',
+  ZEN_LEGACY_RATE_LIMIT: 'Limite de consultas do ZEN antigo atingido',
+  ZEN_LEGACY_API_UNAVAILABLE: 'API do ZEN antigo indisponível',
   QUESTOR_DESKTOP_ACCESS_DENIED: 'Acesso ao nWeb negado',
   QUESTOR_DESKTOP_TIMEOUT: 'Tempo de resposta do nWeb excedido',
   QUESTOR_DESKTOP_UNAVAILABLE: 'nWeb indisponível',
   QUESTOR_DESKTOP_QUERY_NOT_CONFIGURED: 'Consulta do nWeb ainda não configurada',
 };
 export function sourcesFor(profile) {
-  return profile === 'zen' ? ['ZEN_EMPRESA'] : ['NFE', 'NFCE', 'CTE', 'NFSE'];
+  if (profile === 'zen' || profile === 'zen_legacy') return ['ZEN_EMPRESA'];
+  return profile === 'desktop' ? ['NFE', 'NFCE', 'CTE', 'NFSE'] : [];
 }
 const dates = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'America/Sao_Paulo',
@@ -39,6 +59,13 @@ function action(label, fn, primary = false) {
   button.type = 'button';
   button.addEventListener('click', fn);
   return button;
+}
+function installationGuide() {
+  const link = el('a', 'ta-button', 'Guia de instalação');
+  link.href = '/guia-agentes-questor.html';
+  link.target = '_blank';
+  link.rel = 'noopener';
+  return link;
 }
 function field(caption, input) {
   const label = el('label', 'ta-field');
@@ -160,6 +187,7 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
   );
   const refreshButton = action('Atualizar', () => void load());
   const headingActions = el('div', 'ta-actions');
+  if (management) headingActions.append(installationGuide());
   if (management && canManage) headingActions.append(action('Novo agente', () => editor(), true));
   headingActions.append(
     action('Histórico', () => {
@@ -358,7 +386,7 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
               stamp(item.observedAt),
               ...(!id ? [item.agentName || item.agentId] : []),
               cnpj(item.companyCnpj) || '—',
-              models[item.source] || item.source || '—',
+              item.source === 'ZEN_EMPRESA' && profileNames[item.provider] ? profileNames[item.provider] : models[item.source] || item.source || '—',
               { query: 'Consulta', batch: 'Envio de lote', snapshot: 'Consulta registrada' }[item.kind] ||
                 item.kind,
               eventResults[item.code] ||
@@ -545,13 +573,10 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
     const connectorNote = el('p', 'ta-form-note');
     let currentProfile = profile.value;
     function updateSources() {
-      nsuField.hidden = profile.value === 'zen';
+      nsuField.hidden = profile.value !== 'desktop';
       if (nsuField.hidden) nsu.value = '0';
       source.replaceChildren(...sourcesFor(profile.value).map((key) => new Option(models[key], key)));
-      connectorNote.textContent =
-        profile.value === 'zen'
-          ? 'No Windows, configure a origem da API do Novo ZEN e a credencial de acesso. Este agente consulta cadastros de empresas.'
-          : 'No Windows, configure o acesso ao nWeb e os mapeamentos do Questor Desktop para as fontes selecionadas.';
+      connectorNote.textContent = setupNotes[profile.value] || '';
     }
     updateSources();
     profile.onchange = () => {
@@ -620,7 +645,7 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
       note.textContent = 'Nenhuma empresa ativa disponível para vincular. Confira a carteira deste acesso.';
     const add = action('Adicionar vínculo', () => {
       if (!companySelect.value || !source.value || !/^(0|[1-9]\d{0,14})$/.test(nsu.value)) {
-        note.textContent = 'Selecione a empresa, a fonte e um NSU válido.';
+        note.textContent = nsuField.hidden ? 'Selecione a empresa e a fonte.' : 'Selecione a empresa, a fonte e um NSU válido.';
         return;
       }
       const key = companySelect.value + ':' + source.value;
@@ -680,13 +705,15 @@ export function mountTechnologyAgents(host, { page, request, canManage, navigate
           const report = el('p', 'ta-form-note');
           report.dataset.downloadNotice = 'true';
           report.setAttribute('role', 'status');
+          const installActions = el('div', 'ta-actions');
+          installActions.append(downloadButton(response.agent), installationGuide());
           setup.body.append(
             el(
               'p',
               '',
-              'Extraia o ZIP no servidor Windows do Questor e abra Iniciar.cmd em até 20 minutos. No navegador desse servidor, informe o endereço e o token do Questor, teste a conexão e salve.'
+              'Extraia o ZIP no servidor Windows e abra Iniciar.cmd em até 20 minutos. Configure e teste a conexão no painel local. O arquivo Guia-de-instalacao.html acompanha o pacote.'
             ),
-            downloadButton(response.agent),
+            installActions,
             report
           );
         }

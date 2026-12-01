@@ -1,3 +1,5 @@
+import { lockedAgentProfile } from '../api/agent-scope.mjs';
+import { isZenProfile } from '../integrations/agent-profiles.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { assertVisibilityMember, hydrateCompanyVisibility } from '../clients/visibility.mjs';
@@ -832,11 +834,19 @@ export class PlatformMySqlStore {
       assignments: parse(row.assignments, []), createdAt: sqlDate(row.created_at),
       lastSeenAt: sqlDate(row.server_time), queuedBatches: row.queued_batches }));
   }
-  async listZenJobs(assignments) {
-    const cnpjs = [...new Set(assignments.filter(item => item.enabled !== false && item.source === 'ZEN_EMPRESA').map(item => item.companyCnpj))];
-    if (!cnpjs.length) return [];
-    const active = await this.rows('SELECT cnpj FROM platform_companies WHERE active=1 AND cnpj IN (' + cnpjs.map(() => '?').join(',') + ') ORDER BY cnpj', cnpjs);
-    return active.map(row => ({ companyCnpj: row.cnpj, source: 'ZEN_EMPRESA', enabled: true }));
+  async listZenJobs(agent) {
+    return this.transaction(async connection => {
+      const live = await lockedAgentProfile(connection, agent.id);
+      if (!isZenProfile(live.profile) || live.profile !== agent.installationProfile) {
+        throw new ApiError(403, 'AGENT_PROFILE', 'O cadastro de empresas ZEN exige uma instalação ZEN.');
+      }
+      const cnpjs = [...new Set(live.assignments.filter(item => item.enabled !== false && item.source === 'ZEN_EMPRESA')
+        .map(item => item.companyCnpj))];
+      if (!cnpjs.length) return [];
+      const [active] = await connection.execute('SELECT cnpj FROM platform_companies WHERE active=1 AND cnpj IN (' +
+        cnpjs.map(() => '?').join(',') + ') ORDER BY cnpj', cnpjs);
+      return active.map(row => ({ companyCnpj: row.cnpj, source: 'ZEN_EMPRESA', enabled: true }));
+    });
   }
   async listAgentJobs(id) {
     const current = await this.findAgentById(id);

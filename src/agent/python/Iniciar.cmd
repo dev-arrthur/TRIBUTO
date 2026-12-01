@@ -8,6 +8,7 @@ if /i "%~1"=="instalar" set "TRIBUTO_ACAO=instalar"
 if /i "%~1"=="remover" set "TRIBUTO_ACAO=remover"
 if /i "%~1"=="configurar" set "TRIBUTO_ACAO=configurar"
 if /i "%~1"=="configurar-zen" set "TRIBUTO_ACAO=configurar-zen"
+if /i "%~1"=="configurar-zen-antigo" set "TRIBUTO_ACAO=configurar-zen-antigo"
 if /i "%~1"=="diagnosticar" set "TRIBUTO_ACAO=diagnosticar"
 where py.exe >nul 2>&1
 if errorlevel 1 goto python

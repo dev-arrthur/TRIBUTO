@@ -2,14 +2,17 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { ApiError, sha256 } from '../api/validation.mjs';
 import { canAccessCompany, canPerform } from '../platform/policy.mjs';
+import { isAgentProfile, isZenProfile } from './agent-profiles.mjs';
 import { zipAgentFiles } from './agent-packages-zip.mjs';
 
 export const QUESTOR_AGENT_ID = '32700659-a4a2-4663-bdb8-2fdca587d482';
 export const ZEN_AGENT_ID = 'adb1ac62-070a-480d-a72c-ec59aa386dc3';
+export const ZEN_LEGACY_AGENT_ID = 'f1a8f301-923a-4a17-8434-71ee4b70c9ed';
 const DEFAULT_ORIGIN = 'https://authentic-lightcyan-wallaby-50.hostingersite.com';
 const SEEDS = [
   { id: QUESTOR_AGENT_ID, marker: 'questor-agent-v1', name: 'Questor Desktop · Servidor local', profile: 'desktop' },
   { id: ZEN_AGENT_ID, marker: 'questor-zen-v1', name: 'Questor ZEN · Cadastro de empresas', profile: 'zen' },
+  { id: ZEN_LEGACY_AGENT_ID, marker: 'zen-legacy-v1', name: 'Questor ZEN Antigo · Cadastro de empresas', profile: 'zen_legacy' },
 ];
 const TICKET_MS = 20 * 60 * 1000;
 const credential = () => randomBytes(32).toString('base64url');
@@ -34,10 +37,12 @@ const SCHEMA = [
 
 const ARTIFACTS = [
   ...[
-    'agente.py', 'windows_agent.py', 'questor_desktop.py', 'questor_runner.py', 'zen.py',
+    'agente.py', 'windows_agent.py', 'questor_desktop.py', 'questor_runner.py', 'zen.py', 'zen_legacy.py',
     'local_panel.py', 'painel_config.py', 'zen_panel_test.py', 'panel.html', 'panel.css', 'panel.js',
     'Iniciar.cmd', 'LEIA-ME.txt',
   ].map(name => [name, '../agent/python/' + name]),
+  ['Guia-de-instalacao.html', '../../web/guia-agentes-questor.html'],
+  ['guia-agentes-questor.css', '../../web/guia-agentes-questor.css'],
   ['questor.json', '../../config/questor.example.json'],
 ];
 
@@ -99,7 +104,7 @@ export class AgentPackages {
       if (!agent || !Number(agent.active)) missing();
       const assignments = parseAssignments(agent.assignments);
       if (!assignments.every(a => canAccessCompany(user, a.companyCnpj))) missing();
-      if (!['desktop', 'zen'].includes(agent.profile) || assignments.some(a => (a.source === 'ZEN_EMPRESA') !== (agent.profile === 'zen'))) {
+      if (!isAgentProfile(agent.profile) || assignments.some(a => (a.source === 'ZEN_EMPRESA') !== isZenProfile(agent.profile))) {
         throw new ApiError(409, 'AGENT_PROFILE_SCOPE', 'Revise as fontes selecionadas para o tipo deste agente.');
       }
       const ticket = credential(), expires = new Date(this.clock().getTime() + TICKET_MS);

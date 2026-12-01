@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { ApiError, CONSULTATION_CATEGORIES, sha256, validateBatch, validateHeartbeat, validateConfig, validateConsultationSnapshot } from './validation.mjs';
 import { createCertificateDecoys } from './certificate-decoys.mjs';
 import { serveStatic } from './static.mjs';
+import { isZenProfile } from '../integrations/agent-profiles.mjs';
 import { scheduleAgentJob } from '../clients/agent-schedule.mjs';
 
 const MAX_BODY_BYTES = 1_000_000;
@@ -89,8 +90,14 @@ export function createApiServer({ store, agentMonitor, agentPackages, agents, jo
         return send(res, 200, { ok: true, accepted });
       }
       if (agentRegistry && req.method === 'GET' && pathname === '/v1/agent/zen/jobs') {
-        const jobs = await agentRegistry.listZenJobs(agent.assignments || []);
+        if (!isZenProfile(agent.installationProfile)) throw new ApiError(403, 'AGENT_PROFILE', 'Esta instalação não possui perfil ZEN.');
+        const jobs = await agentRegistry.listZenJobs(agent);
         return send(res, 200, { jobs, pollEverySeconds: 3600 });
+      }
+      if (isZenProfile(agent.installationProfile)) {
+        // Older packages probe this route on reinstallation to check their Central credential.
+        if (pathname === '/v1/agent/jobs' && req.method === 'GET') return send(res, 200, { jobs: [] });
+        throw new ApiError(403, 'QUESTOR_PROFILE', 'Esta instalação consulta apenas o cadastro de empresas no ZEN.');
       }
       if (questorAgent && pathname.startsWith('/v1/agent/questor/')) {
         const questorJobs = agentRegistry ? (agent.assignments || []).map(item => ({ ...item, enabled: item.enabled !== false }))
