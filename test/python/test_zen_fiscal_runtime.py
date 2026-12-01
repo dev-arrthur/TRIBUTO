@@ -93,7 +93,7 @@ class ZenFiscalRuntimeTests(unittest.TestCase):
         archive = XmlArchive(self.directory, origin)
         adapter = ZenFiscal(origin, "token-teste", archive_xml=archive.save, cached_xml=archive.cached,
                             today=lambda: date(2026, 7, 9), state_directory=self.directory)
-        key = "43260511222333000181550010000000171123456780"
+        key = "43260511222333000181550010000000171123456788"
         xml = (f'<nfeProc><NFe><infNFe Id="NFe{key}"><ide><mod>55</mod><nNF>17</nNF></ide>'
                f'<emit><CNPJ>{CNPJ}</CNPJ></emit><dest><CNPJ>00000000000191</CNPJ></dest>'
                '</infNFe></NFe></nfeProc>').encode()

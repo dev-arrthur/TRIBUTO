@@ -36,7 +36,7 @@ As listas aceitam `page` e `limit`, com até 100 registros por página. O servid
 
 ## Abrir e baixar documentos
 
-No Fiscal, abra a empresa e selecione **Documentos GOB** para localizar os arquivos por área. Também é possível consultar os anexos diretamente na linha de uma certidão, obrigação ou guia. Em registros coletados antes da inclusão dos anexos, use **Consultar anexos** para verificar o registro na fonte. A quantidade de registros de uma certidão conta as consultas. Uma consulta só oferece download quando o GOB fornece uma referência de arquivo.
+No Fiscal, abra a empresa e selecione **Documentos do GOB** para localizar os arquivos por área. Use **Exportar em ZIP** para reunir as páginas do índice. Se a exportação for dividida, baixe cada parte antes de preparar a seguinte. Também é possível consultar os anexos diretamente na linha de uma certidão, obrigação ou guia. Em registros coletados antes da inclusão dos anexos, use **Consultar anexos** para verificar o registro na fonte. A quantidade de registros de uma certidão conta as consultas. Uma consulta só oferece download quando o GOB fornece uma referência de arquivo.
 
 Ao obter a primeira cópia, o TRIBUTO confere a inscrição da empresa, a conta GOB, o registro fiscal, a obrigação quando aplicável e a referência do arquivo. O servidor usa `GET /api/v1/Attachment/file/{id}`, confere o formato e preserva os bytes originais no MySQL. O limite por arquivo é de 10 MiB. O acesso ao download requer sessão e visibilidade da empresa. [Documentação da API do GOB](https://docs.gob.com.br/api/endpoints/)
 

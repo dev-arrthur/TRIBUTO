@@ -67,3 +67,40 @@ test('rejeita empresa, paginação e referências inválidas na saída publicada
   const badFile = fixture({total:1, rows:[{entity_name:'CndFederal', record_id:'c1', file_id:'f1', file_name:'sigilo.pfx'}]});
   assert.deepEqual((await badFile.service.listFiles(company)).files, []);
 });
+
+test('abrir os 25 primeiros arquivos não move documentos nem troca seu registro pai durante a exportação', async () => {
+  const records = Array.from({length:30}, (_, i) => ({
+    account_id:'a', file_id:'f' + String(i).padStart(2,'0'), record_id:'r' + i, entity_name:'CndFederal',
+    file_name:'Documento ' + i, seen_at:'2025-01-01',
+  }));
+  // Exercise the ORDER BY clauses used in the paginated query. Opening a
+  // document updates its name and timestamp in the binary store.
+  const connection = { execute: async (sql, args) => {
+    if (sql.includes('AS sections')) return [[{sections:0}]];
+    if (sql.includes('AS unchecked')) return [[{unchecked:0}]];
+    if (sql.includes('AS total')) return [[{total:records.length}]];
+    const ranking = /PARTITION BY account_id,file_id\s+ORDER BY ([^)]+)/.exec(sql)?.[1];
+    assert.equal(ranking,'entity_name,record_id,obligation_id');
+    const order = /WHERE preferred=1 ORDER BY ([a-z_,]+) LIMIT \? OFFSET \?/.exec(sql)[1].split(',');
+    const [limit,offset] = args.slice(-2);
+    const sorted = [...records].sort((a,b) => {
+      for (const key of order) {
+        const difference = a[key].localeCompare(b[key]);
+        if (difference) return difference;
+      }
+      return 0;
+    });
+    return [sorted.slice(offset,offset+limit)];
+  } };
+  const service = new GobCollectionService({ store:{platform:{transaction:run => run(connection)}},service:{} });
+  const first = await service.listFiles(company, {page:1,limit:25});
+  for (const file of first.files) {
+    const metadata = records.find(row => row.file_id === file.id);
+    metadata.seen_at = '2026-12-01';
+    metadata.file_name = 'Título confirmado ' + metadata.file_id + '.pdf';
+  }
+  const last = await service.listFiles(company, {page:2,limit:25});
+  assert.equal(first.pagination.hasMore, true);
+  assert.equal(last.pagination.hasMore, false);
+  assert.deepEqual([...first.files, ...last.files].map(file => file.id), records.map(row => row.file_id));
+});

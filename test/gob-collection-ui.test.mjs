@@ -367,3 +367,84 @@ test('registro já conferido permite examinar nomes de campos no GOB sem exibir 
   assert.ok(!descendants(root).some(node => /token|NAO-EXIBIR/.test(node.textContent)));
   close();
 });
+
+test('49 CNDs antigas são conferidas em duas páginas, com consultas individuais sequenciais, badges e sem anexos repetidos', async t => {
+  const { root } = documentFor(t);
+  const records = Array.from({ length: 49 }, (_, i) => ({ id: 'cnd' + (i + 1), entity: 'CndFederal', fields: [] }));
+  let active = 0, peak = 0;
+  const lookups = [];
+  const find = label => descendants(root).find(item => item.textContent === label);
+  const close = mountGobFiscal(root, { key: company.document, panel: 'cnd-federal', request: async (path, options) => {
+    assert.ok(!options.method || options.method === 'GET');
+    const url = new URL(path, 'https://example.test');
+    const record = url.pathname.match(/\/records\/(cnd[0-9]+)\/attachments$/)?.[1];
+    if (record) {
+      assert.equal(url.search, '');
+      lookups.push(record);
+      peak = Math.max(peak, ++active);
+      await settled();
+      active--;
+      const ref = { id: 'arquivo' + record, name: record + '.pdf' };
+      return { attachments: record === 'cnd4' ? [] : [ref, ref] };
+    }
+    assert.equal(url.pathname, '/fiscal/gob/companies/' + company.document + '/cnd-federal');
+    const page = Number(url.searchParams.get('page'));
+    return { status: 'success', company, cached: true, total: 49, hasMore: page === 1, records: records.slice((page - 1) * 25, page * 25) };
+  } });
+  await settled();
+  assert.equal(lookups.length, 0);
+  const scan = find('Conferir anexos desta página').listeners.click();
+  const manual = find('Consultar anexos').listeners.click();
+  await Promise.all([scan, manual]);
+  assert.equal(peak, 1);
+  assert.equal(lookups.length, 25);
+  assert.ok(find('Conferência finalizada · 24 com anexos · 1 sem anexos · 0 a conferir'));
+  assert.equal(descendants(root).filter(item => item.textContent === '1 anexo').length, 24);
+  assert.equal(find('Conferir anexos desta página').hidden, true);
+  assert.equal(find('Interromper conferência').hidden, true);
+  find('Próxima').listeners.click();
+  await settled();
+  await find('Conferir anexos desta página').listeners.click();
+  assert.ok(find('Conferência finalizada · 24 com anexos · 0 sem anexos · 0 a conferir'));
+  assert.deepEqual(lookups, records.map(record => record.id));
+  close();
+});
+
+test('a conferência interrompida ou limitada pelo GOB mantém apenas os registros pendentes para a próxima tentativa', async t => {
+  const { root } = documentFor(t);
+  const records = ['pronto', 'antigo', 'falha', 'ultimo'].map(id =>
+    ({ id, entity: 'CndFederal', fields: [], attachmentsChecked: id === 'pronto' }));
+  let signal, respond, failed = false, deferred = true;
+  const calls = [];
+  const find = label => descendants(root).find(item => item.textContent === label);
+  const close = mountGobFiscal(root, { key: company.document, panel: 'cnd-federal', request: async (path, options) => {
+    const id = path.match(/\/records\/(\w+)\/attachments$/)?.[1];
+    if (!id) return { status: 'success', company, records };
+    calls.push(id);
+    if (id === 'falha' && deferred) {
+      deferred = false;
+      signal = options.signal;
+      return new Promise(resolve => { respond = resolve; });
+    }
+    if (id === 'falha' && !failed) {
+      failed = true;
+      throw Object.assign(new Error(), { status: 429, code: 'GOB_RATE_LIMITED' });
+    }
+    return { attachments: [] };
+  } });
+  await settled();
+  const pending = find('Conferir anexos desta página').listeners.click();
+  await settled();
+  find('Interromper conferência').listeners.click();
+  assert.equal(signal.aborted, true);
+  respond({ attachments: [] });
+  await pending;
+  assert.ok(find('Conferência interrompida · 0 com anexos · 2 sem anexos · 2 a conferir'));
+  await find('Conferir anexos desta página').listeners.click();
+  assert.deepEqual(calls, ['antigo', 'falha', 'falha']);
+  assert.ok(descendants(root).some(item => item.textContent.includes('2 a conferir')));
+  await find('Conferir anexos desta página').listeners.click();
+  assert.deepEqual(calls, ['antigo', 'falha', 'falha', 'falha', 'ultimo']);
+  assert.ok(find('Conferência finalizada · 0 com anexos · 4 sem anexos · 0 a conferir'));
+  close();
+});
