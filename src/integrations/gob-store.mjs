@@ -261,12 +261,15 @@ export class GobCollectionStore {
   async finish(job, { state, delayMs = 0, errorCode = null }) {
     if (!['completed', 'partial', 'failed', 'waiting'].includes(state)) throw new TypeError('Invalid collection state');
     return this.platform.transaction(async connection => {
-      if (!await this.lockJob(connection, job)) return false;
+      const locked = await this.lockJob(connection, job);
+      if (!locked) return false;
       const now = this.clock();
+      const failures = state === 'failed' ? Math.min(count(locked.row.failures) + 1, 6) : 0;
+      const success = state === 'completed' ? ',last_success_at=?' : '';
       await connection.execute(`UPDATE platform_gob_collections SET state=?,available_at=?,lease_token=NULL,lease_expires_at=NULL,
-        failures=IF(?='failed',LEAST(failures+1,6),0),last_error_code=?,
-        last_success_at=IF(?='completed',?,last_success_at),updated_at=? WHERE client_id=? AND lease_token=?`,
-      [state, new Date(now.getTime() + Math.max(0, delayMs)), state, errorCode ? safeCode(errorCode) : null, state, now, now, job.clientId, job.token]);
+        failures=?,last_error_code=?${success},updated_at=? WHERE client_id=? AND lease_token=?`,
+      [state, new Date(now.getTime() + Math.max(0, delayMs)), failures, errorCode ? safeCode(errorCode) : null,
+        ...(state === 'completed' ? [now] : []), now, job.clientId, job.token]);
       return true;
     });
   }

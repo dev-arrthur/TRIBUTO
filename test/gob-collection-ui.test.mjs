@@ -121,6 +121,37 @@ test('uma conclusão parcial entre verificações atualiza o vínculo e revela f
   close();
 });
 
+test('as falhas de vínculo e de área mostram motivos conhecidos em português sem expor respostas da origem', async t => {
+  const { root } = documentFor(t);
+  const cases = [
+    ['GOB_ACCOUNT_UNMATCHED', 'O GOB não encontrou um cadastro com o mesmo CPF ou CNPJ completo desta empresa. Confira o cadastro na origem.'],
+    ['GOB_ACCOUNT_AMBIGUOUS', 'O GOB retornou mais de um cadastro para o documento desta empresa. Confira o vínculo na origem antes de consultar.'],
+    ['GOB_QUERY_UNAVAILABLE', 'Esta consulta não é fornecida pelo GOB para a configuração atual.'],
+    ['GOB_SCOPE_UNVERIFIED', 'O vínculo dos dados com esta empresa não pôde ser confirmado. A consulta não será exibida.'],
+    ['erro desconhecido com informação reservada', null],
+  ];
+  for (const [code, reason] of cases) {
+    const close = mountGobCollectionStatus(root, { key: company.document, request: async () => ({
+      ...baseStatus, schedule: { enabled: false }, status: 'failed',
+      ...(code === 'GOB_ACCOUNT_AMBIGUOUS' ? { errorCode: code } : { lastError: code }),
+      message: 'resposta técnica reservada',
+      sections: [{ label: 'CND Federal', status: 'failed', lastError: code }],
+    }) });
+    await settled();
+    const text = descendants(root).map(node => node.textContent);
+    if (reason) {
+      assert.ok(text.includes(reason));
+      assert.ok(text.some(value => value.startsWith(reason) && value.includes('dados já confirmados')));
+    } else {
+      assert.ok(text.includes('Não foi possível atualizar esta área nesta coleta. Consulte novamente mais tarde.'));
+      assert.ok(text.some(value => value.startsWith('A última coleta não foi concluída.')));
+    }
+    assert.ok(!text.some(value => value.includes(code) || value.includes('resposta técnica reservada')));
+    assert.ok(text.some(value => value.includes('11.222.333/0001-81')));
+    close();
+  }
+});
+
 test('os registros exibem empresa e CNPJ, os campos completos e sua coleta salva sem expor senhas', async t => {
   const { root, document } = documentFor(t), calls = [];
   const response = { configured: true, available: true, status: 'success', company, link, cached: true, complete: true,

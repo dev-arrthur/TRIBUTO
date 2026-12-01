@@ -23,7 +23,11 @@ const providerMessages = {
   GOB_TIMEOUT: 'O GOB não respondeu a tempo. Use Atualizar para tentar novamente.',
   GOB_BUSY: 'Há outras consultas em andamento. Aguarde e tente novamente.',
   GOB_SCOPE_UNVERIFIED: 'O vínculo dos dados com esta empresa não pôde ser confirmado. A consulta não será exibida.',
+  GOB_ACCOUNT_UNMATCHED: 'O GOB não encontrou um cadastro com o mesmo CPF ou CNPJ completo desta empresa. Confira o cadastro na origem.',
+  GOB_ACCOUNT_AMBIGUOUS: 'O GOB retornou mais de um cadastro para o documento desta empresa. Confira o vínculo na origem antes de consultar.',
+  GOB_QUERY_UNAVAILABLE: 'Esta consulta não é fornecida pelo GOB para a configuração atual.',
 };
+const knownProviderMessage = code => typeof code === 'string' && Object.hasOwn(providerMessages, code) ? providerMessages[code] : null;
 
 function element(tag, className, text) {
   const item = document.createElement(tag);
@@ -463,6 +467,9 @@ export function mountGobCollectionStatus(root, { key, request, onUnauthorized, o
       const label = element('div');
       label.append(element('strong', '', entry.label || entry.entity || 'Área fiscal'),
         element('small', '', entry.collectedAt ? 'Última coleta · ' + dateLabel(entry.collectedAt) : 'Sem coleta completa confirmada'));
+      const sectionError = entry.lastError || entry.errorCode;
+      if (sectionError) label.append(element('small', '', knownProviderMessage(sectionError)
+        || 'Não foi possível atualizar esta área nesta coleta. Consulte novamente mais tarde.'));
       const result = element('span', 'gob-collection-section-state');
       result.textContent = entry.complete === true ? (entry.total != null && Number.isFinite(Number(entry.total))
         ? `${number.format(Number(entry.total))} registros · última coleta completa` : 'Última coleta completa')
@@ -475,7 +482,8 @@ export function mountGobCollectionStatus(root, { key, request, onUnauthorized, o
     message.textContent = status === 'completed'
       ? 'Os registros de todas as áreas confirmadas estão salvos e vinculados ao documento desta empresa.'
       : status === 'partial' ? 'Algumas áreas ainda precisam de atualização. Os últimos dados completos de cada área foram preservados.'
-        : status === 'failed' ? 'A última coleta não foi concluída. Os dados já confirmados permanecem disponíveis para consulta.'
+        : status === 'failed' ? (knownProviderMessage(data.lastError || data.errorCode) || 'A última coleta não foi concluída.')
+          + ' Os dados já confirmados permanecem disponíveis para consulta.'
           : inCollection(status) ? 'A coleta percorre todas as páginas disponíveis de cada área. Você pode continuar usando o sistema.'
             : status === 'not_configured' ? 'O acesso ao GOB precisa ser configurado pelo administrador.'
               : 'As consultas são vinculadas pelo documento completo. Nenhum resultado é associado apenas pelo nome da empresa.';

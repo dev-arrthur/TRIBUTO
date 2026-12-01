@@ -34,6 +34,13 @@ const failureCode = error => /^GOB_[A-Z_]{1,64}$/.test(error?.code || '') ? erro
 const blockedSource = code => ['GOB_AUTH_FAILED', 'GOB_ACCESS_DENIED', 'GOB_RATE_LIMITED', 'GOB_BUSY', 'GOB_NOT_CONFIGURED'].includes(code);
 const eligible = client => client && client.active !== false && /^\d{11}(?:\d{3})?$/.test(client.document || client.cnpj || '');
 const companySummary = client => ({ id: client.id, name: client.name, document: client.document || client.cnpj || '' });
+const phases = new Set(['schedule', 'claim', 'company', 'account', 'read', 'stage', 'publish', 'checkpoint', 'finish', 'section-failure', 'queue']);
+function queueFailure(error, phase) {
+  const code = typeof error?.code === 'string' && (/^(?:ER|GOB)_[A-Z_0-9]{1,70}$/.test(error.code)
+    || ['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ENOTFOUND', 'PROTOCOL_CONNECTION_LOST'].includes(error.code))
+    ? error.code : 'GOB_COLLECTION_FAILED';
+  return Object.assign(new Error('Falha ao acessar a fila de coleta GOB.'), { code, collectionPhase: phases.has(phase) ? phase : 'queue' });
+}
 
 export class GobCollectionService {
   constructor({ platformStore, clients, service = createGobService(), store, clock = () => new Date() } = {}) {
@@ -122,29 +129,35 @@ export class GobCollectionService {
   }
   async processOne() {
     if (!this.configured || this.stopped) return false;
-    const job = await this.store.claim();
+    let job;
+    try { job = await this.store.claim(); } catch (error) { throw queueFailure(error, 'claim'); }
     if (!job) return false;
     const controller = this.controller = new AbortController();
     let progress = { sectionIndex: 0, offset: 0, failures: 0, ...(job.progress || {}) };
     const step = this.service.plan[progress.sectionIndex];
+    let phase = 'company';
     try {
       const client = await this.clients.get(job.clientId);
       if (!eligible(client) || (client.document || client.cnpj) !== job.document) {
+        phase = 'finish';
         await this.store.finish(job, { state: 'failed', delayMs: 24 * HOUR, errorCode: 'GOB_COMPANY_CHANGED' });
         return true;
       }
       if (!step) {
+        phase = 'finish';
         const next = nextGobRun(client.gobSchedule, this.clock());
         await this.store.finish(job, { state: progress.failures ? 'partial' : 'completed',
           delayMs: next ? Math.max(60_000, next - this.clock()) : 24 * HOUR });
         return true;
       }
+      phase = 'account';
       const account = await this.account(client, controller.signal);
       if (progress.accountId && progress.accountId !== account.id) {
         progress = { ...progress, offset: 0, expectedTotal: null, generation: null };
       }
       progress = { ...progress, accountId: account.id, generation: progress.generation || randomUUID() };
       job.progress = progress;
+      phase = 'read';
       const page = await this.service.readEntity(client, step.entity, account, { offset: progress.offset, limit: 100, signal: controller.signal });
       if (this.stopped || controller.signal.aborted) {
         await this.store.heartbeat(job, progress, 1000);
@@ -155,27 +168,38 @@ export class GobCollectionService {
         (!page.records.length && progress.offset < page.total) || progress.offset + page.records.length > page.total) {
         throw new ApiError(502, 'GOB_INCOMPLETE_PAGE', 'A fonte mudou durante a coleta ou retornou uma página incompleta.');
       }
+      phase = 'stage';
       if (!await this.store.stagePage(job, step.entity, { ...page, offset: progress.offset, generation: progress.generation }, account)) return true;
       progress = { ...progress, offset: progress.offset + page.records.length, expectedTotal: page.total,
         recordsCollected: Number(progress.recordsCollected || 0) + page.records.length };
       if (progress.offset >= page.total) {
+        phase = 'publish';
         const published = await this.store.completeSection(job, step.entity, { generation: progress.generation, total: page.total,
           queriedAt: page.queriedAt, accountId: account.id });
         if (!published) throw new ApiError(502, 'GOB_INCOMPLETE_PAGE', 'Não foi possível confirmar todos os registros da consulta.');
         progress = { sectionIndex: progress.sectionIndex + 1, offset: 0, failures: progress.failures,
           recordsCollected: progress.recordsCollected, accountId: account.id };
       }
+      phase = 'checkpoint';
       await this.store.heartbeat(job, progress, 500);
     } catch (error) {
       if (this.stopped || controller.signal.aborted || error?.code === 'GOB_ABORTED') {
         await this.store.heartbeat(job, progress, 1000);
         return true;
       }
+      // An internal/database failure must retain the exact cursor. In
+      // particular, a failed terminal UPDATE must never advance past the plan.
+      if (!step || !(error instanceof ApiError)) {
+        try { await this.store.heartbeat(job, progress, 15_000); } catch {}
+        throw queueFailure(error, phase);
+      }
       const code = failureCode(error);
       if (blockedSource(code) || ['GOB_ACCOUNT_UNMATCHED', 'GOB_ACCOUNT_AMBIGUOUS'].includes(code)) {
-        await this.store.finish(job, { state: 'failed', delayMs: Math.min(24, 2 ** Math.min(Number(job.failures || 0), 5)) * HOUR, errorCode: code });
+        try { await this.store.finish(job, { state: 'failed', delayMs: Math.min(24, 2 ** Math.min(Number(job.failures || 0), 5)) * HOUR, errorCode: code }); }
+        catch (failure) { throw queueFailure(failure, 'finish'); }
       } else {
-        if (step) await this.store.failSection(job, step.entity, code);
+        try { if (step) await this.store.failSection(job, step.entity, code); }
+        catch (failure) { throw queueFailure(failure, 'section-failure'); }
         progress = { sectionIndex: progress.sectionIndex + 1, offset: 0, failures: Number(progress.failures || 0) + 1,
           recordsCollected: progress.recordsCollected, accountId: progress.accountId };
         await this.store.heartbeat(job, progress, 500);
@@ -190,10 +214,15 @@ export function startGobCollection(collection, logger = console) {
   let stopped = false, timer, inFlight, lastSchedule = 0;
   async function tick() {
     let delay = 15_000;
+    let phase = 'schedule';
     try {
       if (Date.now() - lastSchedule >= 60_000) { await collection.schedule(); lastSchedule = Date.now(); }
+      phase = 'queue';
       if (!stopped && await collection.processOne()) delay = 600;
-    } catch { logger.error('Falha ao acessar a fila de coleta GOB.'); }
+    } catch (error) {
+      const failure = queueFailure(error, error?.collectionPhase || phase);
+      logger.error('Falha ao acessar a fila de coleta GOB.', { code: failure.code, phase: failure.collectionPhase });
+    }
     if (!stopped) timer = setTimeout(start, delay).unref();
   }
   function start() { inFlight = tick(); }

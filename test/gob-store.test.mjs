@@ -115,9 +115,11 @@ class MemorySql {
       return ok();
     }
     if (sql.startsWith('UPDATE platform_gob_collections SET state=?')) {
+      assert.equal(sql.includes('IF('), false);
+      assert.equal((sql.match(/\?/g) || []).length, values.length);
       Object.assign(this.job, { state: values[0], available_at: values[1], lease_token: null, lease_expires_at: null,
-        failures: values[2] === 'failed' ? this.job.failures + 1 : 0, last_error_code: values[3],
-        ...(values[4] === 'completed' ? { last_success_at: values[5] } : {}) });
+        failures: values[2], last_error_code: values[3],
+        ...(sql.includes('last_success_at=?') ? { last_success_at: values[4] } : {}) });
       return ok();
     }
     if (sql.startsWith('SELECT entity_name,generation,total')) return [[...this.snapshots.values()].filter(row => row.client_id === values[0] && row.document === values[1])];

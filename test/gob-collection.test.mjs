@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GobCollectionService, nextGobRun } from '../src/integrations/gob-collection.mjs';
+import { GobCollectionService, nextGobRun, startGobCollection } from '../src/integrations/gob-collection.mjs';
 import { createGobService } from '../src/integrations/gob-service.mjs';
 import { createGobClient } from '../src/integrations/gob-client.mjs';
 import { createGobRouter } from '../src/integrations/gob-routes.mjs';
@@ -132,4 +132,32 @@ test('coleta manual requer edição fiscal e abertura respeita autorização da 
   await assert.rejects(call({ ...reader, hiddenCompanyIds: [company.id] }, 'open'), { status: 404 });
   assert.equal((await call({ ...reader, moduleGrants: { fiscal: 'edit' } }, 'manual')).data.canCollect, true);
   assert.deepEqual(calls.map(input => input.reason), ['open', 'manual']);
+});
+
+test('falha no UPDATE final conserva o cursor terminal e permite confirmar na próxima tentativa', async () => {
+  const { collection, store } = fixture(async () => ({ total: 0, list: [] }));
+  store.job.progress = { sectionIndex: 1, offset: 0, failures: 0, recordsCollected: 749 };
+  const finish = store.finish.bind(store);
+  store.finish = async () => { throw Object.assign(new Error('sqlMessage com dados privados'), { code: 'ER_WRONG_ARGUMENTS' }); };
+  await assert.rejects(collection.processOne(), error => error.code === 'ER_WRONG_ARGUMENTS' && error.collectionPhase === 'finish' && !error.message.includes('privados'));
+  assert.equal(store.job.progress.sectionIndex, 1);
+  assert.equal(store.job.progress.recordsCollected, 749);
+  assert.equal(store.job.progress.failures, 0);
+  store.finish = finish;
+  await collection.processOne();
+  assert.equal(store.state, 'completed');
+});
+
+test('diagnóstico da fila contém somente código e fase permitidos', async () => {
+  let record, observed;
+  const reported = new Promise(resolve => { observed = resolve; });
+  const collection = {
+    schedule: async () => { throw Object.assign(new Error('corpo com token-secreto'), { code: 'ER_WRONG_ARGUMENTS', sql: 'UPDATE segredo', values: ['token-secreto'] }); },
+    processOne: async () => false, stop() {},
+  };
+  const stop = startGobCollection(collection, { error: (...args) => { record = args; observed(); } });
+  await reported;
+  await stop();
+  assert.deepEqual(record, ['Falha ao acessar a fila de coleta GOB.', { code: 'ER_WRONG_ARGUMENTS', phase: 'schedule' }]);
+  assert.doesNotMatch(JSON.stringify(record), /token-secreto|UPDATE segredo/);
 });
