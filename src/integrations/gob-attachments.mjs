@@ -1,6 +1,7 @@
 import { ApiError } from '../api/validation.mjs';
 import { attachmentMime } from '../api/file-types.mjs';
 
+export const gobAttachmentVersion = 2;
 export const gobSafeId = /^[a-z\d_-]{1,128}$/i;
 export const gobFileLimit = 10 * 1024 * 1024;
 const textFormats = new Set(['txt', 'csv', 'dec', 'rec', 'sped']);
@@ -49,11 +50,22 @@ function referenceValue(value) {
 }
 
 export function gobRecordAttachments(record, entity) {
-  if (!gobAllowsAttachments(entity)) return { attachments: [], attachmentsChecked: true };
+  const checkedState = { attachmentsChecked: true, attachmentVersion: gobAttachmentVersion };
+  if (!gobAllowsAttachments(entity)) return { attachments: [], ...checkedState };
   const refs = [];
   let checked = false;
   for (const [field, value] of Object.entries(record)) {
     if (forbiddenField.test(field)) continue;
+    // GOB returns these exact case-sensitive fields on fiscal records such as
+    // CndFederal. A lone identifier is insufficient for this relationship.
+    if (field === 'downloadfileId') {
+      if (Object.hasOwn(record, 'downloadfileName')) {
+        const name = record.downloadfileName;
+        if (hasId(value) && validName(name)) refs.push({id:value, name:name.trim()});
+        checked = true;
+      }
+      continue;
+    }
     // A file/link field has an Id with a corresponding Name, or an Ids list
     // with Names keyed by attachment ID. Record IDs and ordinary relation IDs
     // carry no proof that an Attachment belongs to this fiscal record.
@@ -88,7 +100,7 @@ export function gobRecordAttachments(record, entity) {
       checked ||= (fileField && (Array.isArray(value) || values.some(item => referenceValue(item)))) || refs.length > 0;
     }
   }
-  return { attachments: cleanGobAttachmentRefs(refs), ...(checked ? { attachmentsChecked: true } : {}) };
+  return { attachments: cleanGobAttachmentRefs(refs), ...(checked ? checkedState : {}) };
 }
 
 // Describe only provider field names and JSON shapes. Nested keys and all

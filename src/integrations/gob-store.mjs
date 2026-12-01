@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { assertVisibilityMember } from '../clients/visibility.mjs';
-import { cleanGobAttachmentRefs, gobAllowsAttachments, gobFileLimit } from './gob-attachments.mjs';
+import { cleanGobAttachmentRefs, gobAllowsAttachments, gobAttachmentVersion, gobFileLimit } from './gob-attachments.mjs';
 import { gobFieldLabels } from './gob-catalog.mjs';
 import { normalizeGobSchedule } from '../clients/profile-fields.mjs';
 
@@ -74,6 +74,15 @@ const schemas = [
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
 ];
 
+function attachmentState(record) {
+  const allowed = gobAllowsAttachments(record.entity);
+  const attachments = allowed ? cleanGobAttachmentRefs(record.attachments) : [];
+  const currentVersion = record.attachmentVersion === gobAttachmentVersion;
+  // A later parser can discover documents a previous version incorrectly marked absent.
+  const attachmentsChecked = record.attachmentsChecked === true && (!allowed || attachments.length > 0 || currentVersion);
+  return { attachments, attachmentsChecked, ...(currentVersion ? { attachmentVersion: gobAttachmentVersion } : {}) };
+}
+
 function cleanRecord(record, entity) {
   if (!record || !safeId.test(record.id || '') || record.entity !== entity || !Array.isArray(record.fields)) {
     throw new ApiError(502, 'GOB_INVALID_RESPONSE', 'O registro coletado não pôde ser conferido.');
@@ -86,8 +95,7 @@ function cleanRecord(record, entity) {
   });
   const obligation = record.obligation == null ? null : String(record.obligation);
   if (obligation !== null && !/^\d{1,24}$/.test(obligation)) throw new ApiError(502, 'GOB_INVALID_RESPONSE', 'A obrigação coletada não pôde ser conferida.');
-  return { id: record.id, entity, fields, attachments: gobAllowsAttachments(entity) ? cleanGobAttachmentRefs(record.attachments) : [],
-    ...(record.attachmentsChecked === true ? { attachmentsChecked: true } : {}), ...(obligation === null ? {} : { obligation }) };
+  return { id: record.id, entity, fields, ...attachmentState(record), ...(obligation === null ? {} : { obligation }) };
 }
 
 export class GobCollectionStore {
@@ -328,8 +336,8 @@ export class GobCollectionStore {
     if (!row) return null;
     const record = parse(row.record_json);
     if (record.id !== recordId || record.entity !== panel.entity) return null;
-    return { accountId: row.account_id, generation: row.generation,
-      checked: record.attachmentsChecked === true, attachments: cleanGobAttachmentRefs(record.attachments) };
+    const { attachments, attachmentsChecked } = attachmentState(record);
+    return { accountId: row.account_id, generation: row.generation, checked: attachmentsChecked, attachments };
   }
 
   async rememberAttachmentRefs(client, panel, recordId, previous, verified) {
@@ -337,9 +345,9 @@ export class GobCollectionStore {
     const refs = cleanGobAttachmentRefs(verified.attachments);
     // An in-flight refresh can publish a new generation. Only enrich the record we actually read.
     await this.pool.execute(`UPDATE platform_gob_records SET record_json=JSON_SET(record_json,
-      '$.attachments',JSON_EXTRACT(?, '$'),'$.attachmentsChecked',JSON_EXTRACT('true','$'))
+      '$.attachments',JSON_EXTRACT(?, '$'),'$.attachmentsChecked',JSON_EXTRACT('true','$'),'$.attachmentVersion',JSON_EXTRACT(?,'$'))
       WHERE client_id=? AND document=? AND entity_name=? AND generation=? AND account_id=? AND record_id=?`,
-    [JSON.stringify(refs), client.id, documentOf(client), panel.entity, previous.generation, verified.accountId, recordId]);
+    [JSON.stringify(refs), String(gobAttachmentVersion), client.id, documentOf(client), panel.entity, previous.generation, verified.accountId, recordId]);
   }
 
   // With no published snapshot, a verified live read establishes the exact parent of our saved copy.
@@ -424,7 +432,10 @@ export class GobCollectionStore {
         ' ORDER BY ordinal,record_id LIMIT ? OFFSET ?', [...values, limit, (page - 1) * limit]);
       const company = { id: client.id, name: client.name, document: documentOf(client) };
       const link = { document: documentOf(client), accountId: snapshot.account_id, verified: true };
-      const records = rows.map(row => ({ ...parse(row.record_json), company, link }));
+      const records = rows.map(row => {
+        const record = parse(row.record_json);
+        return { ...record, ...attachmentState(record), company, link };
+      });
       return { status: 'success', available: true, cached: true, records, total: count(total.n), page,
         hasMore: page * limit < count(total.n), queriedAt: iso(snapshot.queried_at), storedAt: iso(snapshot.queried_at),
         source: 'GOB', company, link, complete: true, stale: Boolean(snapshot.last_error_code),

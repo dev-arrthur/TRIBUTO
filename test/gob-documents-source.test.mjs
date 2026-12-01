@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createGobClient } from '../src/integrations/gob-client.mjs';
 import { createGobService, gobRecord } from '../src/integrations/gob-service.mjs';
-import { gobFileLimit, gobRecordAttachments, gobVerifiedFile } from '../src/integrations/gob-attachments.mjs';
+import { gobAttachmentVersion, gobFileLimit, gobRecordAttachments, gobVerifiedFile } from '../src/integrations/gob-attachments.mjs';
 
 const company = { id: 'local', document: '11222333000181' };
 const account = { id: 'account-a', sicCode: company.document };
@@ -23,10 +23,10 @@ test('GOB reconhece referências explícitas no registro e mantém nomes separad
   const refs = [{ id: 'f1', name: 'Certidão.pdf' }, { id: 'f2', name: 'Recibo.pdf' }, { id: 'f3', name: 'Extrato.xlsx' }, { id: 'f4', name: 'Documento f4' }];
   assert.deepEqual(gobRecord(record, 'CndFederal').attachments, refs);
   assert.equal(gobRecord(record, 'CndFederal').attachmentsChecked, true);
-  assert.deepEqual(gobRecordAttachments(record, 'Certificado'), { attachmentsChecked: true, attachments: [] });
-  assert.deepEqual(gobRecordAttachments(record, 'Account'), { attachmentsChecked: true, attachments: [] });
+  assert.deepEqual(gobRecordAttachments(record, 'Certificado'), { attachmentsChecked: true, attachmentVersion:gobAttachmentVersion, attachments: [] });
+  assert.deepEqual(gobRecordAttachments(record, 'Account'), { attachmentsChecked: true, attachmentVersion:gobAttachmentVersion, attachments: [] });
   assert.deepEqual(gobRecordAttachments(parent, 'CndFederal'), { attachments: [] });
-  assert.deepEqual(gobRecordAttachments({ ...parent, arquivosIds: [] }, 'CndFederal'), { attachmentsChecked: true, attachments: [] });
+  assert.deepEqual(gobRecordAttachments({ ...parent, arquivosIds: [] }, 'CndFederal'), { attachmentsChecked: true, attachmentVersion:gobAttachmentVersion, attachments: [] });
 });
 
 test('serviço usa os endpoints oficiais e revalida conta, ID, obrigação e vínculo antes de oferecer um arquivo', async () => {
@@ -91,4 +91,25 @@ test('detalhe sem anexo retorna somente nome, tipo e presença dos campos fiscai
     {field:'certidãoFiscal', type:'texto', populated:false},
   ]);
   assert.doesNotMatch(JSON.stringify(result), /segredo|ABC|11222333000181|sigiloso/);
+});
+
+
+test('CND Federal reconhece a dupla real downloadfileId/downloadfileName do GOB na coleção e no detalhe', async () => {
+  const source = {id:'cnd-1', accountId:account.id, downloadfileId:'deadcafe123456789', downloadfileName:'Certidão Federal.pdf'};
+  const expected = {id:source.downloadfileId, name:source.downloadfileName};
+  const collected = gobRecord(source,'CndFederal');
+  assert.deepEqual(collected.attachments,[expected]);
+  assert.equal(collected.attachmentVersion,gobAttachmentVersion);
+  const requester = {query:async () => ({total:1,list:[account]}), record:async () => source};
+  assert.deepEqual((await createGobService({requester}).readRecordAttachments(company,'cnd-federal','cnd-1')).attachments,[expected]);
+  for (const parts of [
+    {downloadfileId:'id-sem-nome'}, {downloadfileName:'Nome sem ID.pdf'},
+    {downloadfileId:'../externo',downloadfileName:'CND.pdf'},
+    {downloadfileId:source.downloadfileId,downloadfileName:'../CND.pdf'},
+    {downloadfileId:source.downloadfileId,downloadfileName:'a'.repeat(201)},
+    {downloadfileId:source.downloadfileId,downloadfileName:'Empresa.pfx'},
+    {downloadfileId:source.downloadfileId,downloadfileName:'   '},
+    {outroDownloadId:source.downloadfileId,outroDownloadName:'Outro.pdf'},
+  ]) assert.deepEqual(gobRecordAttachments(parts,'CndFederal').attachments,[]);
+  assert.deepEqual(gobRecordAttachments(source,'Certificado').attachments,[]);
 });

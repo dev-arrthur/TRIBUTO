@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { gobAttachmentVersion } from '../src/integrations/gob-attachments.mjs';
 import { GobCollectionStore } from '../src/integrations/gob-store.mjs';
 
 const company = { id: 'c694f747-2c95-403c-8c38-109a12d23886', name: 'Empresa de teste',
@@ -286,4 +287,28 @@ test('snapshot publicado preserva as referências verificadas sem incluir campos
   assert.deepEqual(data.records[0].attachments, [{ id: 'anexo-verificado', name: 'certidao.pdf' }]);
   assert.equal(data.records[0].attachmentsChecked, true);
   assert.doesNotMatch(JSON.stringify([...db.records.values()]), /dado-interno|credencial.pfx/);
+});
+
+test('paginação reabre negativos de versões anteriores e preserva positivos e vazios atuais', async () => {
+  const db = new MemorySql(), job = await db.start();
+  const base = records()[0], ref = { id: 'anexo', name: 'CND.pdf' };
+  const inputs = [
+    { id: 'anterior-negativo', attachments: [] },
+    { id: 'anterior-positivo', attachments: [ref] },
+    { id: 'atual-negativo', attachments: [], attachmentVersion: gobAttachmentVersion },
+  ].map(data => ({ ...base, ...data, attachmentsChecked: true }));
+  await publish(db, job, randomUUID(), inputs);
+  // Recreate a genuinely persisted response from the previous release.
+  const first = [...db.records.values()][0];
+  const legacy = JSON.parse(first.record_json);
+  first.record_json = JSON.stringify({ ...legacy, attachmentsChecked: true });
+  const read = page => db.store.read(company, { entity }, { page, limit: 1 });
+  const negative = (await read(1)).records[0];
+  const positive = (await read(2)).records[0];
+  const current = (await read(3)).records[0];
+  assert.equal(negative.attachmentsChecked, false);
+  assert.equal(positive.attachmentsChecked, true);
+  assert.deepEqual(positive.attachments, [ref]);
+  assert.equal(current.attachmentsChecked, true);
+  assert.equal(current.attachmentVersion, gobAttachmentVersion);
 });

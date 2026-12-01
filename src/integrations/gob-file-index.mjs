@@ -1,6 +1,6 @@
 import { ApiError } from '../api/validation.mjs';
 import { gobCatalog } from './gob-catalog.mjs';
-import { cleanGobAttachmentRefs, gobAllowsAttachments, gobSafeId } from './gob-attachments.mjs';
+import { cleanGobAttachmentRefs, gobAllowsAttachments, gobAttachmentVersion, gobSafeId } from './gob-attachments.mjs';
 
 const panels = gobCatalog.filter(panel => panel.supported && gobAllowsAttachments(panel.entity));
 const entities = [...new Set(panels.map(panel => panel.entity))];
@@ -73,7 +73,10 @@ export async function readGobFileIndex(platform, client, { page = 1, limit = 25 
       MAX(CASE WHEN s.last_error_code IS NULL THEN 0 ELSE 1 END) AS has_error
       FROM platform_gob_snapshots s WHERE ${validSnapshot}`, filter);
     const [[old]] = await connection.execute(`SELECT EXISTS(SELECT 1 FROM ${snapshotRecords} WHERE ${validSnapshot}
-      AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.record_json,'$.attachmentsChecked')),'false')<>'true') AS unchecked`, filter);
+      AND (COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.record_json,'$.attachmentsChecked')),'false')<>'true'
+        OR (COALESCE(JSON_LENGTH(r.record_json,'$.attachments'),0)=0
+          AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(r.record_json,'$.attachmentVersion')),'')<>?))) AS unchecked`,
+    [...filter, String(gobAttachmentVersion)]);
     const [[count]] = await connection.execute(fileRows + ' SELECT COUNT(*) AS total,MAX(seen_at) AS latest FROM ranked WHERE preferred=1', args);
     const total = Number(count.total);
     const [rows] = total > (page-1)*limit ? await connection.execute(fileRows +
