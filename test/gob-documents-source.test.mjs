@@ -113,3 +113,27 @@ test('CND Federal reconhece a dupla real downloadfileId/downloadfileName do GOB 
   ]) assert.deepEqual(gobRecordAttachments(parts,'CndFederal').attachments,[]);
   assert.deepEqual(gobRecordAttachments(source,'Certificado').attachments,[]);
 });
+
+test('obrigações identificam recibo e arquivo transmitido por dois pares independentes de campos', () => {
+  const entity = 'ObrigacoesAcessoriasReg';
+  const recibo = {reciboFileId:'rec-12',reciboFileName:'Recibo de transmissão.pdf'};
+  const arquivo = {arquivoTransmitidoId:'trans-12',arquivoTransmitidoName:'Declaração entregue.dec'};
+  const emptyRecibo = {recibo:null,reciboFileId:null,reciboFileName:null};
+  const emptyArquivo = {arquivoTransmitidoId:null,arquivoTransmitidoName:null};
+  const get = (record, type = entity) => gobRecordAttachments({...parent,...record},type).attachments;
+  const receipt = {id:recibo.reciboFileId,name:recibo.reciboFileName};
+  const document = {id:arquivo.arquivoTransmitidoId,name:arquivo.arquivoTransmitidoName};
+  assert.deepEqual(get({...emptyRecibo,...emptyArquivo}),[]);
+  assert.deepEqual(get({...emptyRecibo,...arquivo}),[document]);
+  assert.deepEqual(get({...emptyArquivo,...recibo}),[receipt]);
+  assert.deepEqual(get({...recibo,...arquivo}),[receipt,document]);
+  for (const invalid of [
+    {recibo:'Número comum',reciboFileId:recibo.reciboFileId},
+    {reciboFileId:{id:'foreign',entityType:'User'},reciboFileName:'Outro.pdf'},
+    {arquivoTransmitidoId:'../estranho',arquivoTransmitidoName:'Declaração.dec'},
+    {arquivoTransmitidoId:'trans-12',arquivoTransmitidoName:'Emitente.pfx'},
+    {arquivoTransmitidoId:'trans-12',arquivoTransmitidoName:'Programa.exe'},
+    {arquivoTransmitidoId:'trans-12',arquivoTransmitidoName:null},
+  ]) assert.deepEqual(get(invalid),[]);
+  assert.deepEqual(get({...recibo,...arquivo},'CndFederal'),[]);
+});

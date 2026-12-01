@@ -1,7 +1,7 @@
 import { ApiError } from '../api/validation.mjs';
 import { attachmentMime } from '../api/file-types.mjs';
 
-export const gobAttachmentVersion = 2;
+export const gobAttachmentVersion = 3;
 export const gobSafeId = /^[a-z\d_-]{1,128}$/i;
 export const gobFileLimit = 10 * 1024 * 1024;
 const textFormats = new Set(['txt', 'csv', 'dec', 'rec', 'sped']);
@@ -56,12 +56,17 @@ export function gobRecordAttachments(record, entity) {
   let checked = false;
   for (const [field, value] of Object.entries(record)) {
     if (forbiddenField.test(field)) continue;
-    // GOB returns these exact case-sensitive fields on fiscal records such as
-    // CndFederal. A lone identifier is insufficient for this relationship.
-    if (field === 'downloadfileId') {
-      if (Object.hasOwn(record, 'downloadfileName')) {
-        const name = record.downloadfileName;
-        if (hasId(value) && validName(name)) refs.push({id:value, name:name.trim()});
+    // These single-file fields are returned by the fiscal record API. Keep
+    // the obligation-specific pairs separate from ordinary entity links.
+    if (field === 'downloadfileId' || field === 'reciboFileId' || field === 'arquivoTransmitidoId') {
+      if (field !== 'downloadfileId' && entity !== 'ObrigacoesAcessoriasReg') continue;
+      const nameField = field.slice(0, -2) + 'Name';
+      if (Object.hasOwn(record, nameField)) {
+        const name = record[nameField];
+        if (hasId(value) && validName(name)) {
+          const ext = extension(name.trim());
+          if (field === 'downloadfileId' || !ext || formats.includes(ext)) refs.push({id:value, name:name.trim()});
+        }
         checked = true;
       }
       continue;

@@ -32,6 +32,7 @@ INVALID = "ZEN_FISCAL_INVALID_RESPONSE"
 PARTIAL = "ZEN_FISCAL_INCOMPLETE_PAGE"
 CURSOR = "ZEN_FISCAL_INVALID_CURSOR"
 SCOPE = "ZEN_FISCAL_SCOPE_MISMATCH"
+SCOPE_ERRORS = {SCOPE, "ZEN_LEGACY_FISCAL_SCOPE_MISMATCH"}
 FILE_ID = re.compile(r"[A-Za-z0-9_.:-]{1,160}")
 DIGEST = re.compile(r"[0-9a-f]{32}")
 
@@ -178,6 +179,7 @@ def _decode(raw, scope):
         low, end, high = (date.fromisoformat(cursor[k]) for k in ("floor", "end", "through"))
         _require(EARLIEST <= low <= end <= high and (not cursor["history"] or low == EARLIEST or cursor.get("reviewPass") is True), CURSOR)
         _require(type(cursor.get("reviewPass", False)) is bool and type(cursor.get("notBefore", 0)) is int, CURSOR)
+        _require(type(cursor.get("scopeGap", False)) is bool, CURSOR)
         _require(not cursor["done"] or not (cursor.get("pending") or cursor.get("reviewPass")), CURSOR)
         if cursor.get("lastReviewSweep"):
             _require(EARLIEST <= date.fromisoformat(cursor["lastReviewSweep"]), CURSOR)
@@ -253,6 +255,7 @@ def _row_scope(source, company, row, start, end):
         key = row.get("Key")
         named_in_key = isinstance(key, str) and len(key) == 44 and key[6:20] == company
         _require(clients or direct or (row.get("File") and (source == "CTE" or named_in_key)), SCOPE)
+        direct = direct or named_in_key
         value = row.get("DateEmission")
     try:
         _require(isinstance(value, str))
@@ -264,7 +267,7 @@ def _row_scope(source, company, row, start, end):
         _require(start <= emitted <= end, SCOPE)
     except ValueError:
         raise ZenLegacyError(INVALID) from None
-    return emitted
+    return emitted, bool(clients), direct
 
 
 class ZenFiscal:
@@ -376,15 +379,27 @@ class ZenFiscal:
             _require(digest not in cursor["seen"] and not set(ids).intersection(previous_ids), PARTIAL)
         docs = []
         issues = []
+        all_rows_confirm_client = True
+        unproven_scope_failed = False
         for row in rows:
             self._active()
             bounds = [start.isoformat(), end.isoformat()]
             key = _fingerprint(row["Id"])
             try:
-                emitted = _row_scope(source, company, row, start, end)
+                emitted, confirms_client, lists_party = _row_scope(source, company, row, start, end)
+                all_rows_confirm_client = all_rows_confirm_client and confirms_client
             except ZenLegacyError as error:
+                all_rows_confirm_client = False
                 pending[key] = bounds
                 issues.append(error.code)
+                continue
+            # Alguns vínculos (p.ex. tomador do frete) só constam do XML. Se o
+            # primeiro vínculo incerto divergir, não abra outros arquivos igualmente
+            # incertos na mesma página. Linhas com participante explícito continuam.
+            needs_scope_proof = not lists_party and (not confirms_client or cursor.get("scopeGap"))
+            if needs_scope_proof and unproven_scope_failed:
+                pending[key] = [emitted.isoformat(), emitted.isoformat()]
+                issues.append(SCOPE)
                 continue
             try:
                 docs.extend(self._documents(company, source, row))
@@ -393,12 +408,20 @@ class ZenFiscal:
                 # como um todo. Só inconsistências do próprio documento ficam pendentes.
                 if not isinstance(error, ZenFiscalDocumentError) and error.code not in (SCOPE, INVALID, "ZEN_FISCAL_XML_NOT_FOUND"):
                     raise
+                if needs_scope_proof and error.code in SCOPE_ERRORS:
+                    unproven_scope_failed = True
                 pending[key] = [emitted.isoformat(), emitted.isoformat()]
                 issues.append(error.code)
             else:
                 pending.pop(key, None)
-        if rows and len(issues) == len(rows) and all(code in (SCOPE, "ZEN_LEGACY_FISCAL_SCOPE_MISMATCH") for code in issues):
-            raise ZenLegacyError(SCOPE)
+        if issues and not docs and any(code in SCOPE_ERRORS for code in issues):
+            # O filtro enviado não prova o escopo da resposta. Só ultrapasse uma
+            # página integralmente rejeitada se cada linha confirmar cliente e período.
+            if not all_rows_confirm_client or cursor.get("scopeGap"):
+                raise ZenLegacyError(SCOPE)
+            cursor["scopeGap"] = True
+        elif docs:
+            cursor.pop("scopeGap", None)
         _require(len(docs) <= 100 and len({d["integrationRecordId"] for d in docs}) == len(docs), PARTIAL)
         self._active()
         if not last:

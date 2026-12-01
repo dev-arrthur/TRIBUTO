@@ -5,6 +5,8 @@ import { cleanGobAttachmentRefs, gobAllowsAttachments, gobAttachmentVersion, gob
 import { gobFieldLabels } from './gob-catalog.mjs';
 import { normalizeGobSchedule } from '../clients/profile-fields.mjs';
 
+import { controlGobScan, scanHistorySchema, storeScanResult } from './gob-scan-control.mjs';
+
 const LEASE_MS = 120_000;
 const validDocument = /^(?:\d{11}|\d{14})$/;
 const safeEntity = /^[A-Za-z][A-Za-z0-9]{0,89}$/;
@@ -22,6 +24,7 @@ const eligibility = client => client && client.active !== false && validDocument
 const count = value => Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
 
 const schemas = [
+  scanHistorySchema,
   `CREATE TABLE IF NOT EXISTS platform_gob_collections (
     client_id CHAR(36) NOT NULL PRIMARY KEY, document VARCHAR(18) NOT NULL,
     state VARCHAR(16) NOT NULL, available_at DATETIME(3) NOT NULL,
@@ -80,7 +83,7 @@ function attachmentState(record) {
   const currentVersion = record.attachmentVersion === gobAttachmentVersion;
   // A later parser can discover documents a previous version incorrectly marked absent.
   const attachmentsChecked = record.attachmentsChecked === true && (!allowed || attachments.length > 0 || currentVersion);
-  return { attachments, attachmentsChecked, ...(currentVersion ? { attachmentVersion: gobAttachmentVersion } : {}) };
+  return { attachments, attachmentsChecked, ...(record.attachmentDetailsVerified === true ? { attachmentDetailsVerified: true } : {}), ...(currentVersion ? { attachmentVersion: gobAttachmentVersion } : {}) };
 }
 
 function cleanRecord(record, entity) {
@@ -133,7 +136,7 @@ export class GobCollectionStore {
       WHERE client_id=? AND lease_token=? AND state='running' AND lease_expires_at>? FOR UPDATE`,
     [job.clientId, job.token, this.clock()]);
     if (!row || row.document !== job.document) return null;
-    if (row.reason !== 'manual' && !normalizeGobSchedule(client.gobSchedule).enabled) {
+    if (!['manual', 'documents'].includes(row.reason) && !normalizeGobSchedule(client.gobSchedule).enabled) {
       await connection.execute(`UPDATE platform_gob_collections SET state='cancelled',lease_token=NULL,
         lease_expires_at=NULL,updated_at=? WHERE client_id=?`, [this.clock(), client.id]);
       return null;
@@ -156,6 +159,9 @@ export class GobCollectionStore {
       [current.id, documentOf(current), now, reason.slice(0, 24), now]);
       const [[job]] = await connection.execute('SELECT * FROM platform_gob_collections WHERE client_id=? FOR UPDATE', [current.id]);
       const sameDocument = job.document === documentOf(current);
+      if (sameDocument && job.reason === 'documents' && ['queued','waiting','running','paused','failed'].includes(job.state)) {
+        return { queued: false, state: job.state };
+      }
       if (sameDocument && (job.state === 'queued' || job.state === 'waiting' || (job.state === 'running' && new Date(iso(job.lease_expires_at)) > now))) {
         return { queued: false, state: job.state };
       }
@@ -183,7 +189,7 @@ export class GobCollectionStore {
       WHERE COALESCE(c.active,p.active,0)=1 AND q.document=COALESCE(c.cnpj,p.document_number) AND q.available_at<=?
         AND (q.state IN ('queued','waiting') OR (q.state='failed' AND q.failures<6)
           OR (q.state='running' AND q.lease_expires_at<=?))
-      ORDER BY q.available_at,q.client_id LIMIT 1`, [now, now]);
+      ORDER BY (q.reason='documents') DESC,q.available_at,q.client_id LIMIT 1`, [now, now]);
     if (!candidate) return null;
     return this.platform.transaction(async connection => {
       const client = await this.current(connection, candidate.client_id);
@@ -192,7 +198,7 @@ export class GobCollectionStore {
       const expired = row?.state === 'running' && new Date(iso(row.lease_expires_at)) <= now;
       const ready = row && (['queued', 'waiting'].includes(row.state) || (row.state === 'failed' && count(row.failures) < 6) || expired);
       if (!ready || new Date(iso(row.available_at)) > now || row.document !== documentOf(client)) return null;
-      if (row.reason !== 'manual' && !normalizeGobSchedule(client.gobSchedule).enabled) {
+      if (!['manual', 'documents'].includes(row.reason) && !normalizeGobSchedule(client.gobSchedule).enabled) {
         await connection.execute(`UPDATE platform_gob_collections SET state='cancelled',lease_token=NULL,
           lease_expires_at=NULL,updated_at=? WHERE client_id=?`, [now, client.id]);
         return null;
@@ -200,7 +206,7 @@ export class GobCollectionStore {
       const token = randomUUID();
       await connection.execute(`UPDATE platform_gob_collections SET state='running',lease_token=?,lease_expires_at=?,
         last_attempt_at=?,updated_at=? WHERE client_id=?`, [token, new Date(now.getTime() + LEASE_MS), now, now, client.id]);
-      return { clientId: client.id, document: row.document, token, progress: parse(row.progress_json), failures: count(row.failures), client };
+      return { clientId: client.id, document: row.document, token, reason: row.reason, progress: parse(row.progress_json), failures: count(row.failures), client };
     });
   }
 
@@ -230,6 +236,31 @@ export class GobCollectionStore {
     }
     return this.platform.transaction(async connection => {
       if (!await this.lockJob(connection, job)) return false;
+      // A summary can omit fields available only on the individual fiscal record. Reuse the last
+      // verified relationship only while this generation still proves the same parent, account and obligation.
+      const candidates = gobAllowsAttachments(entity) ? cleaned.filter((_record, i) =>
+        job.reason !== 'documents' || records[i].scanDetailIncomplete) : [];
+      if (candidates.length) {
+        const ids = candidates.map(record => record.id);
+        const [rows] = await connection.execute(`SELECT r.record_id,r.obligation_id,r.record_json FROM platform_gob_records r
+          JOIN platform_gob_snapshots s ON s.client_id=r.client_id AND s.entity_name=r.entity_name AND s.document=r.document
+            AND s.account_id=r.account_id AND s.generation=r.generation
+          WHERE r.client_id=? AND r.entity_name=? AND r.document=? AND r.account_id=? AND r.record_id IN (` +
+          ids.map(() => '?').join(',') + ')', [job.clientId,entity,job.document,account.id,...ids]);
+        const known = new Map(rows.map(row => [row.record_id,row]));
+        for (const record of candidates) {
+          const row = known.get(record.id);
+          if (!row || row.obligation_id !== (record.obligation ?? null)) continue;
+          const prior = parse(row.record_json);
+          if (job.reason !== 'documents' && !prior.attachmentDetailsVerified) continue;
+          const merged = cleanGobAttachmentRefs([...record.attachments,...cleanGobAttachmentRefs(prior.attachments)]);
+          if (merged.length > record.attachments.length) {
+            record.attachments = merged;
+            record.attachmentsChecked = false;
+            record.attachmentDetailsVerified = true;
+          }
+        }
+      }
       for (let index = 0; index < cleaned.length; index++) {
         const record = cleaned[index];
         await connection.execute(`INSERT INTO platform_gob_records
@@ -297,6 +328,7 @@ export class GobCollectionStore {
       const now = this.clock();
       const failures = state === 'failed' ? Math.min(count(locked.row.failures) + 1, 6) : 0;
       const success = state === 'completed' ? ',last_success_at=?' : '';
+      await storeScanResult(connection, job, locked.row, state, errorCode ? safeCode(errorCode) : null, now);
       await connection.execute(`UPDATE platform_gob_collections SET state=?,available_at=?,lease_token=NULL,lease_expires_at=NULL,
         failures=?,last_error_code=?${success},updated_at=? WHERE client_id=? AND lease_token=?`,
       [state, new Date(now.getTime() + Math.max(0, delayMs)), failures, errorCode ? safeCode(errorCode) : null,
@@ -305,13 +337,15 @@ export class GobCollectionStore {
     });
   }
 
+  controlScan(client, action, actorId) { return controlGobScan(this,client,action,actorId); }
+
   async status(client) {
     const [[job]] = await this.pool.execute('SELECT * FROM platform_gob_collections WHERE client_id=? AND document=?', [client.id, documentOf(client)]);
     const [rows] = await this.pool.execute(`SELECT entity_name,generation,total,queried_at,last_attempt_at,last_error_code
       FROM platform_gob_snapshots WHERE client_id=? AND document=? ORDER BY entity_name`, [client.id, documentOf(client)]);
     const sections = rows.map(row => ({ entity: row.entity_name, available: Boolean(row.generation), total: count(row.total),
       lastSuccessAt: iso(row.queried_at), lastAttemptAt: iso(row.last_attempt_at), errorCode: row.last_error_code || null, complete: Boolean(row.generation) }));
-    return { status: job?.state || 'idle', nextRunAt: iso(job?.available_at), lastSuccessAt: iso(job?.last_success_at), lastCompletedAt: iso(job?.last_success_at),
+    return { status: job?.state || 'idle', reason: job?.reason || null, updatedAt: iso(job?.updated_at), nextRunAt: iso(job?.available_at), lastSuccessAt: iso(job?.last_success_at), lastCompletedAt: iso(job?.last_success_at),
       lastAttemptAt: iso(job?.last_attempt_at), errorCode: job?.last_error_code || null,
       failures: count(job?.failures),
       link: { document: documentOf(client), accountId: job?.account_id || null, verified: Boolean(job?.account_id) },
@@ -345,7 +379,7 @@ export class GobCollectionStore {
     const refs = cleanGobAttachmentRefs(verified.attachments);
     // An in-flight refresh can publish a new generation. Only enrich the record we actually read.
     await this.pool.execute(`UPDATE platform_gob_records SET record_json=JSON_SET(record_json,
-      '$.attachments',JSON_EXTRACT(?, '$'),'$.attachmentsChecked',JSON_EXTRACT('true','$'),'$.attachmentVersion',JSON_EXTRACT(?,'$'))
+      '$.attachments',JSON_EXTRACT(?, '$'),'$.attachmentsChecked',JSON_EXTRACT('true','$'),'$.attachmentVersion',JSON_EXTRACT(?,'$'),'$.attachmentDetailsVerified',JSON_EXTRACT('true','$'))
       WHERE client_id=? AND document=? AND entity_name=? AND generation=? AND account_id=? AND record_id=?`,
     [JSON.stringify(refs), String(gobAttachmentVersion), client.id, documentOf(client), panel.entity, previous.generation, verified.accountId, recordId]);
   }

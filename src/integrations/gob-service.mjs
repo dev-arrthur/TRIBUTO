@@ -1,7 +1,7 @@
-import { gobAllowsAttachments, gobAttachmentFields, gobRecordAttachments, gobSafeId } from './gob-attachments.mjs';
+import { gobAllowsAttachments, gobAttachmentFields, gobAttachmentVersion, gobRecordAttachments, gobSafeId } from './gob-attachments.mjs';
 import { ApiError } from '../api/validation.mjs';
 import { createGobClient } from './gob-client.mjs';
-import { gobCatalog, gobFieldLabels, gobPanel, gobSensitiveField } from './gob-catalog.mjs';
+import { gobCatalog, gobEntityNames, gobFieldLabels, gobPanel, gobSensitiveField } from './gob-catalog.mjs';
 
 const collectionEntities = new Map();
 for (const panel of gobCatalog) if (panel.supported && !collectionEntities.has(panel.entity)) collectionEntities.set(panel.entity, panel);
@@ -11,6 +11,7 @@ export const gobCollectionPlan = Object.freeze([...collectionEntities.values()].
 
 export { gobSafeId };
 const fail = (code, message) => { throw new ApiError(502, code, message); };
+const missingAttachment = () => new ApiError(404, 'GOB_ATTACHMENT_NOT_FOUND', 'Documento indisponível para esta empresa.');
 const primitive = value => {
   if (typeof value === 'string') return value.slice(0, 2000);
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
@@ -53,7 +54,7 @@ export function createGobService({ requester = createGobClient(), clock = () => 
   async function readEntity(client, entity, account, { offset = 0, limit = 100, obligation, signal } = {}) {
     signal?.throwIfAborted();
     const document = client.document || client.cnpj;
-    if (!account || account.sicCode !== document || !gobSafeId.test(account.id)) {
+    if (!account || account.sicCode !== document || typeof account.id !== 'string' || !gobSafeId.test(account.id)) {
       fail('GOB_SCOPE_UNVERIFIED', 'O vínculo do cadastro com esta empresa não pôde ser confirmado.');
     }
     if (entity === 'Account') return { records: offset ? [] : [gobRecord(account, 'Account')], total: 1,
@@ -93,25 +94,50 @@ export function createGobService({ requester = createGobClient(), clock = () => 
       ...(panel.account ? { catalog: gobCatalog.filter(item => !item.account).map(({ id, label, supported }) => ({ id, label, supported })) } : {}),
       message: result.total ? 'Dados consultados no GOB para esta empresa.' : 'Nenhum registro foi retornado pelo GOB para esta consulta. Isso não confirma regularidade fiscal.' };
   }
+  async function fetchScopedRecord(client, entity, recordId, account, { signal, obligation } = {}) {
+    const document = client?.document || client?.cnpj || '';
+    if (!gobEntityNames.has(entity) || !gobAllowsAttachments(entity) || client?.active === false ||
+        !/^\d{11}(?:\d{3})?$/.test(document) || typeof recordId !== 'string' || !gobSafeId.test(recordId)) throw missingAttachment();
+    if (account?.sicCode !== document || typeof account?.id !== 'string' || !gobSafeId.test(account.id)) {
+      fail('GOB_SCOPE_UNVERIFIED', 'O vínculo do cadastro com esta empresa não pôde ser confirmado.');
+    }
+    signal?.throwIfAborted();
+    const record = await requester.record(entity, recordId, { signal });
+    signal?.throwIfAborted();
+    if (!record || (record.deleted != null && record.deleted !== false && record.deleted !== 0)) throw missingAttachment();
+    if (record.id !== recordId || record.accountId !== account.id ||
+        (obligation !== undefined && String(record.idObrigacao) !== String(obligation))) {
+      fail('GOB_SCOPE_UNVERIFIED', 'O GOB retornou dados sem confirmação do vínculo com esta empresa.');
+    }
+    return record;
+  }
+
+  // Collection callers obtain this account via lookupAccount. Only the
+  // sanitized document projection is returned to the collection worker.
+  async function readRecordForAccount(client, entity, recordId, account, options) {
+    const record = await fetchScopedRecord(client, entity, recordId, account, options);
+    return { ...gobRecord(record, entity), attachmentsChecked: true, attachmentVersion: gobAttachmentVersion };
+  }
+
   async function readRecordAttachments(client, panel, recordId, { signal } = {}) {
     if (typeof panel === 'string') panel = gobPanel(panel);
-    const missing = () => { throw new ApiError(404, 'GOB_ATTACHMENT_NOT_FOUND', 'Documento indisponível para esta empresa.'); };
     const document = client?.document || client?.cnpj || '';
     if (!panel?.supported || !gobAllowsAttachments(panel.entity) || client?.active === false ||
-        !/^\d{11}(?:\d{3})?$/.test(document) || typeof recordId !== 'string' || !gobSafeId.test(recordId)) missing();
+        !/^\d{11}(?:\d{3})?$/.test(document) || typeof recordId !== 'string' || !gobSafeId.test(recordId)) throw missingAttachment();
     const { account } = await lookupAccount(document, signal);
-    if (!account) missing();
-    signal?.throwIfAborted();
-    const record = await requester.record(panel.entity, recordId, { signal });
-    signal?.throwIfAborted();
-    if (!record || (record.deleted != null && record.deleted !== false && record.deleted !== 0) || record.id !== recordId || record.accountId !== account.id ||
-      (panel.obligation !== undefined && String(record.idObrigacao) !== String(panel.obligation))) missing();
+    if (!account) throw missingAttachment();
+    let record;
+    try { record = await fetchScopedRecord(client, panel.entity, recordId, account, {signal, obligation:panel.obligation}); }
+    catch (error) {
+      if (error.code === 'GOB_SCOPE_UNVERIFIED') throw missingAttachment();
+      throw error;
+    }
     const verified = gobRecord(record, panel.entity);
     return { accountId: account.id, attachments: verified.attachments,
       ...(verified.attachments.length ? {} : { attachmentFields: gobAttachmentFields(record) }),
       ...(verified.obligation === undefined ? {} : { obligation: verified.obligation }) };
   }
 
-  return Object.freeze({ configured: Boolean(requester.configured), lookupAccount, readEntity, readPanel, readRecordAttachments,
+  return Object.freeze({ configured: Boolean(requester.configured), lookupAccount, readEntity, readPanel, readRecordAttachments, readRecordForAccount,
     downloadAttachment: (ref, options) => requester.file(ref, options), plan: gobCollectionPlan });
 }

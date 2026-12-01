@@ -158,13 +158,13 @@ export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab
         const index = el('section', null, 'fiscal-gob-content');
         content.append(index);
         cleanups.push(mountGobFileIndex(index, { key, company, request, onUnauthorized: onSessionExpired }));
+        return;
       }
       if (panel !== 'overview') {
         const collectionStatus = el('section', null, 'fiscal-gob-collection');
         content.append(collectionStatus);
         cleanups.push(mountGobCollectionStatus(collectionStatus, { key, request, onUnauthorized: onSessionExpired }));
       }
-      if (panel === 'documentos-gob') return;
       if (panel === 'overview') {
         const mount = el('section', null, 'fiscal-360-content');
         content.append(mount);

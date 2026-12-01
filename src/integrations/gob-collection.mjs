@@ -6,8 +6,11 @@ import { createGobService } from './gob-service.mjs';
 import { GobCollectionStore } from './gob-store.mjs';
 import { readGobFileIndex } from './gob-file-index.mjs';
 import { gobCatalog } from './gob-catalog.mjs';
+import { gobAllowsAttachments } from './gob-attachments.mjs';
+import { readGobScanPage } from './gob-scan-page.mjs';
 
 const HOUR = 3_600_000;
+const earlyDocumentAreas = ['CndFederal', 'CndEstadual', 'CndTrabalhista', 'CrfFgts', 'CDctfwebGuia'];
 const localParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 function localInstant(day, time) {
   const desired = Date.parse(day + 'T' + time + ':00Z');
@@ -43,6 +46,39 @@ function queueFailure(error, phase) {
   return Object.assign(new Error('Falha ao acessar a fila de coleta GOB.'), { code, collectionPhase: phases.has(phase) ? phase : 'queue' });
 }
 
+function queueReserved(status) {
+  return ['queued', 'running', 'waiting'].includes(status.status) ||
+    (status.reason === 'documents' && ['paused', 'failed'].includes(status.status));
+}
+
+function validateCompany(configured, client) {
+  if (!configured) throw new ApiError(503, 'GOB_NOT_CONFIGURED', 'A integração GOB não está configurada no servidor.');
+  if (!eligible(client)) throw new ApiError(409, 'GOB_COLLECTION_DOCUMENT', 'A coleta exige uma empresa ativa com CPF ou CNPJ numérico.');
+}
+
+function scanPageProgress(progress, entity, page) {
+  const previous = progress.scanSections?.[entity] || {};
+  const detailChecks = page.detailChecks || 0, unverifiedRecords = page.unverifiedRecords || 0;
+  const attachments = page.records.reduce((total, item) => total + item.attachments.length, 0);
+  const section = { status: 'reading', records: (previous.records || 0) + page.records.length,
+    detailChecks: (previous.detailChecks || 0) + detailChecks, attachments: (previous.attachments || 0) + attachments,
+    unverifiedRecords: (previous.unverifiedRecords || 0) + unverifiedRecords, errorCode: previous.errorCode || page.firstErrorCode || null };
+  return { ...progress, detailChecks: (progress.detailChecks || 0) + detailChecks,
+    attachments: (progress.attachments || 0) + attachments, unverifiedRecords: (progress.unverifiedRecords || 0) + unverifiedRecords,
+    scanSections: { ...progress.scanSections, [entity]: section } };
+}
+
+function advanceSection(progress, entity, scan, errorCode) {
+  const { generation, expectedTotal, ...next } = progress;
+  if (scan) {
+    const section = progress.scanSections?.[entity] || { records: 0, detailChecks: 0, attachments: 0, unverifiedRecords: 0 };
+    const status = errorCode ? 'failed' : section.unverifiedRecords ? 'partial' : 'completed';
+    next.scanSections = { ...progress.scanSections, [entity]: { ...section, status, errorCode: errorCode || section.errorCode || null } };
+    if (status === 'partial') next.failures++;
+  }
+  return { ...next, sectionIndex: next.sectionIndex + 1, offset: 0, failures: next.failures + Number(Boolean(errorCode)) };
+}
+
 export class GobCollectionService {
   constructor({ platformStore, clients, service = createGobService(), store, clock = () => new Date() } = {}) {
     this.clients = clients;
@@ -51,9 +87,24 @@ export class GobCollectionService {
     this.clock = clock;
     this.stopped = false;
     this.controller = null;
+    this.scanningClientId = null;
     this.accounts = new Map();
   }
   get configured() { return this.service.configured; }
+  get documentPlan() {
+    const steps = this.service.plan.filter(step => gobAllowsAttachments(step.entity));
+    const byEntity = new Map(steps.map(step => [step.entity, step]));
+    return [...earlyDocumentAreas.map(entity => byEntity.get(entity)).filter(Boolean),
+      ...steps.filter(step => !earlyDocumentAreas.includes(step.entity))];
+  }
+  async controlScan(client, action, actorId) {
+    validateCompany(this.configured, client);
+    if (!['start','pause','resume'].includes(action)) throw new ApiError(400, 'GOB_SCAN_ACTION', 'Escolha uma ação válida para a varredura.');
+    const reading = action === 'pause' && this.scanningClientId === client.id ? this.controller : null;
+    const result = await this.store.controlScan(client, action, actorId);
+    reading?.abort();
+    return result;
+  }
   initialize() { return this.store.initialize(); }
   async status(client) {
     const status = await this.store.status(client);
@@ -69,7 +120,7 @@ export class GobCollectionService {
       lastError: status.errorCode || null,
       link: { document: client.document || client.cnpj || '', accountId: status.link?.accountId || status.accountId || null,
         verified: Boolean((status.link?.accountId || status.accountId) && status.link?.verified !== false) },
-      progress: { ...status.progress, sectionsTotal: this.service.plan.length },
+      progress: { ...status.progress, sectionsTotal: status.reason === 'documents' ? this.documentPlan.length : this.service.plan.length },
       sections: this.service.plan.map(({ entity, label }) => {
         const section = sections.get(entity) || {};
         return { ...section, entity, label, complete: Boolean(section.complete),
@@ -93,12 +144,11 @@ export class GobCollectionService {
         lastCompletedAt: status.lastCompletedAt, lastError: status.lastError || status.errorCode || null } };
   }
   async request(client, { reason = 'manual', actorId } = {}) {
-    if (!this.configured) throw new ApiError(503, 'GOB_NOT_CONFIGURED', 'A integração GOB não está configurada no servidor.');
-    if (!eligible(client)) throw new ApiError(409, 'GOB_COLLECTION_DOCUMENT', 'A coleta exige uma empresa ativa com CPF ou CNPJ numérico.');
+    validateCompany(this.configured, client);
     const config = normalizeGobSchedule(client.gobSchedule);
     if (reason === 'open' && (!config.enabled || !config.onOpen)) return { queued: false };
     const status = await this.store.status(client);
-    if (['queued', 'running', 'waiting'].includes(status.status)) return { queued: false };
+    if (queueReserved(status)) return { queued: false };
     const lastAttempt = Date.parse(status.lastAttemptAt || '');
     const elapsed = this.clock().getTime() - lastAttempt;
     if (reason === 'open' && Number.isFinite(lastAttempt) && elapsed < HOUR) return { queued: false };
@@ -111,7 +161,7 @@ export class GobCollectionService {
     for (const client of await this.store.listCandidates()) {
       if (!eligible(client) || !normalizeGobSchedule(client.gobSchedule).enabled) continue;
       const status = await this.store.status(client);
-      if (['queued', 'running', 'waiting'].includes(status.status)) continue;
+      if (queueReserved(status)) continue;
       if (status.status === 'failed' && (Number(status.failures || 0) < 6 || Date.parse(status.nextRunAt) > now.getTime())) continue;
       const reference = new Date(status.lastAttemptAt || status.lastCompletedAt || status.lastSuccessAt || NaN);
       const expected = Number.isFinite(reference.getTime()) ? nextGobRun(client.gobSchedule, reference) : null;
@@ -121,10 +171,10 @@ export class GobCollectionService {
       }
     }
   }
-  async account(client, signal) {
+  async account(client, signal, refresh) {
     const document = client.document || client.cnpj;
     const cached = this.accounts.get(client.id);
-    if (cached?.document === document && cached.expires > this.clock().getTime()) return cached.account;
+    if (!refresh && cached?.document === document && cached.expires > this.clock().getTime()) return cached.account;
     const found = await this.service.lookupAccount(document, signal);
     if (!found.account) throw new ApiError(409, found.status === 'ambiguous' ? 'GOB_ACCOUNT_AMBIGUOUS' : 'GOB_ACCOUNT_UNMATCHED',
       'Não foi possível confirmar um cadastro único do GOB para este documento.');
@@ -138,7 +188,10 @@ export class GobCollectionService {
     if (!job) return false;
     const controller = this.controller = new AbortController();
     let progress = { sectionIndex: 0, offset: 0, failures: 0, ...(job.progress || {}) };
-    const step = this.service.plan[progress.sectionIndex];
+    const scan = job.reason === 'documents';
+    this.scanningClientId = scan ? job.clientId : null;
+    const plan = scan ? this.documentPlan : this.service.plan;
+    let step = plan[progress.sectionIndex];
     let phase = 'company';
     try {
       const client = await this.clients.get(job.clientId);
@@ -147,6 +200,20 @@ export class GobCollectionService {
         await this.store.finish(job, { state: 'failed', delayMs: 24 * HOUR, errorCode: 'GOB_COMPANY_CHANGED' });
         return true;
       }
+      let account;
+      if (step || scan) {
+        phase = 'account';
+        // A long scan or a paused scan can cross an account reassignment. Confirm even before finalizing.
+        account = await this.account(client, controller.signal, scan);
+        if (scan && progress.accountId !== account.id) {
+          progress = { sectionIndex: 0, offset: 0, failures: 0, accountId: account.id, recordsCollected: 0,
+            detailChecks: 0, attachments: 0, unverifiedRecords: 0, scanSections: {} };
+          if (!await this.store.heartbeat(job, progress)) return true;
+          step = plan[0];
+        } else if (progress.accountId && progress.accountId !== account.id) {
+          progress = { ...progress, offset: 0, expectedTotal: null, generation: null };
+        }
+      }
       if (!step) {
         phase = 'finish';
         const next = nextGobRun(client.gobSchedule, this.clock());
@@ -154,15 +221,12 @@ export class GobCollectionService {
           delayMs: next ? Math.max(60_000, next - this.clock()) : 24 * HOUR });
         return true;
       }
-      phase = 'account';
-      const account = await this.account(client, controller.signal);
-      if (progress.accountId && progress.accountId !== account.id) {
-        progress = { ...progress, offset: 0, expectedTotal: null, generation: null };
-      }
       progress = { ...progress, accountId: account.id, generation: progress.generation || randomUUID() };
       job.progress = progress;
       phase = 'read';
-      const page = await this.service.readEntity(client, step.entity, account, { offset: progress.offset, limit: 100, signal: controller.signal });
+      const options = { offset: progress.offset, signal: controller.signal };
+      const page = scan ? await readGobScanPage(this.service, client, step, account, options)
+        : await this.service.readEntity(client, step.entity, account, { ...options, limit: 100 });
       if (this.stopped || controller.signal.aborted) {
         await this.store.heartbeat(job, progress, 1000);
         return true;
@@ -174,6 +238,7 @@ export class GobCollectionService {
       }
       phase = 'stage';
       if (!await this.store.stagePage(job, step.entity, { ...page, offset: progress.offset, generation: progress.generation }, account)) return true;
+      if (scan) progress = scanPageProgress(progress, step.entity, page);
       progress = { ...progress, offset: progress.offset + page.records.length, expectedTotal: page.total,
         recordsCollected: Number(progress.recordsCollected || 0) + page.records.length };
       if (progress.offset >= page.total) {
@@ -181,8 +246,7 @@ export class GobCollectionService {
         const published = await this.store.completeSection(job, step.entity, { generation: progress.generation, total: page.total,
           queriedAt: page.queriedAt, accountId: account.id });
         if (!published) throw new ApiError(502, 'GOB_INCOMPLETE_PAGE', 'Não foi possível confirmar todos os registros da consulta.');
-        progress = { sectionIndex: progress.sectionIndex + 1, offset: 0, failures: progress.failures,
-          recordsCollected: progress.recordsCollected, accountId: account.id };
+        progress = advanceSection(progress, step.entity, scan);
       }
       phase = 'checkpoint';
       await this.store.heartbeat(job, progress, 500);
@@ -193,22 +257,35 @@ export class GobCollectionService {
       }
       // An internal/database failure must retain the exact cursor. In
       // particular, a failed terminal UPDATE must never advance past the plan.
-      if (!step || !(error instanceof ApiError)) {
+      if ((!step && phase !== 'account') || !(error instanceof ApiError)) {
         try { await this.store.heartbeat(job, progress, 15_000); } catch {}
         throw queueFailure(error, phase);
       }
       const code = failureCode(error);
-      if (blockedSource(code) || ['GOB_ACCOUNT_UNMATCHED', 'GOB_ACCOUNT_AMBIGUOUS'].includes(code)) {
-        try { await this.store.finish(job, { state: 'failed', delayMs: Math.min(24, 2 ** Math.min(Number(job.failures || 0), 5)) * HOUR, errorCode: code }); }
-        catch (failure) { throw queueFailure(failure, 'finish'); }
+      // During the provider client's global 403 cooldown no request reached the source.
+      if (scan && code === 'GOB_ACCESS_DENIED' && Number.isFinite(error.retryAfterMs) && error.retryAfterMs > 0) {
+        await this.store.heartbeat(job, progress, error.retryAfterMs + 1000);
+        return true;
+      }
+      const deniedSection = scan && phase === 'read' && code === 'GOB_ACCESS_DENIED';
+      if ((blockedSource(code) && !deniedSection) || ['GOB_ACCOUNT_UNMATCHED', 'GOB_ACCOUNT_AMBIGUOUS'].includes(code) ||
+          (scan && (phase === 'account' || ['GOB_TIMEOUT', 'GOB_UNAVAILABLE'].includes(code)))) {
+        try {
+          if (scan && !await this.store.heartbeat(job, progress)) return true;
+          await this.store.finish(job, { state: 'failed', delayMs: Math.min(24, 2 ** Math.min(Number(job.failures || 0), 5)) * HOUR, errorCode: code });
+        } catch (failure) { throw queueFailure(failure, 'finish'); }
       } else {
         try { if (step) await this.store.failSection(job, step.entity, code); }
         catch (failure) { throw queueFailure(failure, 'section-failure'); }
-        progress = { sectionIndex: progress.sectionIndex + 1, offset: 0, failures: Number(progress.failures || 0) + 1,
-          recordsCollected: progress.recordsCollected, accountId: progress.accountId };
-        await this.store.heartbeat(job, progress, 500);
+        progress = advanceSection(progress, step.entity, scan, code);
+        await this.store.heartbeat(job, progress, deniedSection ? 61_000 : 500);
       }
-    } finally { if (this.controller === controller) this.controller = null; }
+    } finally {
+      if (this.controller === controller) {
+        this.controller = null;
+        this.scanningClientId = null;
+      }
+    }
     return true;
   }
   stop() { this.stopped = true; this.controller?.abort(); }

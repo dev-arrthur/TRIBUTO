@@ -235,5 +235,5 @@ class ZenFiscalRuntimeTests(unittest.TestCase):
         self.assertEqual((state["authorizedRegistrationJobs"], state["authorizedFiscalJobs"], state["authorizedJobs"]), (1, 1, 2))
         self.assertEqual((state["lastFiscalQuery"], state["lastFiscalQueryStatus"]), (NOW, "success"))
         self.assertEqual(state["xmlArchivePath"], str(self.directory / "XML-Questor"))
-        self.assertEqual(state["version"], "python-1.4")
+        self.assertEqual(state["version"], "python-1.4.1")
         self.assertNotIn("token-opaco", json.dumps(state))

@@ -13,6 +13,7 @@ from zipfile import ZipFile
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/agent/python"))
 import zen_fiscal as q
 from zen_legacy import ZenLegacyError
+from zen_fiscal_docs import normalize_qdrive_document
 
 COMPANY = "11222333000181"
 OTHER = "00000000000191"
@@ -167,6 +168,75 @@ class CollectorTests(unittest.TestCase):
                 self.zen.read_page(job(source))
         self.norm.assert_not_called()
         self.assertEqual(self.post.call_count, 3)
+
+    def test_one_explicitly_filtered_scope_gap_can_reach_verified_incoming_invoice(self):
+        self.zen.today = lambda: date(2026, 7, 9)
+        self.norm.side_effect = normalize_qdrive_document
+        self.zen.archive_xml = Mock()
+        key = "43260511222333000181550010000000171123456788"
+        issued = {"Id": "incoming", "CnpjClient": OTHER, "CnpjIssuer": COMPANY, "Key": key, "File": "rightFile",
+                  "CnpjRecipient": None, "DateEmission": "2026-05-12", "Value": "20.21"}
+        foreign = {**issued, "Id": "foreign-record", "File": "foreignFile", "CnpjRecipient": "12345678000195"}
+        first_response = listed([foreign], total=2, last=False)
+        xml = (f'<NFe><infNFe Id="NFe{key}"><ide><mod>55</mod><nNF>17</nNF></ide>'
+               f'<emit><CNPJ>{COMPANY}</CNPJ></emit><dest><CNPJ>{OTHER}</CNPJ></dest></infNFe></NFe>').encode()
+        self.post.side_effect = [first_response, first_response, listed([issued], offset=1, total=2), xml]
+        task = {**job(), "companyCnpj": OTHER}
+        first = self.zen.read_page(task)
+        self.assertEqual(self.post.call_args.args[1]["search"]["Client"], [OTHER])
+        self.assertEqual(first["documents"], [])
+        self.assertFalse(first["complete"])
+        state = position(first)
+        self.assertTrue(state["scopeGap"])
+        self.assertEqual(state["pending"], {q._fingerprint(foreign["Id"]): ["2026-05-12", "2026-05-12"]})
+        self.assertNotIn(foreign["Id"], repr(state))
+        self.assertNotIn(foreign["CnpjRecipient"], repr(state))
+        self.zen.archive_xml.assert_not_called()
+        resumed = {**task, "cursor": first["cursorAfter"]}
+        next_page = self.zen.read_page(resumed)
+        self.assertEqual([doc["recipientCnpj"] for doc in next_page["documents"]], [OTHER])
+        self.assertNotIn("scopeGap", position(next_page))
+        self.assertIn(q._fingerprint(foreign["Id"]), position(next_page)["pending"])
+        self.assertFalse(next_page["complete"])
+        self.assertEqual([call.args[1] for call in self.post.call_args_list if call.args[0] == q.XML_ROUTE],
+                         [{"fileIds": ["rightFile"]}])
+        self.assertEqual(self.zen.archive_xml.call_args.args[:2], (OTHER, "NFE"))
+        self.assertEqual(self.zen.archive_xml.call_count, 1)
+        self.post.reset_mock()
+        self.post.side_effect = [first_response, listed([{**foreign, "Id": "foreign-two"}], total=2, offset=1)]
+        with self.assertRaisesRegex(ZenLegacyError, "SCOPE_MISMATCH"):
+            self.zen.read_page(resumed)
+        self.assertTrue(all(call.args[0] != q.XML_ROUTE for call in self.post.call_args_list))
+        self.assertEqual(self.zen.archive_xml.call_count, 1)
+        for client in (None, "12345678000195"):
+            self.post.reset_mock()
+            self.post.side_effect = [listed([{**foreign, "CnpjClient": client}], total=2, last=False)]
+            with self.subTest(client=client), self.assertRaisesRegex(ZenLegacyError, "SCOPE_MISMATCH"):
+                self.zen.read_page(task)
+            self.assertEqual(self.post.call_count, 1)
+
+    def test_unbound_xml_scope_failure_stops_blind_reads_but_keeps_verified_siblings(self):
+        def scope_from_xml(source, company, item, fetch):
+            fetch(item["File"])
+            if item["Id"] != "confirmed":
+                raise q.ZenFiscalDocumentError("ZEN_LEGACY_FISCAL_SCOPE_MISMATCH")
+            return normalize(source, company, item, fetch)
+        self.norm.side_effect = scope_from_xml
+        unbound = {"Id": "unbound", "File": "xml-unknown", "DateEmission": "2026-02-01"}
+        later = {**unbound, "Id": "also-unbound", "File": "skip"}
+        confirmed = {**row("confirmed", emission="2026-02-01"), "CnpjRecipient": COMPANY}
+        self.post.side_effect = [listed([unbound, later, confirmed]), b"<xml/>", b"<xml/>"]
+        first = self.zen.read_page(job("CTE"))
+        self.assertEqual([doc["integrationRecordId"] for doc in first["documents"]], ["confirmed"])
+        self.assertEqual(len(position(first)["pending"]), 2)
+        self.assertFalse(first["complete"])
+        self.assertEqual([call.args[1]["fileIds"] for call in self.post.call_args_list if call.args[0] == q.XML_ROUTE],
+                         [["xml-unknown"], [confirmed["File"]]])
+        self.post.reset_mock()
+        self.post.side_effect = [listed([unbound, later]), b"<xml/>"]
+        with self.assertRaisesRegex(ZenLegacyError, "SCOPE_MISMATCH"):
+            self.zen.read_page(job("CTE"))
+        self.assertEqual(sum(call.args[0] == q.XML_ROUTE for call in self.post.call_args_list), 1)
 
     def test_xml_cache_validated_by_archive_and_missing_or_transient_xml_are_distinct(self):
         self.zen.archive_xml = Mock()

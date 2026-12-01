@@ -110,3 +110,29 @@ test('examinar verifica o registro na origem e retorna o diagnóstico permitido 
   await assert.rejects(api.call(parent + '/arq1?examinar=1'), { status: 400 });
   await assert.rejects(api.call(parent + '?view=1'), { status: 400 });
 });
+
+test('conferência global respeita a permissão fiscal e informa cobertura e progresso da empresa', async () => {
+  const calls = [];
+  const event = { reason:'documents', status:'paused', updatedAt:'2026-12-01T14:00:00Z',
+    progress:{sectionIndex:0,recordsCollected:4,detailChecks:4,attachments:2,scanSections:{CndFederal:{status:'reading',records:4,detailChecks:4,attachments:2}}} };
+  const plan = [{ entity:'Account', label:'Conta' }, { entity:'CndFederal', label:'CND Federal' }];
+  const collection = {configured:true,service:{plan},documentPlan:[plan[1]],store:{status:async () => event},
+    async controlScan(owner,action,actor){calls.push([owner.id,action,actor]);} };
+  const router = createGobRouter({clients:{get:async () => company}, service:{configured:true},collection});
+  const route = '/fiscal/gob/companies/'+company.id+'/documentos-gob/conferencia';
+  const run = (user, method, action, url=route) => router({user,route,req:{method,url},res:{},
+    readBody:async () => ({action}),send(_res,code,data){return {code,data};}});
+  const member = await run(viewer,'GET');
+  assert.equal(member.data.canScan,false);
+  assert.equal(member.data.status,'paused');
+  assert.equal(member.data.activePanel.entity,'CndFederal');
+  assert.equal(member.data.sections[0].status,'excluded');
+  assert.equal(member.data.progress.attachments,2);
+  await assert.rejects(run(viewer,'POST','resume'),{status:403});
+  await assert.rejects(run({...viewer,companyCnpjs:[]},'GET'),{status:404});
+  const admin = {...viewer,role:'admin'};
+  await assert.rejects(run(admin,'POST','apagar'),{status:400});
+  await assert.rejects(run(admin,'GET',null,route+'?cliente=outra'),{status:400});
+  assert.equal((await run(admin,'POST','resume')).code,202);
+  assert.deepEqual(calls,[[company.id,'resume',viewer._id]]);
+});

@@ -1,4 +1,5 @@
 import { attachmentMessage, downloadName, gobAttachmentRow } from './gob-fiscal.js';
+import { mountGobFileScan } from './gob-file-scan.js';
 import { gobZipVolume } from './gob-zip.js';
 import { fiscalCompanyUrl } from './fiscal-navigation.js';
 
@@ -118,7 +119,8 @@ export function mountGobFileIndex(root, { key, company, request, onUnauthorized 
   const next = button('Próxima', () => { page++; load(); });
   const pageLabel = el('span');
   pager.append(previous, pageLabel, next);
-  panel.append(header, summary, note, exportBox, list, fileMessage, pager);
+  const scan = el('div');
+  panel.append(header, scan, summary, note, exportBox, list, fileMessage, pager);
   root.replaceChildren(panel);
 
   const release = () => { if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null; } save.removeAttribute('href'); save.hidden = true; };
@@ -186,7 +188,7 @@ export function mountGobFileIndex(root, { key, company, request, onUnauthorized 
         overview.href = fiscalCompanyUrl(key, 'overview');
         const links = el('span', null, 'gob-file-actions');
         links.append(cnd, overview);
-        note.append(el('span', 'A coleta ainda precisa verificar registros. Para conferir um registro antigo, abra a área fiscal correspondente, expanda o registro e clique em Consultar anexos.'), links);
+        note.append(el('span', 'Há áreas ou registros pendentes de conferência. Para consultar uma área separadamente, abra a área, use Conferir anexos desta página e depois Atualizar lista neste índice.'), links);
       }
       for (const file of data.files) {
         const row = gobAttachmentRow(file, { path: filePath(base, file), request, signal, onUnauthorized, message: fileMessage });
@@ -208,8 +210,10 @@ export function mountGobFileIndex(root, { key, company, request, onUnauthorized 
   }
   const collected = event => { if (event.detail?.key === key) void load(); };
   document.addEventListener?.('gob:collected', collected);
+  const closeScan = mountGobFileScan(scan, { key, request, onUnauthorized, onUpdated: () => void load() });
   void load();
   return () => {
+    closeScan();
     pageController?.abort(); stopExport();
     document.removeEventListener?.('gob:collected', collected);
     root.replaceChildren();

@@ -84,6 +84,30 @@ class DocTests(unittest.TestCase):
             with self.assertRaises(ZenFiscalDocumentError):
                 normalize_qdrive_document("NFE", CUSTOMER, row, lambda _:value)
 
+    def test_incoming_nfe_missing_recipient_requires_matching_client_and_same_issuance_xml(self):
+        row = dict(listing(), CnpjRecipient=None)
+        xml = issuance_xml()
+        load = Mock(return_value=xml)
+        invoice, = normalize_qdrive_document("NFE", CUSTOMER, row, load)
+        self.assertEqual((invoice["documentKey"], invoice["providerCnpj"], invoice["recipientCnpj"]),
+                         (row["Key"], ISSUER, CUSTOMER))
+        load.assert_called_once_with(row["File"])
+        for changes in ({"CnjpClient": None}, {"CnjpClient": OTHER}, {"CnpjClient": OTHER},
+                        {"CnjpIssuer": OTHER}, {"CnjpRecipient": OTHER}, {"CnpjRecipient": PF},
+                        {"Code": "18"}, {"File": None}):
+            load.reset_mock()
+            with self.subTest(changes=changes), self.assertRaises(ZenFiscalDocumentError):
+                normalize_qdrive_document("NFE", CUSTOMER, {**row, **changes}, load)
+            load.assert_not_called()
+        for wrong in (xml.replace(CUSTOMER.encode(), OTHER.encode()),
+                      xml.replace(f"<dest><CNPJ>{CUSTOMER}</CNPJ></dest>".encode(), b""),
+                      xml.replace(access_key("55").encode(), access_key("55", 18).encode()),
+                      xml.replace(b"<nNF>17</nNF>", b"<nNF>18</nNF>"),
+                      xml.replace(b"<mod>55</mod>", b"<mod>65</mod>"),
+                      xml.replace(f"<emit><CNPJ>{ISSUER}".encode(), f"<emit><CNPJ>{OTHER}".encode())):
+            with self.assertRaises(ZenFiscalDocumentError):
+                normalize_qdrive_document("NFE", CUSTOMER, row, lambda _file: wrong)
+
     def test_nfce_unidentified_consumer_is_absent_and_cannot_authorize_access(self):
         row = dict(listing("65"), CnjpClient=ISSUER)
         xml = issuance_xml("65")

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mountGobFileScan } from '../web/gob-file-scan.js';
 import { gobFileExport, mountGobFileIndex } from '../web/gob-file-index.js';
 import { mountGobCollectionStatus, mountGobFiscal, gobScheduleLabel } from '../web/gob-fiscal.js';
 
@@ -283,6 +284,7 @@ test('índice de arquivos permite paginar, consultar registros antigos e salvar 
   const find = caption => descendants(root).find(item => item.textContent === caption);
   const close = mountGobFileIndex(root, { key: company.document, company, request: async (path, options) => {
     requests.push(path);
+    if (path.endsWith('/conferencia')) return { status: 'idle', canScan: true, progress: {}, sections: [] };
     if (options.responseType !== 'attachment') return indexFixture(files, Number(new URL(path, 'http://local').searchParams.get('page')), { needsRefresh: true });
     return new Response('%PDF-' + path.split('/').at(-1));
   } });
@@ -447,4 +449,67 @@ test('a conferência interrompida ou limitada pelo GOB mantém apenas os registr
   assert.deepEqual(calls, ['antigo', 'falha', 'falha', 'falha', 'ultimo']);
   assert.ok(find('Conferência finalizada · 0 com anexos · 4 sem anexos · 0 a conferir'));
   close();
+});
+
+test('conferência documental inicia sob demanda, permite pausar e retomar, e atualiza o índice quando uma área fica pronta', async t => {
+  const { root, document, listeners } = documentFor(t);
+  const paths = [], actions = [], find = label => descendants(root).find(node => node.textContent === label);
+  const sections = [{ entity: 'CndFederal', label: 'CND Federal', status: 'pending' }, { entity: 'CDctfwebGuia', label: 'Guia DCTFWeb', status: 'pending' }];
+  const progress = { sectionsTotal: 2, sectionsCompleted: 0, records: 0, detailChecks: 0, attachments: 0, unverifiedRecords: 0 };
+  let state = { status: 'idle', canScan: true, progress, sections };
+  let updates = 0;
+  const close = mountGobFileScan(root, { key: company.document, onUpdated: () => updates++, request: async (path, opts) => {
+    paths.push(path);
+    if (opts.method === 'POST') {
+      actions.push(opts.body.action);
+      state = { ...state, status: opts.body.action === 'pause' ? 'paused' : 'running',
+        activePanel: { entity: 'CndFederal', label: 'CND Federal' } };
+    }
+    return state;
+  } });
+  await settled();
+  assert.deepEqual(actions, []);
+  assert.equal(find('Buscar documentos no GOB').disabled, false);
+  await find('Buscar documentos no GOB').listeners.click();
+  assert.equal(find('Pausar busca').hidden, false);
+  assert.ok(descendants(root).some(node => node.textContent.includes('Área atual · CND Federal')));
+  await find('Pausar busca').listeners.click();
+  assert.ok(find('Busca pausada'));
+  await find('Retomar busca').listeners.click();
+  assert.deepEqual(actions, ['start', 'pause', 'resume']);
+  state = { ...state, status: 'partial', sections: [
+    { ...sections[0], status: 'completed', records: 49, attachments: 49 },
+    { ...sections[1], status: 'partial', errorCode: 'GOB_TIMEOUT', unverifiedRecords: 1 },
+  ], progress: { ...progress, sectionsCompleted: 2, records: 50, attachments: 49, unverifiedRecords: 1 } };
+  await find('Verificar progresso').listeners.click();
+  assert.ok(find('Busca concluída com pendências'));
+  assert.ok(find('Áreas pendentes ou fora da busca (1)'));
+  assert.ok(descendants(root).some(node => node.textContent.startsWith('Guia DCTFWeb · Conferência parcial') && node.textContent.includes('não respondeu no prazo')));
+  assert.ok(updates > 0);
+  const calls = paths.length;
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(paths.length, calls);
+  assert.ok(paths.every(path => path === '/fiscal/gob/companies/' + company.document + '/documentos-gob/conferencia'));
+  close();
+  assert.equal(listeners.get('visibilitychange').size, 0);
+});
+
+test('conferência respeita acesso de leitura e ignora resposta de outra empresa ao sair', async t => {
+  const { root } = documentFor(t);
+  let calls = 0, finish, signal;
+  const close = mountGobFileScan(root, { key: company.document, request: async (_path, opts) => {
+    signal = opts.signal;
+    if (!calls++) return { status: 'running', canScan: false, sections: [], progress: {} };
+    return new Promise(resolve => { finish = resolve; });
+  } });
+  await settled();
+  assert.equal(descendants(root).find(node => node.textContent === 'Pausar busca').hidden, true);
+  assert.equal(descendants(root).find(node => node.textContent === 'Buscar documentos no GOB').hidden, true);
+  const check = descendants(root).find(node => node.textContent === 'Verificar progresso').listeners.click();
+  close();
+  assert.ok(signal.aborted);
+  finish({ status: 'completed', canScan: true, sections: [], progress: {} });
+  await check;
+  assert.equal(root.childElementCount, 0);
 });

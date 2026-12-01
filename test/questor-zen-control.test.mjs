@@ -47,7 +47,7 @@ test('o diagnóstico diferencia vínculo apenas de CRM, versão antiga, janela e
   assert.equal(models.NFE.state,'not_assigned');
   assert.equal(models.NFCE.state,'schedule_disabled');
   assert.equal(models.CTE.state,'update_required');
-  db.install('python-1.4',['ZEN_EMPRESA','NFSE','NFE']);
+  db.install('python-1.4.1',['ZEN_EMPRESA','NFSE','NFE']);
   db.errors.NFE=[{error_code:'ZEN_FISCAL_PARTIAL_DOCUMENTS',observed_at:now}];
   models=await byModel();
   assert.equal(models.NFE.state,'error');

@@ -336,7 +336,16 @@ def normalize_qdrive_document(source, company_cnpj, row, load_xml=None):
         number = _number(key[25:34])
         provider = _aliases(row, ("CnjpIssuer", "CnpjIssuer"))
         recipient = _aliases(row, ("CnpjRecipient", "CnjpRecipient"), anonymous_consumer=source == "NFCE")
-        inconsistent_issuer = provider is None or provider.zfill(14) != key[6:20]
+        issuer_in_key = key[6:20]
+        inconsistent_issuer = provider is None or provider.zfill(14) != issuer_in_key
+        incoming_goods = source in ("NFE", "NFCE") and issuer_in_key != company_cnpj
+        if incoming_goods and recipient is not None:
+            _require(recipient == company_cnpj, SCOPE)
+        missing_nfe_recipient = source == "NFE" and incoming_goods and recipient is None
+        if missing_nfe_recipient:
+            # O destinatário ausente só pode ser pesquisado no arquivo de uma linha
+            # vinculada explicitamente ao estabelecimento, sem emitente contraditório.
+            _require(client == company_cnpj and (provider is None or not inconsistent_issuer), SCOPE)
         for value in (row.get("Code"), row.get("NfeNumber")):
             if value not in (None, "") and value != key:
                 _require(_number(value) == number, SCOPE)
@@ -344,7 +353,7 @@ def normalize_qdrive_document(source, company_cnpj, row, load_xml=None):
                     "municipalityCode":None}
         listed_cancelled_scope = status == "cancelled" and company_cnpj in (provider, recipient)
         check_recipient = source == "NFCE" and callable(load_xml) and row.get("File") and status != "cancelled"
-        if inconsistent_issuer or check_recipient or (source == "CTE" and load_xml is not None and not listed_cancelled_scope):
+        if inconsistent_issuer or missing_nfe_recipient or check_recipient or (source == "CTE" and load_xml is not None and not listed_cancelled_scope):
             _require(callable(load_xml) and _digits(row.get("File"), r"[A-Za-z0-9_-]{1,100}"), SCOPE)
             xml_identity = _electronic_xml(_xml_root(load_xml(row["File"])), source)
             _require(xml_identity["documentKey"] == key and xml_identity["number"] == number, SCOPE)

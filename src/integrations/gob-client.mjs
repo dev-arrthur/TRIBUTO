@@ -51,7 +51,8 @@ export function createGobClient({ apiKey = process.env.GOB_API_KEY, fetchImpl = 
 
   async function get(url, signal, accept, read, missingFile = false) {
     if (!configured) throw error(503, 'GOB_NOT_CONFIGURED', 'A integração GOB ainda não foi configurada no servidor.');
-    if (deniedUntil > Date.now()) throw providerError(403);
+    const retryAfterMs = deniedUntil - Date.now();
+    if (retryAfterMs > 0) throw Object.assign(providerError(403), {retryAfterMs});
     if (active >= 4) throw error(503, 'GOB_BUSY', 'Há consultas GOB em andamento. Aguarde e tente novamente.');
     const controller = new AbortController();
     if (signal?.aborted) throw error(499, 'GOB_ABORTED', 'A consulta foi interrompida.');

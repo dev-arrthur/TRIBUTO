@@ -90,6 +90,12 @@ class MemorySql {
       Object.assign(this.job, { state: 'cancelled', lease_token: null, lease_expires_at: null });
       return ok();
     }
+    if (sql.startsWith('SELECT r.record_id,r.obligation_id,r.record_json')) {
+      const [client, entity, document, account, ...ids] = values;
+      const snapshot = this.snapshots.get(client + ':' + entity);
+      return [[...this.records.values()].filter(row => row.client_id === client && row.entity_name === entity &&
+        row.generation === snapshot?.generation && row.document === document && row.account_id === account && ids.includes(row.record_id))];
+    }
     if (sql.startsWith('INSERT INTO platform_gob_records')) {
       const [client_id, entity_name, generation, record_id, ordinal, document, account_id, obligation_id, record_json] = values;
       this.records.set([client_id, entity_name, generation, record_id].join(':'), { client_id, entity_name, generation, record_id, ordinal, document, account_id, obligation_id, record_json });
@@ -218,7 +224,7 @@ test('o armazenamento recusa documento ou conta remota divergente e não altera 
   const db = new MemorySql(), job = await db.start();
   await db.store.initialize();
   const schemas = db.trace.filter(entry => entry.startsWith('CREATE TABLE'));
-  assert.equal(schemas.length, 6);
+  assert.equal(schemas.length, 7);
   assert.ok(schemas.every(sql => /platform_gob_/.test(sql) && !/DROP|ALTER/.test(sql)));
   await assert.rejects(db.store.stagePage(job, entity, { generation: randomUUID(), records: records(), total: 3, offset: 0, queriedAt: db.now.toISOString() }, { ...account, sicCode: '11222333000262' }), { code: 'GOB_SCOPE_UNVERIFIED' });
   assert.equal(db.records.size, 0);
@@ -311,4 +317,16 @@ test('paginação reabre negativos de versões anteriores e preserva positivos e
   assert.deepEqual(positive.attachments, [ref]);
   assert.equal(current.attachmentsChecked, true);
   assert.equal(current.attachmentVersion, gobAttachmentVersion);
+});
+
+test('uma coleta agendada mantém o vínculo obtido no detalhe quando o resumo do mesmo registro o omite', async () => {
+  const db = new MemorySql(), job = await db.start();
+  const base = records()[0], ref = { id: 'somente-detalhe', name: 'Certidão.pdf' };
+  await publish(db, job, randomUUID(), [{ ...base, attachments: [ref], attachmentsChecked: true, attachmentDetailsVerified: true }]);
+  await publish(db, job, randomUUID(), [{ ...base, attachments: [], attachmentsChecked: true }]);
+  const [record] = (await db.store.read(company,{entity},{page:1,limit:25})).records;
+  assert.deepEqual(record.attachments,[ref]);
+  assert.equal(record.attachmentsChecked,false);
+  await publish(db, job, randomUUID(), [{ ...base, obligation: '12', attachments: [] }]);
+  assert.deepEqual((await db.store.read(company,{entity},{page:1,limit:25})).records[0].attachments,[]);
 });

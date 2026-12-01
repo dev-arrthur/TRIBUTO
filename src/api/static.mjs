@@ -102,6 +102,7 @@ const ALLOWED = new Map([
   ['/fiscal-area.js', ['fiscal-area.js', 'text/javascript; charset=utf-8']],
   ['/fiscal-company-workspace.js', ['fiscal-company-workspace.js', 'text/javascript; charset=utf-8']],
   ['/questor-status.js', ['questor-status.js', 'text/javascript; charset=utf-8']],
+  ['/gob-file-scan.js', ['gob-file-scan.js', 'text/javascript; charset=utf-8']],
   ['/gob-file-index.js', ['gob-file-index.js', 'text/javascript; charset=utf-8']],
   ['/gob-zip.js', ['gob-zip.js', 'text/javascript; charset=utf-8']],
   ['/gob-fiscal.js', ['gob-fiscal.js', 'text/javascript; charset=utf-8']],

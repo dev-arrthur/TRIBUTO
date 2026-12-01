@@ -30,7 +30,7 @@ class MemoryStore {
     this.sections.set(entity, { records: rows, total: page.total, queriedAt: page.queriedAt, accountId: page.accountId, complete: true });
     return true;
   }
-  async heartbeat(_job, progress) { this.job.progress = { ...progress }; this.state = 'waiting'; return true; }
+  async heartbeat(_job, progress, delay) { this.job.progress = { ...progress }; this.delay = delay; this.state = delay ? 'waiting' : 'running'; return true; }
   async finish(_job, options) { this.state = options.state; this.finishes.push(options); return true; }
   async failSection(_job, entity, errorCode) { this.sections.set(entity, { ...this.sections.get(entity), errorCode }); return true; }
   async status() { return { status: this.state, progress: this.job.progress, sections: [...this.sections].map(([entity, section]) => ({ entity, ...section })), link: { document, accountId: account.id, verified: true } }; }
@@ -160,4 +160,152 @@ test('diagnóstico da fila contém somente código e fase permitidos', async () 
   await stop();
   assert.deepEqual(record, ['Falha ao acessar a fila de coleta GOB.', { code: 'ER_WRONG_ARGUMENTS', phase: 'schedule' }]);
   assert.doesNotMatch(JSON.stringify(record), /token-secreto|UPDATE segredo/);
+});
+
+function scanFixture({ ids, detail, entities = ['Account','CndFederal','Certificado'] }) {
+  const store = new MemoryStore();
+  store.job.reason = 'documents';
+  const offsets = [], controls = [];
+  let current = account;
+  const service = createGobService({ clock: () => now, requester: {
+    configured: true,
+    query: async (entity, {offset, maxSize}) => {
+      if (entity === 'Account') return {total:1,list:[current]};
+      assert.equal(maxSize,4);
+      offsets.push([entity,current.id,offset]);
+      const all = ids(entity,current.id);
+      return {total:all.length,list:all.slice(offset,offset+maxSize).map(id => ({id, accountId:current.id}))};
+    },
+    record: async (entity,id) => ({id,accountId:current.id,...(await detail(entity,id))}),
+  }});
+  store.controlScan = async (_client, action, actor) => { controls.push([action,actor]); return {state:action}; };
+  const collection = new GobCollectionService({clients:{get:async()=>company},service:{...service,plan:entities.map(entity=>({entity,label:entity}))},store,clock:()=>now});
+  return {collection, store, offsets, controls, remap: id => { current={...account,id}; }};
+}
+
+test('a varredura retoma a página seguinte e registra detalhes, anexos e falhas por entidade', async () => {
+  const {collection,store,offsets} = scanFixture({
+    ids:entity=> entity === 'CndFederal' ? ['a','b','c','d','e'] : [],
+    detail:async (_entity,id)=>{
+      if (id==='d') throw new ApiError(404,'GOB_ATTACHMENT_NOT_FOUND','Registro indisponível.');
+      return {arquivoId:'arquivo-'+id,arquivoName:id+'.pdf'};
+    },
+    entities: ['Account','CndFederal','Certificado','CndEstadual'],
+  });
+  await collection.processOne();
+  assert.equal(store.job.progress.offset,4);
+  assert.deepEqual(store.job.progress.scanSections.CndFederal,{ status:'reading',records:4,detailChecks:4,attachments:3,
+    unverifiedRecords:1,errorCode:'GOB_ATTACHMENT_NOT_FOUND' });
+  await drain(collection,store);
+  assert.deepEqual(offsets,[['CndFederal',account.id,0],['CndFederal',account.id,4],['CndEstadual',account.id,0]]);
+  const result=store.job.progress;
+  assert.equal(store.state,'partial');
+  assert.deepEqual([result.recordsCollected,result.detailChecks,result.attachments,result.unverifiedRecords,result.failures],[5,5,4,1,1]);
+  assert.equal(result.scanSections.CndFederal.status,'partial');
+  assert.equal(result.scanSections.CndEstadual.status,'completed');
+  assert.equal(store.sections.get('CndFederal').records[3].scanDetailIncomplete,true);
+  assert.equal(result.scanSections.Account,undefined);
+});
+
+test('limite da origem preserva o cursor da varredura para repetir a página sem contar duas vezes', async () => {
+  let blocked=true;
+  const {collection,store,offsets}=scanFixture({ids:()=>['a','b','c','d','e'],detail:async (_entity,id)=>{
+    if (blocked && id==='e') throw new ApiError(503,'GOB_RATE_LIMITED','Aguarde.');
+    return {};
+  }});
+  await collection.processOne();
+  await collection.processOne();
+  assert.equal(store.state,'failed');
+  assert.equal(store.finishes.at(-1).errorCode,'GOB_RATE_LIMITED');
+  assert.equal(store.job.progress.offset,4);
+  assert.equal(store.job.progress.detailChecks,4);
+  blocked=false;
+  await drain(collection,store);
+  assert.equal(store.job.progress.detailChecks,5);
+  assert.equal(store.state,'completed');
+  assert.deepEqual(offsets.map(row=>row[2]),[0,4,4]);
+});
+
+test('troca de cadastro antes da conclusão reinicia todas as áreas e seus contadores', async () => {
+  const {collection,store,offsets,remap}=scanFixture({ids:(_entity,acct)=>acct===account.id?['antiga']:['nova1','nova2'],detail:async()=>({})});
+  await collection.processOne();
+  assert.equal(store.job.progress.sectionIndex,1);
+  assert.equal(store.job.progress.recordsCollected,1);
+  remap('outro-cadastro');
+  await drain(collection,store);
+  assert.equal(store.state,'completed');
+  assert.deepEqual(offsets.map(row=>row.slice(1)),[[account.id,0],['outro-cadastro',0]]);
+  assert.deepEqual(store.sections.get('CndFederal').records.map(r=>r.id),['nova1','nova2']);
+  assert.equal(store.job.progress.recordsCollected,2);
+  assert.equal(store.job.progress.detailChecks,2);
+});
+
+test('controle da varredura valida configuração, documento e ação', async () => {
+  const {collection,controls}=scanFixture({ids:()=>[],detail:async()=>({})});
+  await assert.rejects(collection.controlScan({...company,active:false},'start','rh'),{code:'GOB_COLLECTION_DOCUMENT'});
+  await assert.rejects(collection.controlScan(company,'inválida','rh'),{status:400});
+  for (const action of ['start','pause','resume']) await collection.controlScan(company,action,'responsavel');
+  collection.service={...collection.service,configured:false};
+  await assert.rejects(collection.controlScan(company,'start','rh'),{code:'GOB_NOT_CONFIGURED'});
+  assert.deepEqual(controls,[['start','responsavel'],['pause','responsavel'],['resume','responsavel']]);
+});
+
+test('uma área sem permissão na varredura preserva seu histórico e permite verificar as demais', async () => {
+  const {collection,store}=scanFixture({ids:()=>['registro'],detail:async entity=>{
+    if (entity==='CndFederal') throw new ApiError(502,'GOB_ACCESS_DENIED','Sem acesso à área.');
+    return {};
+  },entities:['CndFederal','CndEstadual']});
+  store.sections.set('CndFederal',{records:[dto('anterior')],total:1,complete:true});
+  await collection.processOne();
+  assert.equal(store.delay,61_000);
+  await drain(collection,store);
+  assert.equal(store.state,'partial');
+  assert.equal(store.sections.get('CndFederal').records[0].id,'anterior');
+  assert.equal(store.job.progress.scanSections.CndFederal.status,'failed');
+  assert.equal(store.job.progress.scanSections.CndFederal.errorCode,'GOB_ACCESS_DENIED');
+  assert.equal(store.job.progress.scanSections.CndEstadual.status,'completed');
+  assert.equal(store.job.progress.failures,1);
+});
+
+test('o bloqueio temporário provocado por outra consulta preserva a área e seu cursor', async () => {
+  let cooldown=true;
+  const {collection,store}=scanFixture({ids:()=>['registro'],detail:async()=>{
+    if (cooldown) throw Object.assign(new ApiError(502,'GOB_ACCESS_DENIED','Aguarde.'),{retryAfterMs:12_000});
+    return {};
+  }});
+  await collection.processOne();
+  assert.equal(store.delay,13_000);
+  assert.equal(store.job.progress.sectionIndex,0);
+  assert.equal(store.job.progress.failures,0);
+  assert.equal(store.sections.size,0);
+  cooldown=false;
+  await drain(collection,store);
+  assert.equal(store.state,'completed');
+});
+
+test('a busca de anexos consulta certidões e guias antes de grandes coleções de obrigações', () => {
+  const entities=['Account','ObrigacoesAcessoriasReg','SituacaoFiscalFederal','CrfFgts','CndEstadual','CDctfwebGuia','CndTrabalhista','CndFederal','Certificado'];
+  const {collection}=scanFixture({ids:()=>[],detail:async()=>({}),entities});
+  assert.deepEqual(collection.documentPlan.map(step=>step.entity),['CndFederal','CndEstadual','CndTrabalhista','CrfFgts','CDctfwebGuia','ObrigacoesAcessoriasReg','SituacaoFiscalFederal']);
+  assert.deepEqual(collection.service.plan.map(step=>step.entity),entities);
+});
+
+test('pausar na mesma instância interrompe a consulta em andamento e mantém o último checkpoint', async () => {
+  const {collection,store}=scanFixture({ids:()=>['registro'],detail:async()=>({})});
+  let started;
+  const reading=new Promise(resolve=>{started=resolve;});
+  collection.service={...collection.service,readRecordForAccount:async (_client,_entity,_id,_account,{signal})=>{
+    started();
+    return new Promise((_ok,fail)=>signal.addEventListener('abort',()=>fail(new ApiError(499,'GOB_ABORTED','Interrompido.')),{once:true}));
+  }};
+  store.controlScan=async()=>{store.state='paused';};
+  const heartbeat=store.heartbeat.bind(store);
+  store.heartbeat=async (...args)=>store.state==='paused' ? false : heartbeat(...args);
+  const run=collection.processOne();
+  await reading;
+  await collection.controlScan(company,'pause','responsavel');
+  await run;
+  assert.equal(store.state,'paused');
+  assert.equal(store.job.progress.offset,0);
+  assert.equal(store.staged.size,0);
 });

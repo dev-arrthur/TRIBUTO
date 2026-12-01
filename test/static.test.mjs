@@ -46,7 +46,7 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
     }
     assert.equal((await fetch(`${origin}/setor/inexistente`)).status, 404);
     assert.equal((await fetch(`${origin}/clube/inexistente`)).status, 404);
-    for (const asset of ['/styles.css', '/app.js', '/resource-permissions.js', '/fiscal-navigation.js', '/fiscal-area.js', '/fiscal-company-workspace.js', '/questor-status.js', '/fiscal-360.js', '/fiscal-360.css', '/gob-file-index.js', '/gob-zip.js', '/gob-fiscal.js', '/gob-fiscal.css', '/sector-tasks.js', '/sectors.js', '/sectors.css', '/technology-agents.js', '/technology-agents.css', '/support-tickets.js', '/support-tickets.css', '/company-consultations.js', '/company-consultations.css',
+    for (const asset of ['/styles.css', '/app.js', '/resource-permissions.js', '/fiscal-navigation.js', '/fiscal-area.js', '/fiscal-company-workspace.js', '/questor-status.js', '/fiscal-360.js', '/fiscal-360.css', '/gob-file-scan.js', '/gob-file-index.js', '/gob-zip.js', '/gob-fiscal.js', '/gob-fiscal.css', '/sector-tasks.js', '/sectors.js', '/sectors.css', '/technology-agents.js', '/technology-agents.css', '/support-tickets.js', '/support-tickets.css', '/company-consultations.js', '/company-consultations.css',
       '/maxhub.js', '/maxhub.css', '/maxhub-social.js', '/maxhub-social.css',
       '/maxhub-meetings.css', '/maxhub-meetings.js',
       '/maxhub-objectives.css', '/maxhub-objectives.js',

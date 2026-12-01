@@ -120,3 +120,6 @@
 .gob-file-diagnostic { overflow-wrap: anywhere; color: var(--ink-soft); font-size: .8125rem; }
 .gob-file-diagnostic summary { cursor: pointer; color: var(--ink); }
 .gob-file-diagnostic ul { margin-block-end: 0; padding-inline-start: 20px; }
+.gob-file-scan { display: grid; gap: 10px; border-block: 1px solid var(--portal-edge); padding-block: 14px; }
+.gob-file-scan .gob-attachments-heading { align-items: baseline; }
+.gob-file-scan progress { width: 100%; height: 8px; accent-color: var(--blue); }

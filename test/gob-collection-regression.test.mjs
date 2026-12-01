@@ -94,3 +94,13 @@ test('uma coleta parcial recente mantém a frequência sem repetir a data do úl
   await collection.schedule();
   assert.equal(calls.length, 0);
 });
+
+test('a coleta comum e o agendador preservam varredura pausada ou em recuperação', async () => {
+  for (const scanState of ['paused','failed','waiting','running','queued']) {
+    const {collection,client,calls} = scenario({status:{reason:'documents',status:scanState,failures:6,nextRunAt:'2026-11-30T00:00:00Z'}});
+    assert.equal((await collection.request(client,{reason:'open'})).queued,false);
+    assert.equal((await collection.request(client,{reason:'manual'})).queued,false);
+    await collection.schedule();
+    assert.deepEqual(calls,[]);
+  }
+});

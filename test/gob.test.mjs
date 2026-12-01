@@ -47,6 +47,8 @@ test('GOB falhas não propagam chave/corpo remoto; recusa 403 tem cooldown sem r
   for (let i = 0; i < 2; i++) {
     await assert.rejects(client.query('Account', { maxSize: 1 }), failure => {
       assert.equal(failure.code, 'GOB_ACCESS_DENIED');
+      if (i === 0) assert.equal(failure.retryAfterMs, undefined);
+      else assert.ok(failure.retryAfterMs > 0 && failure.retryAfterMs <= 60_000);
       assert.equal(failure.status, 502);
       assert.doesNotMatch(JSON.stringify(failure) + failure.message, new RegExp(key + '|segredo-remoto'));
       return true;

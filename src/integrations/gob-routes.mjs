@@ -1,3 +1,4 @@
+import { gobScanStatus } from './gob-scan-control.mjs';
 import { gobAllowsAttachments } from './gob-attachments.mjs';
 import { sendAttachment } from '../api/file-types.mjs';
 import { ApiError } from '../api/validation.mjs';
@@ -108,6 +109,27 @@ export function createGobRouter({ clients, requester, service = createGobService
   }
   return async ({ req, res, route, user, send, readBody = async () => ({}) }) => {
     if (!canPerform(user, 'fiscal', 'fiscalDocumentsRead')) fail(403, 'FORBIDDEN', 'Sem acesso à consulta fiscal.');
+    const scanSuffix = '/documentos-gob/conferencia';
+    if (route.endsWith(scanSuffix)) {
+      const scoped = companyPath.exec(route.slice(0, -'/conferencia'.length));
+      if (!scoped || scoped[2] !== 'documentos-gob') fail(404,'NOT_FOUND','Empresa não encontrada.');
+      if (!collection) fail(503,'GOB_COLLECTION_UNAVAILABLE','A conferência de documentos está indisponível.');
+      if (new URL(req.url,'http://localhost').search) fail(400,'INVALID_GOB_FILTER','O controle da conferência usa a empresa selecionada.');
+      if (!['GET','POST'].includes(req.method)) fail(405,'GOB_METHOD','Método indisponível para a conferência de documentos.');
+      const client = await companyFor(user,scoped[1]);
+      const canScan = Boolean(collection.configured && canCollect(user));
+      if (req.method === 'POST') {
+        if (!canCollect(user)) fail(403,'FORBIDDEN','Sem permissão para solicitar a conferência de documentos.');
+        const input = await readBody(req,1024);
+        if (!input || Object.keys(input).length !== 1 || !['start','pause','resume'].includes(input.action)) {
+          fail(400,'GOB_SCAN_ACTION','Selecione uma ação de conferência válida.');
+        }
+        await collection.controlScan(client,input.action,user._id);
+      }
+      const result = await gobScanStatus(collection,client,canScan);
+      await recheckDocumentAccess(user,scoped[1],client);
+      return send(res,req.method === 'POST' ? 202 : 200,result);
+    }
     const match = companyPath.exec(route);
     const operation = match?.[2];
     if (req.method !== 'GET' && !(req.method === 'POST' && operation === 'collect' && collection)) fail(405, 'GOB_READ_ONLY', 'A integração GOB está disponível apenas para consulta.');
