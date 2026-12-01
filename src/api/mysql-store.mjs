@@ -1,5 +1,6 @@
 import mysql from 'mysql2/promise';
 import { sha256, ApiError } from './validation.mjs';
+import { lockAgentAssignment } from './agent-scope.mjs';
 import { TRANSPORT_SCHEMA } from './mysql-schema.mjs';
 
 export function metadata(doc) {
@@ -132,24 +133,32 @@ export class MySqlStore {
     } finally { connection.release(); }
   }
 
-  async commitBatch(agentId, batch, startNsu, { adnClientId = null } = {}) {
+  async commitBatch(agentId, batch, startNsu, { adnClientId = null, requireRegisteredAgent = false } = {}) {
     const stream = adnClientId ? 'ADN' : batch.source;
     const id = adnClientId ? `${agentId}:ADN:${batch.batchId}` : `${agentId}:${batch.batchId}`;
     const batchHash = batchDigest(batch);
-    const [already] = await this.pool.execute('SELECT digest FROM batches WHERE id = ?', [id]);
-    if (already.length) {
-      if (already[0].digest !== batchHash) throw new ApiError(409, 'BATCH_CONFLICT', 'batchId reutilizado com conteúdo diferente');
-      return { existed: true };
-    }
+    const hasReceipt = async db => {
+      const [[receipt]] = await db.execute('SELECT digest FROM batches WHERE id = ?', [id]);
+      if (receipt && receipt.digest !== batchHash) throw new ApiError(409, 'BATCH_CONFLICT', 'batchId reutilizado com conteúdo diferente');
+      return Boolean(receipt);
+    };
+    if (!requireRegisteredAgent && await hasReceipt(this.pool)) return { existed: true };
 
     const connection = await this.pool.getConnection();
     try {
       await connection.beginTransaction();
-      if (this.clientStore) {
-        const client = await this.clientStore.find(connection, batch.companyCnpj, false, true);
-        if (!client || client.active === false || client.notesProvider === 'questor') {
-          throw new ApiError(409, 'NOTES_PROVIDER_CHANGED', 'A coleta anterior está pausada para esta empresa. O lote permanece na origem.');
+      const client = await this.clientStore?.find(connection, batch.companyCnpj, false, true);
+      let initialNsu = startNsu;
+      if (requireRegisteredAgent) {
+        const assignment = await lockAgentAssignment(connection, agentId, batch.companyCnpj, batch.source);
+        initialNsu = assignment.startNsu ?? startNsu;
+        if (await hasReceipt(connection)) {
+          await connection.commit();
+          return { existed: true };
         }
+      }
+      if (this.clientStore && (!client || client.active === false || client.notesProvider === 'questor')) {
+        throw new ApiError(409, 'NOTES_PROVIDER_CHANGED', 'A coleta anterior está pausada para esta empresa. O lote permanece na origem.');
       }
       if (batch.source === 'NFSE' && (adnClientId || this.centralAdnEnabled)) {
         await verifyAdnOwner(connection, batch.companyCnpj, adnClientId);
@@ -159,7 +168,7 @@ export class MySqlStore {
       await connection.execute(`INSERT INTO checkpoints (company_cnpj, source, last_nsu, updated_at)
         VALUES (?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE last_nsu = last_nsu`,
-      [batch.companyCnpj, stream, startNsu, new Date()]);
+      [batch.companyCnpj, stream, initialNsu, new Date()]);
       const [checkpoints] = await connection.execute('SELECT last_nsu FROM checkpoints WHERE company_cnpj = ? AND source = ? FOR UPDATE', [batch.companyCnpj, stream]);
       const [existing] = await connection.execute('SELECT digest FROM batches WHERE id = ? FOR UPDATE', [id]);
       if (existing.length) {
@@ -221,11 +230,9 @@ export class MySqlStore {
     } catch (error) {
       await connection.rollback();
       if (error.code === 'ER_DUP_ENTRY') {
-        const [committed] = await this.pool.execute('SELECT digest FROM batches WHERE id = ?', [id]);
-        if (committed.length) {
-          if (committed[0].digest !== batchHash) throw new ApiError(409, 'BATCH_CONFLICT', 'batchId reutilizado com conteúdo diferente');
-          return { existed: true };
-        }
+        // Registered writers already serialize on their agent row. Never acknowledge a receipt
+        // outside that lock after rollback, since the administrator may have just revoked it.
+        if (!requireRegisteredAgent && await hasReceipt(this.pool)) return { existed: true };
         throw new ApiError(409, 'DOCUMENT_CONFLICT', 'NSU ou chave fiscal já registrada com dados diferentes');
       }
       throw error;

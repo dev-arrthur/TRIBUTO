@@ -1,3 +1,4 @@
+import { AGENT_MANAGE, AGENT_OVERVIEW, mountTechnologyAgents } from './technology-agents.js';
 import { destroyChat, initChat, openChat } from './chat.js';
 import { mountFiscalDashboard } from './fiscal-dashboard.js';
 import { mountSupportTickets } from './support-tickets.js';
@@ -85,16 +86,18 @@ const actionLabels = {
   dossierFeesRead: 'Visualizar honorários',
   dossierFees: 'Gerenciar e enviar honorários',
   clientAppManage: 'Gerenciar o APP Cliente e os acessos das empresas',
+  agentRead: 'Consultar agentes e histórico',
+  agentManage: 'Gerenciar agentes e baixar instaladores',
   smtpManage: 'Configurar e verificar o SMTP',
 };
 const actionDependencies = {
   workItemCreate: 'workItemRead', workItemUpdate: 'workItemRead',
   sectorTalkSend: 'sectorTalkRead', whatsappReply: 'whatsappRead', whatsappTicketUpdate: 'whatsappRead',
-  marketingCrmManage: 'marketingCrmRead',
+  marketingCrmManage: 'marketingCrmRead', agentManage: 'agentRead',
   dossierCreate: 'dossierRead', dossierLink: 'dossierRead', dossierFeesRead: 'dossierRead', dossierFees: 'dossierFeesRead',
 };
 const editLevelActions = new Set(['workItemCreate', 'workItemUpdate', 'whatsappReply', 'whatsappTicketUpdate', 'marketingCrmRead', 'marketingCrmManage', 'dossierCreate', 'dossierLink', 'dossierFees']);
-const manageLevelActions = new Set(['clubMoodRead', 'smtpManage', 'clientAppManage']);
+const manageLevelActions = new Set(['clubMoodRead', 'smtpManage', 'clientAppManage', 'agentManage']);
 const taskStatusLabels = { open: 'Aberta', in_progress: 'Em andamento', done: 'Concluída' };
 const state = { session: null, view: 'overview', companies: [], clients: null, users: [], agents: [], selectedCompanyCnpj: null, nfsePage: 1, nfseHasMore: false, nfseRequest: 0 };
 
@@ -263,9 +266,9 @@ function showSectorSummary(sector, panel) {
       charts.append(summaryChart('Fila de notificações', labels.map(([label,key,tone]) => [label, Number(queue[key] || 0),tone]), 'Aceite pelo SMTP não confirma entrega final.'));
     });
   }
+  if (id === 'tecnologia' && allowed('agentRead')) addShortcut('Agentes', () => sectorNavigation.selectPanel(AGENT_OVERVIEW));
   if (id === 'tecnologia' && isAdmin()) {
     addShortcut('Equipe e acessos', () => navigate('users'));
-    addShortcut('Agentes de coleta', () => navigate('agents'));
   }
   if (!jobs.length) feedback.textContent = 'Nenhum indicador numérico autorizado ou integrado neste módulo. Os atalhos disponíveis continuam acessíveis.';
   else void Promise.all(jobs).then(() => {
@@ -315,8 +318,8 @@ function withBusy(button, busy, message = 'Aguarde...') {
     button.disabled = false;
   }
 }
-async function request(path, { method = 'GET', body, signal } = {}) {
-  const headers = { Accept: 'application/json' };
+async function request(path, { method = 'GET', body, signal, responseType = 'json' } = {}) {
+  const headers = { Accept: responseType === 'blob' ? 'application/zip' : 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (!['GET', 'HEAD'].includes(method) && state.session?.csrfToken) headers['X-CSRF-Token'] = state.session.csrfToken;
   let response;
@@ -324,6 +327,10 @@ async function request(path, { method = 'GET', body, signal } = {}) {
     response = await fetch(`${API}${path}`, { method, headers, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body), signal, redirect: 'error' });
   } catch {
     throw new Error('A plataforma não respondeu. Verifique sua conexão e tente novamente.');
+  }
+  if (response.ok && responseType === 'blob') {
+    if (!response.headers.get('Content-Type')?.toLowerCase().includes('application/zip')) throw new Error('O servidor não entregou o instalador ZIP.');
+    return response.blob();
   }
   let data;
   try { data = await response.json(); } catch { data = {}; }
@@ -420,6 +427,7 @@ function viewUrl(view) {
   const company = parseCompanyRoute(view);
   if (company?.view === 'client-fiscal') return fiscalCompanyTabUrl(company.key, company.tab, company.period, company.area);
   if (view === 'chamados') return '/chamados';
+  if (view === 'agents') return SECTOR_PREFIX + 'tecnologia?painel=' + AGENT_OVERVIEW;
   if (view === 'maxhub') return location.pathname === MAXHUB_PATH ? MAXHUB_PATH : legacyMaxHubUrl(location.hash.slice(1)) || MAXHUB_PATH;
   if (view === 'club') return CLUB_PATHS[clubPageFromPath(location.pathname) ?? 'home'];
   if (allModules.some(({ id }) => id === view)) return `${SECTOR_PREFIX}${view}`;
@@ -485,7 +493,7 @@ function openLinkedChat() {
 }
 
 function preservePortalLink(query = new URLSearchParams(location.search)) {
-  if (location.pathname === DASHBOARD_PATH && query.has('talk')) return true;
+  if (location.pathname === DASHBOARD_PATH && (query.has('talk') || location.hash === '#agents')) return true;
   if (location.pathname.startsWith(SECTOR_PREFIX) && query.has('atividade')) return true;
   if (location.pathname.startsWith(SECTOR_PREFIX) && ['talk', 'whatsapp'].includes(query.get('aba'))) return true;
   const panel = query.get('painel');
@@ -493,7 +501,7 @@ function preservePortalLink(query = new URLSearchParams(location.search)) {
     || location.pathname === SECTOR_PREFIX + 'fiscal' || Boolean(fiscalCompanyRoute(location.pathname, location.search))
     || (location.pathname.startsWith(SECTOR_PREFIX) && panel === 'dossier'
       && Object.hasOwn(dossierWorkspaces, location.pathname.slice(SECTOR_PREFIX.length)))
-    || (location.pathname === `${SECTOR_PREFIX}tecnologia` && ['notifications', 'app-cliente'].includes(panel));
+    || (location.pathname === `${SECTOR_PREFIX}tecnologia` && ['notifications', 'app-cliente', AGENT_OVERVIEW, AGENT_MANAGE].includes(panel));
 }
 
 function showAuth(setupRequired, message = '', preserveRoute = false) {
@@ -584,6 +592,7 @@ function applySession(session) {
     if (parseCompanyRoute(view)?.view === 'client-fiscal') history.replaceState(null, '', target);
     else if (view === 'club') history.replaceState(null, '', wantedPath);
     else if (view === 'maxhub') history.replaceState(null, '', target);
+    else if (view === 'agents') { location.replace(target); return; }
     else {
       location.replace(`${wantedPath}${wantedPath === DASHBOARD_PATH ? location.hash : ''}`);
       return;
@@ -611,7 +620,7 @@ function applySession(session) {
   $('companyVisibilityButton').hidden = !isAdmin();
   $('newUserButton').hidden = !isAdmin();
   $('portalUsers').hidden = !isAdmin();
-  $('portalAgents').hidden = !isAdmin();
+  $('portalAgents').hidden = !canUse('tecnologia', 'agentRead');
   const companiesLink = $('railCompanies');
   companiesLink.hidden = !isAdmin() && !canReadFiscalDocuments;
   if (isAdmin()) companiesLink.href = viewUrl('companies');
@@ -690,6 +699,13 @@ async function logout() {
 }
 
 function navigate(view, { replace = false } = {}) {
+  if (view === 'agents') {
+    if (!canUse('tecnologia', 'agentRead')) return navigate('overview', { replace });
+    if (state.view === 'tecnologia') { sectorNavigation.selectPanel(AGENT_OVERVIEW); return true; }
+    const target = viewUrl('agents');
+    if (replace) location.replace(target); else location.assign(target);
+    return false;
+  }
   const previousView = state.view;
   $('successWorkspace').querySelector('dialog[open]')?.close();
   const companyRoute = /^company-(\d{14})$/.exec(view);
@@ -786,6 +802,8 @@ function navigate(view, { replace = false } = {}) {
     clubMood: sector.id === 'rh' && canUse('rh', 'clubMoodRead'),
     dossier: Object.hasOwn(dossierWorkspaces, sector.id) && canUse(sector.id, 'dossierRead'),
     clientApp: sector.id === 'tecnologia' && canUse('tecnologia', 'clientAppManage'),
+    agentRead: sector.id === 'tecnologia' && canUse('tecnologia', 'agentRead'),
+    agentManage: sector.id === 'tecnologia' && canUse('tecnologia', 'agentManage'),
     notifications: sector.id === 'tecnologia' && canUse('tecnologia', 'smtpManage'),
     whatsapp: canUse(sector.id, 'whatsappRead'),
     onPanelChange: panel => {
@@ -1035,7 +1053,21 @@ function showCustomerSuccessPanel(panel) {
 
 }
 
+let technologyAgentPage, closeTechnologyAgents;
 function showTechnologyPanel(panel) {
+  const agentPage = canUse('tecnologia', 'agentRead') && (panel === AGENT_OVERVIEW || panel === AGENT_MANAGE && canUse('tecnologia', 'agentManage')) ? panel : null;
+  if (technologyAgentPage !== agentPage) {
+    closeTechnologyAgents?.();
+    closeTechnologyAgents = undefined;
+    const agentRoot = $('technologyAgents');
+    agentRoot.hidden = !agentPage;
+    technologyAgentPage = agentPage;
+    if (agentPage) closeTechnologyAgents = mountTechnologyAgents(agentRoot, {
+      page: agentPage, request, onAuthError: displayError, canManage: canUse('tecnologia', 'agentManage'),
+      navigate: value => sectorNavigation.selectPanel(value), onChange: () => { if (isAdmin()) void loadAgents().catch(displayError); },
+    });
+  }
+  if (agentPage) document.title = (agentPage === AGENT_MANAGE ? 'Gerenciar agentes' : 'Visão geral dos agentes') + ' | Tecnologia';
   const active = panel === 'notifications' && canUse('tecnologia', 'smtpManage');
   const overview = panel === 'overview';
   const appOpen = panel === 'app-cliente' && canUse('tecnologia', 'clientAppManage');
@@ -1045,7 +1077,7 @@ function showTechnologyPanel(panel) {
     document.title = 'APP Cliente | Tecnologia';
     cleanupTechClientApp ??= mountTechClientApp(appRoot, {request, openAccess: client => clientWizard.openAccess(client)});
   } else closeTechClientApp();
-  $('technologyHeading').hidden = active || appOpen;
+  $('technologyHeading').hidden = Boolean(agentPage) || active || appOpen;
   $('technologyOverview').hidden = !overview || !canUse('tecnologia', 'workItemRead');
   $('technologyRestricted').hidden = !overview || canUse('tecnologia', 'workItemRead');
   $('smtpShortcut').hidden = !overview || !canUse('tecnologia', 'smtpManage');
@@ -1727,7 +1759,7 @@ function renderUserGrants(user, target = $('userGrantOptions')) {
       if (action === 'clubMoodRead' && id !== 'rh') continue;
       if (action.startsWith('dossier') && !Object.hasOwn(dossierWorkspaces, id)) continue;
       if (action.startsWith('dossierFees') && id !== 'diretoria') continue;
-      if (['smtpManage', 'clientAppManage'].includes(action) && id !== 'tecnologia') continue;
+      if (['smtpManage', 'clientAppManage', 'agentRead', 'agentManage'].includes(action) && id !== 'tecnologia') continue;
       if (legacyModules.some(module => module.id === id) && /^(sectorTalk|whatsapp)/.test(action)) continue;
       const input = node('input');
       input.type = 'checkbox';

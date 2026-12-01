@@ -777,6 +777,12 @@ export class PlatformMySqlStore {
       assignments: parse(row.assignments, []), createdAt: sqlDate(row.created_at),
       lastSeenAt: sqlDate(row.server_time), queuedBatches: row.queued_batches }));
   }
+  async listZenJobs(assignments) {
+    const cnpjs = [...new Set(assignments.filter(item => item.enabled !== false && item.source === 'ZEN_EMPRESA').map(item => item.companyCnpj))];
+    if (!cnpjs.length) return [];
+    const active = await this.rows('SELECT cnpj FROM platform_companies WHERE active=1 AND cnpj IN (' + cnpjs.map(() => '?').join(',') + ') ORDER BY cnpj', cnpjs);
+    return active.map(row => ({ companyCnpj: row.cnpj, source: 'ZEN_EMPRESA', enabled: true }));
+  }
   async listAgentJobs(id) {
     const current = await this.findAgentById(id);
     if (!current?.active) return [];
@@ -788,7 +794,7 @@ export class PlatformMySqlStore {
     const byKey = new Map(checkpoints.map((item) => [`${item.company_cnpj}:${item.source}`, item.last_nsu]));
     return assignments.map((item) => ({ id: `${id}:${item.companyCnpj}:${item.source}`,
       companyCnpj: item.companyCnpj, source: item.source, startNsu: item.startNsu,
-      lastCommittedNsu: byKey.get(`${item.companyCnpj}:${item.source}`) ?? item.startNsu, enabled: true }));
+      lastCommittedNsu: byKey.get(`${item.companyCnpj}:${item.source}`) ?? item.startNsu, enabled: item.enabled !== false }));
   }
   async getCheckpoint(cnpj, source) {
     const row = await this.one('SELECT last_nsu FROM checkpoints WHERE company_cnpj = ? AND source = ?', [cnpj, source]);

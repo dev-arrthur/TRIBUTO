@@ -11,12 +11,14 @@ export function createQuestorAgentRouter({ store, clientSchedules } = {}) {
   return async ({ req, res, route, agent, assignedJobs, send, readJson }) => {
     if (!['/v1/agent/questor/jobs', '/v1/agent/questor/batches'].includes(route)) return false;
     if (!agent?.id) fail(401, 'UNAUTHORIZED', 'Agente não autenticado.');
+    if (agent.installationProfile === 'zen') fail(403, 'QUESTOR_PROFILE', 'Esta instalação consulta o cadastro de empresas no ZEN.');
     const query = new URL(req.url, 'http://localhost').searchParams;
     if (route.endsWith('/jobs')) {
       if (req.method !== 'GET') fail(405, 'QUESTOR_METHOD', 'Use GET para consultar os vínculos Questor.');
       if ([...query.keys()].some(key => !['provider', 'companyCnpj', 'source'].includes(key) || query.getAll(key).length !== 1) || query.getAll('provider').length !== 1 || !QUESTOR_PROVIDERS.has(query.get('provider'))) {
         fail(400, 'INVALID_QUESTOR_PROVIDER', 'Informe a origem Questor e somente os filtros permitidos.');
       }
+      if (agent.installationProfile && query.get('provider') !== 'desktop') fail(400, 'INVALID_QUESTOR_PROVIDER', 'Use a origem Desktop para a coleta de notas.');
       const scoped = query.has('companyCnpj') || query.has('source');
       if (scoped && (!/^\d{14}$/.test(query.get('companyCnpj') || '') || !QUESTOR_MODELS.has(query.get('source')))) {
         fail(400, 'INVALID_QUESTOR_QUERY', 'Informe companyCnpj e source juntos para consultar um vínculo.');
@@ -28,7 +30,9 @@ export function createQuestorAgentRouter({ store, clientSchedules } = {}) {
     }
     if (req.method !== 'POST') fail(405, 'QUESTOR_METHOD', 'Use POST para sincronizar os metadados Questor.');
     if ([...query.keys()].length) fail(400, 'INVALID_QUESTOR_QUERY', 'O recebimento de lotes Questor não utiliza filtros.');
-    const receipt = await store.commitBatch(agent.id, await readJson(req, 1_000_000));
+    const batch = await readJson(req, 1_000_000);
+    if (agent.installationProfile && batch?.provider !== 'desktop') fail(400, 'INVALID_QUESTOR_PROVIDER', 'Use a origem Desktop para a coleta de notas.');
+    const receipt = await store.commitBatch(agent.id, batch);
     const { existed, ...ack } = receipt;
     send(res, existed ? 200 : 201, ack);
     return true;

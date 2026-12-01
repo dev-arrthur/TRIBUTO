@@ -9,10 +9,17 @@ O conector preparado nesta versão lê consultas do Questor Desktop pela API **n
 | Produto | Contrato confirmado | Aplicação nesta versão |
 | --- | --- | --- |
 | Desktop / nWeb | Catálogo de consultas, descrição dos parâmetros e consulta paginada com filtro. | Adaptador de leitura, descoberta e mapeamento explícito dos campos da consulta fiscal real. |
-| Novo ZEN / Q-Drive | As operações públicas `POST /api/v2/QDrive/DocumentosFiscais/Importar` e `POST /api/v2/QDrive/Nfse/Importar` recebem arquivos para o ZEN. | Não são usadas para baixar notas. O modo de leitura `zen` permanece indisponível até existir um contrato de exportação comprovado. |
+| Novo ZEN / Gerenciador de Empresas | A consulta autenticada `GET /api/v2/Empresas` aceita o filtro `InscricaoFederal`. | O agente Novo ZEN verifica os CNPJs atribuídos e registra o resultado de cada consulta no painel de Tecnologia. |
+| Novo ZEN / Q-Drive | As operações públicas `POST /api/v2/QDrive/DocumentosFiscais/Importar` e `POST /api/v2/QDrive/Nfse/Importar` recebem arquivos para o ZEN. | A coleta fiscal do TRIBUTO usa consultas homologadas do Desktop/nWeb. |
 | ZEN legado | A página oficial aponta para uma coleção Postman. | A coleção recusou acesso deste ambiente. Seus endpoints de leitura não foram presumidos. |
 
 As consultas genéricas do nWeb não comprovam, por si, que todos os XMLs estejam disponíveis. A cobertura depende das rotinas, dos filtros e dos dados existentes no Questor. Não foram implementados emissão, manifestação, cancelamento, importação no Questor ou execução de processos. Os arquivos XML/PDF completos não são enviados nem arquivados por este conector; o painel recebe somente os campos fiscais permitidos.
+
+## Verificar CNPJs no Novo ZEN pelo agente Python
+
+Em **Tecnologia → Agentes**, escolha o perfil **Novo ZEN**, atribua as empresas e baixe o pacote desse agente. No servidor Windows, extraia o ZIP e execute `Iniciar.cmd configurar-zen`. Informe a origem HTTPS da API v2 confirmada para o escritório e o JWT de acesso no campo oculto. A página `/empresa/inicio` é o endereço informado para acesso pelo navegador. Confirme com a Questor a geração do produto e a origem da API antes de informar a credencial.
+
+Execute `Iniciar.cmd` e acompanhe a ativação do agente no painel. A cada ciclo ele consulta cada CNPJ atribuído e verifica se a resposta identifica exatamente uma empresa com a mesma inscrição. O histórico distingue cadastro confirmado, cadastro ausente ou ambíguo, divergência de CNPJ, falha de autenticação e indisponibilidade da API. O painel recebe o CNPJ, o resultado e a contagem de cadastros confirmados. Quando o JWT expirar, obtenha uma nova credencial autorizada e repita `Iniciar.cmd configurar-zen` na mesma conta Windows.
 
 ## 1. Descobrir a instalação real
 
@@ -70,7 +77,9 @@ NFS-e municipal sem chave nacional exige `providerDocumentId`, CNPJ do prestador
 
 ## 3. Instalar e validar o agente
 
-No TRIBUTO, cadastre um agente e atribua os CNPJs/modelos que ele poderá sincronizar. Copie o token exibido uma única vez. No servidor Windows com Node.js 20 ou superior, abra o PowerShell como administrador e execute:
+Para o pacote Python, use **Tecnologia → Agentes → Gerenciar → Baixar** e conclua a [instalação pelo painel](AGENT.md). A seguir está o procedimento do coletor anterior em Node.js, para instalações que já usam o token desse transporte.
+
+No servidor Windows com Node.js 20 ou superior, abra o PowerShell como administrador e execute:
 
 ```powershell
 .\scripts\windows\Install-TributoAgent.ps1 `
@@ -94,7 +103,7 @@ O novo transporte usa recibos e cursores próprios, sem transformar paginação 
 | --- | --- | --- |
 | CNDs e FGTS | Webhook do Novo ZEN ao cadastrar/capturar certidões. | Validade, situação, protocolo, PDF e alertas por CNPJ. Pode substituir essas fontes do GOB após homologação. |
 | Caixa Postal | Webhook do Novo ZEN ao consultar mensagens, com destinatário/CNPJ e leitura. | Avisos, assuntos, datas e acompanhamento da equipe. Pode substituir a fonte equivalente do GOB após homologação. |
-| Cadastro | Consulta de empresas do Novo ZEN. | Conferência de CNPJ, código Questor, IE/IM, CNAE e regime, sem sobrepor cadastro local sem revisão. |
+| Cadastro | O agente Novo ZEN já verifica a existência do CNPJ atribuído. | Ampliar a conferência para código Questor, IE/IM, CNAE e regime mediante revisão. |
 | Conferência fiscal | Consultas fiscais homologadas do Desktop e notas armazenadas. | Comparação de recebidas/escrituradas, cancelamentos, valores por competência e participantes. |
 | DCTFWeb, Simples e demais obrigações | Recursos do produto e integrações específicas, conforme contratação. | Exigir contrato de leitura/retorno comprovado antes de substituir a consulta GOB correspondente. |
 
@@ -105,6 +114,7 @@ Os webhooks acima são possibilidades documentadas; eles não estão ativados po
 - [nWeb: primeiros passos](https://docs.questor.com.br/pt-br/Produtos/Integracoes/SYN-Privado/nWeb/Primeiros-Passos)
 - [nWeb: consultar telas](https://docs.questor.com.br/pt-br/Produtos/Integracoes/SYN-Privado/nWeb/Consultar-Telas)
 - [nWeb: exportação](https://docs.questor.com.br/pt-br/Produtos/Integracoes/SYN-Privado/nWeb/Exportacao)
-- [Contrato público Novo ZEN](https://83b03guvrf.apidog.io/llms.txt)
+- [Consultar empresas na API do Novo ZEN](https://83b03guvrf.apidog.io/consulta-informa%C3%A7%C3%B5es-sobre-as-empresas-com-base-nos-filtros-fornecidos-21860129e0)
+- [Autenticação na API do Novo ZEN](https://83b03guvrf.apidog.io/realiza-o-login-de-um-usu%C3%A1rio-na-api-utilizando-e-mail-e-senha-21860125e0)
 - [Webhook de CND](https://docs.questor.com.br/pt-br/Produtos/Questor_NovoZen/sincronizacoes-integracoes/documentacao-api/webhooks-cnd)
 - [Webhook de Caixa Postal](https://docs.questor.com.br/pt-br/Produtos/Questor_NovoZen/sincronizacoes-integracoes/documentacao-api/webhooks-cax-postal)

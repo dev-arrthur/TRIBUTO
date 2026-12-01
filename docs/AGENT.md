@@ -1,5 +1,17 @@
 # Agente Windows do TRIBUTO
 
+## Instalar o agente Python pelo módulo Tecnologia
+
+Abra **Tecnologia → Agentes → Gerenciar**. O painel oferece dois agentes iniciais, **Questor Desktop · Servidor local** e **Questor ZEN · Cadastro de empresas**. Abra as informações de cada agente, confira seus vínculos e atribua somente as empresas e fontes que ele deverá consultar.
+
+Em **Baixar**, o TRIBUTO gera um ZIP daquela instalação. Extraia-o em uma pasta permanente no Windows com Python 3.10 ou superior e execute `Iniciar.cmd` dentro de 20 minutos. Se outro pacote for baixado ou os vínculos forem alterados antes da ativação, baixe novamente. O endereço da Central e o identificador do agente já vêm preenchidos. A credencial da instalação é gerada no computador. O arquivo `LEIA-ME.txt` traz os comandos para configurar o Questor e para iniciar automaticamente no logon da conta Windows.
+
+No Desktop, use `Iniciar.cmd configurar` para o TokenApi e `Iniciar.cmd diagnosticar` para identificar as consultas de leitura disponíveis no nWeb. No ZEN, use `Iniciar.cmd configurar-zen` com a origem da API v2 e o JWT do escritório. A [configuração do Questor](QUESTOR.md) detalha os vínculos e os campos de cada integração.
+
+Em **Agentes → Visão Geral**, selecione a frota ou um agente e o período. A disponibilidade começa no primeiro contato e registra as interrupções. A média considera os agentes com tempo observado. Em **Informações**, o histórico mostra empresa, fonte, horário e resultado das consultas registradas. **Excluir** revoga as instalações vinculadas e retira o agente da lista operacional. A revogação preserva os eventos já registrados.
+
+## Coletor anterior em Node.js
+
 O agente também possui integração de leitura com o Questor Desktop/nWeb, com fila e cursores próprios. Consulte [configuração e troca da origem das notas](QUESTOR.md). O cadastro precisa selecionar a origem Questor e habilitar os horários dos modelos; a descoberta das consultas reais da instalação precede a migração.
 
 O agente Node.js roda no servidor do escritório e abre conexões HTTPS de saída para a Central. Ele comunica sua disponibilidade, recebe os vínculos autorizados e transmite metadados fiscais preparados localmente. Com o [conector ADN configurado](ADN.md), também consulta automaticamente as NFS-e dos CNPJs habilitados, na janela de coleta de cada empresa.

@@ -1,6 +1,7 @@
 import { assertClientVisible, assertVisibilityMember, visibilitySchemas, visibleIdentity } from './visibility.mjs';
 import { randomUUID } from 'node:crypto';
-import { ApiError, sha256 } from '../api/validation.mjs';
+import { lockAgentAssignment } from '../api/agent-scope.mjs';
+import { ApiError, CONSULTATION_CATEGORIES, sha256 } from '../api/validation.mjs';
 import { responsibilitySchema } from './directory-admin.mjs';
 import { clientFields, normalizeGobSchedule } from './profile-fields.mjs';
 
@@ -153,12 +154,16 @@ export class ClientMySqlStore {
       ' ORDER BY name,id LIMIT ? OFFSET ?', [...params, limit, offset]);
   }
 
-  async commitConsultation(agentId, snapshot) {
+  async commitConsultation(agentId, snapshot, { requireRegisteredAgent = false } = {}) {
     const { companyCnpj, category, source, collectedAt, items } = snapshot;
     const digest = sha256(JSON.stringify(snapshot));
     return this.platformStore.transaction(async connection => {
       // The company row exists even before the first snapshot and serializes concurrent writers.
       const [[company]] = await connection.execute('SELECT active FROM platform_companies WHERE cnpj=? FOR UPDATE', [companyCnpj]);
+      if (requireRegisteredAgent) {
+        const jobSource = Object.keys(CONSULTATION_CATEGORIES).find(key => CONSULTATION_CATEGORIES[key] === category);
+        await lockAgentAssignment(connection, agentId, companyCnpj, jobSource);
+      }
       if (!company || !Number(company.active)) throw new ApiError(403, 'COMPANY_INACTIVE', 'A coleta exige uma empresa ativa.');
       const [[prior]] = await connection.execute(`SELECT observed_at,digest FROM platform_client_collected_consultations
         WHERE company_cnpj=? AND category=? FOR UPDATE`, [companyCnpj, category]);
@@ -176,6 +181,7 @@ export class ClientMySqlStore {
         ON DUPLICATE KEY UPDATE provider_name=VALUES(provider_name),observed_at=VALUES(observed_at),
         received_at=VALUES(received_at),agent_id=VALUES(agent_id),digest=VALUES(digest),items_json=VALUES(items_json)`,
       [companyCnpj, category, source, new Date(collectedAt), new Date(), agentId, digest, JSON.stringify(items)]);
+      if (this.agentMonitor) await this.agentMonitor.recordConsultation(connection, agentId, digest, snapshot);
       return { result: 'stored', digest };
     });
   }

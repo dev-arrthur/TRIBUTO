@@ -308,7 +308,7 @@ async function validateTaskAssignee(store, assigneeId, module, companyCnpj) {
   }
 }
 
-export function createPlatformRouter({ store, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, maxhubObjectives, maxhubAssessments, clientAdmin, fiscalReader, gob, questor, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
+export function createPlatformRouter({ store, agentPackages, agentManagement, agentMonitoring, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, maxhubObjectives, maxhubAssessments, clientAdmin, fiscalReader, gob, questor, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
   function loginKey(req, address) { return sha256(`${req.socket.remoteAddress || 'unknown'}:${address}`); }
   async function startSession(res, user, rememberMe = false) {
     const token = newSecret();
@@ -359,6 +359,17 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       if (!auth) fail(401, 'UNAUTHORIZED', 'Entre para continuar');
       const { user, session } = auth;
       if (req.method !== 'GET' && req.method !== 'HEAD') requireCsrf(req, session);
+      if (route === '/technology/agents' || route.startsWith('/technology/agents/')) {
+        const context = { req, res, route, user, send, readBody: body };
+        if (agentMonitoring && req.method === 'GET' && ['/technology/agents', '/technology/agents/monitor', '/technology/agents/monitor/history'].includes(route)) {
+          return await agentMonitoring(context);
+        }
+        if (agentPackages && req.method === 'POST' && /^\/technology\/agents\/[0-9a-f-]{36}\/package$/i.test(route)) {
+          return await agentPackages.handlePlatform(context);
+        }
+        if (agentManagement && await agentManagement(context)) return true;
+        fail(404, 'NOT_FOUND', 'Recurso de agentes indisponível.');
+      }
       if (req.method === 'GET' && route === '/cep') {
         requireAdmin(user);
         const cep = new URL(req.url, 'http://localhost').searchParams.get('cep');
@@ -618,6 +629,8 @@ export function createPlatformRouter({ store, chat, whatsapp, club, crm, people,
       const agentMatch = /^\/agents\/([a-f0-9-]{36})\/revoke$/.exec(route);
       if (req.method === 'POST' && agentMatch) {
         requireAdmin(user);
+        if (agentManagement && await agentManagement({ req: { method: 'DELETE' }, res, user, send,
+          route: '/technology/agents/' + agentMatch[1], readBody: body })) return;
         if (user.hiddenCompanyCnpjs?.length) {
           const target = await store.findAgentById(agentMatch[1]);
           if (!target || !target.assignments.every(item => canAccessCompany(user, item.companyCnpj))) fail(404, 'NOT_FOUND', 'Agente não encontrado ou já revogado');

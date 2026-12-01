@@ -7,6 +7,7 @@ for (const file of ['../web/index.html', '../web/styles.css', '../web/app.js', '
   '../web/maxhub.js', '../web/maxhub.css', '../web/maxhub-social.js', '../web/maxhub-social.css', '../web/maxhub-people.js', '../web/maxhub-people.css',
   '../web/virtual-assistant.js', '../web/virtual-assistant.css', '../web/company-directory.js', '../web/company-visibility.js', '../web/company-fiscal.js', '../web/fiscal-dashboard.js',
   '../web/fiscal-navigation.js', '../web/fiscal-area.js', '../web/fiscal-company-workspace.js', '../web/fiscal-360.js', '../web/fiscal-360.css', '../web/gob-fiscal.js', '../web/gob-fiscal.css', '../web/company-consultations.js', '../web/company-consultations.css', '../web/tech-client.js', '../web/client-registration.js', '../web/client-wizard.js', '../web/client-wizard.css', '../web/client-portal.html', '../web/client-portal.js', '../web/client-portal.css', '../web/client-modules.js',
+  '../web/technology-agents.js', '../web/technology-agents.css',
   '../web/support-tickets.js', '../web/support-tickets.css',
   '../web/dossier-form.js', '../web/dossier.js', '../web/dossier.css', '../web/dossier-public.html', '../web/dossier-public.js', '../web/smtp-notifications.js', '../web/smtp-notifications.css',
   '../web/feedback-analytics.js', '../web/feedback-analytics.css',

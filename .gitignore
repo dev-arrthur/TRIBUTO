@@ -9,3 +9,5 @@ coverage/
 *.p12
 *.pem
 *.key
+__pycache__/
+*.pyc

@@ -25,6 +25,9 @@ import { createMarketingCrmRouter } from '../marketing/crm-routes.mjs';
 import { readCrmMailConfig, startCrmDelivery } from '../marketing/delivery.mjs';
 import { createPublicCrmRouter } from '../marketing/public-crm.mjs';
 import { PeopleMySqlStore } from '../people/mysql-store.mjs';
+import { AgentPackages } from '../integrations/agent-packages.mjs';
+import { AgentMonitorStore, createAgentMonitorRouter } from '../integrations/agent-monitor.mjs';
+import { createAgentManagementRouter } from '../integrations/agent-management.mjs';
 import { createPeopleRouter } from '../people/routes.mjs';
 import { ObjectiveStore, createObjectiveRouter } from '../maxhub/objectives.mjs';
 import { MaxHubAssessmentStore, createMaxHubAssessmentRouter } from '../maxhub/assessments.mjs';
@@ -70,6 +73,11 @@ const workspaceStore = new ClientWorkspaceStore(platformStore);
 const certificates = new ClientCertificateStore(store.pool);
 const accessStore = new ClientAccessStore(platformStore);
 await Promise.all([workspaceStore.initialize(), clients.initialize(), certificates.initialize(), accessStore.initialize()]);
+const agentPackages = new AgentPackages(platformStore);
+await agentPackages.initialize();
+const agentMonitor = new AgentMonitorStore(platformStore);
+await agentMonitor.initialize();
+clients.agentMonitor = agentMonitor;
 store.centralAdnEnabled = certificates.configured;
 const adnCollection = new AdnCollectionService({ platformStore, transport: store, certificates, collectPage: collectCertificatePage });
 await adnCollection.initialize();
@@ -120,14 +128,14 @@ await whatsappWorkspace.initialize();
 const bridge = baileysConfig ? createBaileysBridge({ config: baileysConfig, store: whatsappStore, pool: store.pool }) : null;
 if (bridge) await bridge.initialize();
 const whatsapp = createWhatsAppService({ config: whatsappConfig, store: whatsappStore, bridge, workspace: whatsappWorkspace });
-const platformRouter = createPlatformRouter({ store: platformStore, chat, whatsapp, club: createClubRouter(clubStore),
+const platformRouter = createPlatformRouter({ agentPackages, agentManagement: createAgentManagementRouter(platformStore), agentMonitoring: createAgentMonitorRouter(agentMonitor), store: platformStore, chat, whatsapp, club: createClubRouter(clubStore),
   crm: createMarketingCrmRouter(marketingCrmStore), people: createPeopleRouter(peopleStore),
   maxhubObjectives: createObjectiveRouter(objectives), maxhubAssessments: createMaxHubAssessmentRouter(assessments),
   maxhubCore: createMaxHubCoreRouter(maxhubCore), maxhubFeed: createMaxHubFeedRouter(maxhubFeed),
   bootstrapTokenSha256, secureCookies, clientAdmin, fiscalReader: createFiscalReader({ clients, certificates, store: platformStore, adnCollection, questor }),
   questor: createQuestorPlatformRouter({ store: questor, clients }),
   gob: createGobRouter({ clients, service: gobService, collection: gobCollection }), dossierRouter, smtpNotifications, support: createSupportRouter(supportStore) });
-const server = createApiServer({ store, consultationStore: clients, agentRegistry: platformStore, platformRouter, whatsapp,
+const server = createApiServer({ agentMonitor, agentPackages, store, consultationStore: clients, agentRegistry: platformStore, platformRouter, whatsapp,
   questorAgent: createQuestorAgentRouter({ store: questor, clientSchedules: documents => clients.collectionSchedules(documents) }),
   publicCrm: createPublicCrmRouter(marketingCrmStore, crmMail), clientPortal, publicDossier, bioStore:maxhubCore,
   centralAdnCompanies: documents => adnCollection.centralCompanies(documents),

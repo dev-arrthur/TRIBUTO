@@ -1,3 +1,4 @@
+import { AGENT_OVERVIEW, AGENT_MANAGE } from './technology-agents.js';
 import { getSectorWhatsAppUnread, mountSectorWhatsApp } from './sector-whatsapp.js';
 import { setWhatsAppNotification } from './portal.js';
 import { rhNavigation } from './maxhub-navigation.js';
@@ -45,7 +46,11 @@ function sectionOptions(sector) {
   if (sector.notifications) options.push({ id: 'notifications', label: 'Notificações e envios' });
   if (sector.admin && sector.id === 'tecnologia') {
     options.push({ id: 'users', label: 'Equipe e acessos', href: '/home#users' });
-    options.push({ id: 'agents', label: 'Agentes de coleta', href: '/home#agents' });
+
+  }
+  if (sector.id === 'tecnologia' && sector.agentRead) {
+    options.push({ heading:true, divider:true, label:'AGENTES' }, { id: AGENT_OVERVIEW, label:'Visão Geral', icon:'broadcast' });
+    if (sector.agentManage) options.push({ id: AGENT_MANAGE, label:'Gerenciar', icon:'sliders' });
   }
   return options;
 }

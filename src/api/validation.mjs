@@ -95,7 +95,10 @@ export function validateHeartbeat(body) {
   const hostname = required(body.hostname, typeof body.hostname === 'string' && body.hostname.length >= 1 && body.hostname.length <= 100, 'hostname');
   const version = required(body.version, typeof body.version === 'string' && body.version.length >= 1 && body.version.length <= 30, 'version');
   const queuedBatches = required(body.queuedBatches, Number.isSafeInteger(body.queuedBatches) && body.queuedBatches >= 0 && body.queuedBatches <= 1_000_000, 'queuedBatches');
-  return { hostname, version, queuedBatches };
+  if (body.processUptimeSeconds === undefined) return { hostname, version, queuedBatches };
+  const processUptimeSeconds = required(body.processUptimeSeconds,
+    Number.isSafeInteger(body.processUptimeSeconds) && body.processUptimeSeconds >= 0, 'processUptimeSeconds');
+  return { hostname, version, queuedBatches, processUptimeSeconds };
 }
 
 export function validateConfig(agents, jobs) {
