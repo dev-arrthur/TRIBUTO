@@ -112,7 +112,7 @@ function pager(onPrevious, onNext) {
   };
 }
 
-function recordCard(record, index) {
+function recordCard(record, index, data) {
   const fields = safeFields(record);
   const card = element('details', 'gob-record');
   const summary = element('summary');
@@ -131,13 +131,21 @@ function recordCard(record, index) {
     preview.append(fact);
   }
   const details = element('dl', 'gob-record-fields');
+  const company = record?.company || data?.company || {};
+  const identity = element('p', 'gob-record-company');
+  if (company.name) identity.append(element('strong', '', company.name));
+  const link = record?.link || data?.link;
+  const document = link?.document || company.document;
+  if (document) identity.append(element('span', '', 'CNPJ / CPF · ' + documentLabel(document)));
+  if (link?.verified === true) identity.append(element('small', '', 'Vínculo com a empresa confirmado'));
+  else identity.append(element('small', '', 'Empresa selecionada nesta consulta'));
   for (const field of fields) {
     const pair = element('div');
     pair.append(element('dt', '', field.label), element('dd', '', valueLabel(field.value)));
     details.append(pair);
   }
   if (!fields.length) details.append(element('p', '', 'Este registro não possui campos disponíveis para exibição.'));
-  summary.append(summaryHeading, preview);
+  summary.append(summaryHeading, identity, preview);
   card.append(summary, details);
   return card;
 }
@@ -182,10 +190,10 @@ export function mountGobFiscal(root, { key, panel = 'overview', request, onUnaut
     if (!records.length) {
       list.append(feedback(q ? 'Nenhum resultado nesta página' : 'Nenhum registro retornado', q
         ? 'Tente outro termo ou consulte outra página.' : 'O GOB não retornou registros para esta consulta. Esse resultado não confirma a regularidade da empresa.'));
-    } else for (const record of records) list.append(recordCard(record, (page - 1) * pageSize + currentRecords.indexOf(record) + 1));
+    } else for (const record of records) list.append(recordCard(record, (page - 1) * pageSize + currentRecords.indexOf(record) + 1, currentData));
     const total = typeof currentData?.total === 'number' ? currentData.total : null;
     result.textContent = q ? `${number.format(records.length)} de ${number.format(currentRecords.length)} registros nesta página.`
-      : total !== null ? `${number.format(total)} ${total === 1 ? 'registro retornado' : 'registros retornados'} pelo GOB.`
+      : total !== null ? `${number.format(total)} ${total === 1 ? 'registro disponível' : 'registros disponíveis'} nesta consulta.`
         : `${number.format(currentRecords.length)} ${currentRecords.length === 1 ? 'registro nesta página' : 'registros nesta página'}.`;
   }
 
@@ -230,8 +238,15 @@ export function mountGobFiscal(root, { key, panel = 'overview', request, onUnaut
       if (closed || active.signal.aborted) return;
       currentData = data;
       source.dataset.configured = String(data.configured === true);
-      queried.textContent = data.status === 'success' && data.available !== false && data.queriedAt
-        ? 'Consultado em ' + dateLabel(data.queriedAt) : 'Consulta não concluída';
+      const observedAt = data.collectedAt || data.queriedAt;
+      queried.textContent = data.status === 'success' && data.available !== false && observedAt
+        ? (data.cached ? 'Coletado em ' : 'Consultado em ') + dateLabel(observedAt) : 'Consulta não concluída';
+      if (data.status === 'success' && data.available !== false) {
+        if (data.cached && data.complete === true) queried.textContent += ' · Coleta completa salva';
+        else if (data.cached && data.complete === false) queried.textContent += ' · Coleta ainda parcial';
+        else if (data.complete === false) queried.textContent += ' · Consulta ao vivo; coleta completa ainda não concluída';
+        if (data.stale) queried.textContent += ' · Últimos dados preservados; atualização pendente';
+      }
       header.querySelector('h2').textContent = data.panel?.label || panelLabel(panel);
       if (data.company?.name) header.querySelector('p').textContent = [data.company.name, documentLabel(data.company.document)].filter(Boolean).join(' · ');
       const status = data.configured === false ? 'not_configured' : data.status;
@@ -267,8 +282,12 @@ export function mountGobFiscal(root, { key, panel = 'overview', request, onUnaut
       }
     }
   }
+  const onCollected = event => { if (!closed && event.detail?.key === key) void load(); };
+  document.addEventListener?.('gob:collected', onCollected);
   void load();
-  return () => { closed = true; controller?.abort(); root.replaceChildren(); };
+  return () => {
+    closed = true; controller?.abort(); document.removeEventListener?.('gob:collected', onCollected); root.replaceChildren();
+  };
 }
 
 export function mountGobFiscalPortfolio(root, { panel = 'overview', request, fiscalCompanyUrl, onUnauthorized }) {
@@ -345,4 +364,202 @@ export function mountGobFiscalPortfolio(root, { panel = 'overview', request, fis
   }
   load();
   return () => { closed = true; clearTimeout(timer); controller?.abort(); root.replaceChildren(); };
+}
+
+const collectionStates = {
+  idle: 'Aguardando a primeira coleta', queued: 'Coleta na fila', running: 'Coletando dados',
+  waiting: 'Coleta em andamento', completed: 'Coleta concluída', partial: 'Coleta parcial',
+  failed: 'Coleta não concluída', cancelled: 'Coleta automática desativada', not_configured: 'Integração aguardando configuração',
+};
+const inCollection = status => ['queued', 'running', 'waiting'].includes(status);
+const collectionRevision = data => JSON.stringify([data?.lastCompletedAt || null, data?.lastAttemptAt || null,
+  (Array.isArray(data?.sections) ? data.sections : []).map(section => [section.entity, section.collectedAt || null, section.complete, section.total])]);
+
+export function gobScheduleLabel(schedule) {
+  if (!schedule?.enabled) return 'Somente coleta manual';
+  if (schedule.frequency === 'hourly') return 'A cada hora';
+  if (schedule.frequency === '6h') return 'A cada 6 horas';
+  if (schedule.frequency === '12h') return 'A cada 12 horas';
+  return 'Diariamente às ' + (schedule.time || '06:00') + ' · Brasília';
+}
+
+export function mountGobCollectionStatus(root, { key, request, onUnauthorized, onUpdated }) {
+  let disposed = false, active, timer, lastData, initialOpenChecked = false;
+  const shell = element('section', 'gob-collection surface');
+  shell.setAttribute('aria-label', 'Coleta automática do GOB');
+  const header = element('header', 'gob-collection-heading');
+  const copy = element('div');
+  const state = element('span', 'gob-collection-state', 'Consultando coleta…');
+  state.setAttribute('role', 'status');
+  copy.append(element('h2', '', 'Coleta e vínculo com a empresa'), state);
+  const actions = element('div', 'gob-collection-actions');
+  const check = button('Verificar coleta', () => void load());
+  const collect = button('Coletar agora', () => void queue('manual'));
+  collect.hidden = true;
+  actions.append(check, collect);
+  header.append(copy, actions);
+  const identity = element('p', 'gob-collection-company');
+  const facts = element('dl', 'gob-collection-facts');
+  const progress = element('div', 'gob-collection-progress');
+  const progressNote = element('p');
+  const bar = element('progress');
+  bar.setAttribute('aria-label', 'Progresso das áreas da coleta');
+  progress.append(progressNote, bar);
+  progress.hidden = true;
+  const message = element('p', 'gob-collection-note');
+  const sections = element('details', 'gob-collection-sections');
+  sections.append(element('summary', '', 'Conferir todas as áreas da coleta'));
+  const sectionList = element('div', 'gob-collection-section-list');
+  sections.append(sectionList);
+  sections.hidden = true;
+  shell.append(header, identity, facts, progress, message, sections);
+  root.replaceChildren(shell);
+
+  function pair(label, value) {
+    const entry = element('div');
+    entry.append(element('dt', '', label), element('dd', '', value));
+    facts.append(entry);
+  }
+
+  function schedulePoll(data) {
+    clearTimeout(timer);
+    if (disposed || document.hidden === true || data?.configured === false) return;
+    timer = setTimeout(() => void load(), inCollection(data?.status) ? 5000 : 30000);
+    timer?.unref?.();
+  }
+
+  function render(data) {
+    const status = data.configured === false ? 'not_configured' : data.status || 'idle';
+    state.textContent = collectionStates[status] || 'Estado da coleta não confirmado';
+    state.dataset.state = status;
+    const company = data.company || {};
+    const document = data.link?.document || company.document;
+    identity.textContent = [company.name, document && 'CNPJ / CPF ' + documentLabel(document),
+      data.link?.verified === true ? 'Vínculo GOB confirmado' : 'Vínculo GOB aguardando confirmação'].filter(Boolean).join(' · ');
+    facts.replaceChildren();
+    pair('Periodicidade', gobScheduleLabel(data.schedule));
+    pair('Ao abrir a empresa', !data.schedule?.enabled ? 'Atualização automática desativada'
+      : data.schedule.onOpen ? 'Atualiza quando os dados estiverem vencidos' : 'Segue a programação de coleta');
+    pair('Última tentativa', data.lastAttemptAt ? dateLabel(data.lastAttemptAt) : 'Ainda não iniciada');
+    pair('Última coleta concluída', data.lastCompletedAt ? dateLabel(data.lastCompletedAt) : 'Nenhuma coleta completa confirmada');
+    pair('Próxima coleta', !data.schedule?.enabled ? 'Sob solicitação' : data.nextRunAt ? dateLabel(data.nextRunAt) : 'Aguardando programação');
+    collect.hidden = data.canCollect !== true;
+    collect.disabled = data.configured === false || inCollection(status);
+    const total = Number(data.progress?.sectionsTotal);
+    const completed = Number(data.progress?.sectionIndex);
+    progress.hidden = !(Number.isFinite(total) && total > 0);
+    if (!progress.hidden) {
+      bar.max = total;
+      bar.value = Number.isFinite(completed) ? Math.max(0, Math.min(total, completed)) : 0;
+      const records = data.progress?.recordsCollected == null ? NaN : Number(data.progress.recordsCollected);
+      progressNote.textContent = `${number.format(bar.value)} de ${number.format(total)} áreas percorridas`
+        + (Number.isFinite(records) ? ` · ${number.format(records)} registros coletados` : '');
+    }
+    const entries = Array.isArray(data.sections) ? data.sections : [];
+    sections.hidden = entries.length === 0;
+    sectionList.replaceChildren();
+    for (const entry of entries) {
+      const row = element('article', 'gob-collection-section');
+      const label = element('div');
+      label.append(element('strong', '', entry.label || entry.entity || 'Área fiscal'),
+        element('small', '', entry.collectedAt ? 'Última coleta · ' + dateLabel(entry.collectedAt) : 'Sem coleta completa confirmada'));
+      const result = element('span', 'gob-collection-section-state');
+      result.textContent = entry.complete === true ? (entry.total != null && Number.isFinite(Number(entry.total))
+        ? `${number.format(Number(entry.total))} registros · última coleta completa` : 'Última coleta completa')
+        + (entry.status === 'stale' || entry.lastError ? ' · atualização pendente' : '')
+        : entry.status === 'running' ? 'Em coleta' : entry.status === 'failed' ? 'Atualização pendente'
+          : entry.status === 'partial' ? 'Parcial' : 'Aguardando coleta';
+      row.append(label, result);
+      sectionList.append(row);
+    }
+    message.textContent = status === 'completed'
+      ? 'Os registros de todas as áreas confirmadas estão salvos e vinculados ao documento desta empresa.'
+      : status === 'partial' ? 'Algumas áreas ainda precisam de atualização. Os últimos dados completos de cada área foram preservados.'
+        : status === 'failed' ? 'A última coleta não foi concluída. Os dados já confirmados permanecem disponíveis para consulta.'
+          : inCollection(status) ? 'A coleta percorre todas as páginas disponíveis de cada área. Você pode continuar usando o sistema.'
+            : status === 'not_configured' ? 'O acesso ao GOB precisa ser configurado pelo administrador.'
+              : 'As consultas são vinculadas pelo documento completo. Nenhum resultado é associado apenas pelo nome da empresa.';
+  }
+
+  function accept(data) {
+    if (disposed) return;
+    const previous = lastData;
+    lastData = data;
+    render(data);
+    if (previous && ['completed', 'partial'].includes(data.status)
+      && (inCollection(previous.status) || collectionRevision(data) !== collectionRevision(previous))) {
+      if (typeof document.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        document.dispatchEvent(new CustomEvent('gob:collected', { detail: { key, completedAt: data.lastCompletedAt || null } }));
+      }
+      onUpdated?.(data);
+    }
+    schedulePoll(data);
+  }
+
+  async function queue(reason) {
+    if (disposed || !key) return;
+    clearTimeout(timer);
+    active?.abort();
+    const controller = active = new AbortController();
+    collect.disabled = check.disabled = true;
+    try {
+      const data = await request('/fiscal/gob/companies/' + encodeURIComponent(key) + '/collect', {
+        method: 'POST', body: { reason }, signal: controller.signal,
+      });
+      if (disposed || controller.signal.aborted) return;
+      accept(data);
+    } catch (error) {
+      if (disposed || controller.signal.aborted) return;
+      if (error.status === 401) onUnauthorized?.(error);
+      message.textContent = error.status === 403 ? 'Seu acesso não permite iniciar esta coleta.'
+        : providerMessages[error.code] || 'Não foi possível iniciar a coleta. Verifique o estado e tente novamente.';
+      schedulePoll(lastData);
+    } finally {
+      if (!disposed && active === controller && !controller.signal.aborted) {
+        check.disabled = false;
+        collect.disabled = lastData?.configured === false || inCollection(lastData?.status);
+      }
+    }
+  }
+
+  async function load() {
+    if (disposed || !key || document.hidden === true) return;
+    clearTimeout(timer);
+    active?.abort();
+    const controller = active = new AbortController();
+    check.disabled = true;
+    try {
+      const data = await request('/fiscal/gob/companies/' + encodeURIComponent(key) + '/collection', { signal: controller.signal });
+      if (disposed || controller.signal.aborted) return;
+      accept(data);
+      if (!initialOpenChecked) {
+        initialOpenChecked = true;
+        const completedAt = Date.parse(data.lastCompletedAt || '');
+        if (data.configured && data.schedule?.enabled && data.schedule.onOpen && !inCollection(data.status)
+          && (!Number.isFinite(completedAt) || Date.now() - completedAt >= 3600000)) {
+          void queue('open');
+        }
+      }
+    } catch (error) {
+      if (disposed || controller.signal.aborted) return;
+      if (error.status === 401) onUnauthorized?.(error);
+      state.textContent = 'Estado da coleta indisponível';
+      message.textContent = 'Não foi possível verificar a coleta. As outras consultas continuam disponíveis.';
+      collect.hidden = lastData?.canCollect !== true;
+      schedulePoll(lastData);
+    } finally {
+      if (!disposed && active === controller && !controller.signal.aborted) check.disabled = false;
+    }
+  }
+  const onVisibility = () => {
+    if (document.hidden === true) { clearTimeout(timer); active?.abort(); }
+    else void load();
+  };
+  document.addEventListener?.('visibilitychange', onVisibility);
+  void load();
+  return () => {
+    disposed = true; clearTimeout(timer); active?.abort();
+    document.removeEventListener?.('visibilitychange', onVisibility);
+    root.replaceChildren();
+  };
 }

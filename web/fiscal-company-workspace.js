@@ -1,6 +1,6 @@
 import { mountCompanyFiscal } from './company-fiscal.js';
 import { fiscalPanel, fiscalCompanyTab, fiscalCompanyTabUrl } from './fiscal-navigation.js';
-import { mountGobFiscal } from './gob-fiscal.js';
+import { mountGobFiscal, mountGobCollectionStatus } from './gob-fiscal.js';
 import { mountFiscal360 } from './fiscal-360.js';
 
 function el(tag, text, cls) {
@@ -132,6 +132,11 @@ export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab
       document.title = (panel === 'overview' ? 'Visão 360°' : metadata?.label || 'Fiscal') + ' · ' + (company.name || 'Empresa') + ' | Central Maximum';
       onCompany?.(company);
       content.replaceChildren();
+      if (panel !== 'overview') {
+        const collectionStatus = el('section', null, 'fiscal-gob-collection');
+        content.append(collectionStatus);
+        cleanups.push(mountGobCollectionStatus(collectionStatus, { key, request, onUnauthorized: onSessionExpired }));
+      }
       if (panel.startsWith('notas-') || tab === 'documentos') {
         local(tab === 'documentos' ? tab : fiscalCompanyTab(panel));
         content.append(el('p', 'Fonte: documentos fiscais recebidos pelo TRIBUTO. A API GOB documentada não oferece consulta de notas fiscais.', 'pagination-note'));

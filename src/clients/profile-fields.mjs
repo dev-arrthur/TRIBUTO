@@ -13,6 +13,27 @@ const taxRegimes = new Set(CLIENT_TAX_REGIMES);
 const registrationPattern = /^[\p{L}\p{N}][\p{L}\p{N}. /-]*$/u;
 const forbiddenText = /[\u0000-\u001f\u007f]/;
 
+export const defaultGobSchedule = Object.freeze({ enabled: true, frequency: 'daily', time: '06:00', onOpen: true });
+
+export function gobSchedule(value) {
+  if (value == null) return { ...defaultGobSchedule };
+  const input = object(value, 'Revise o agendamento de consultas GOB.');
+  check(Object.keys(input).every(key => ['enabled', 'frequency', 'time', 'onOpen'].includes(key)), 'Revise os campos do agendamento GOB.');
+  check(typeof input.enabled === 'boolean', 'Informe se a coleta automática GOB está ativada.');
+  check(['daily', 'hourly', '6h', '12h'].includes(input.frequency), 'Selecione uma frequência válida para a coleta GOB.');
+  check(typeof input.onOpen === 'boolean', 'Revise a atualização GOB ao abrir a empresa.');
+  const time = input.frequency === 'daily' ? input.time ?? defaultGobSchedule.time : null;
+  check(time === null || (typeof time === 'string' && clockPattern.test(time)), 'Informe um horário válido para a coleta GOB.');
+  return { enabled: input.enabled, frequency: input.frequency, time, onOpen: input.onOpen };
+}
+
+// Profiles created before GOB scheduling use the documented default. An invalid
+// stored preference fails closed instead of silently enabling collection.
+export function normalizeGobSchedule(value) {
+  try { return gobSchedule(value); }
+  catch { return { ...defaultGobSchedule, enabled: false, onOpen: false }; }
+}
+
 function check(condition, message) {
   if (!condition) throw new ApiError(400, 'CLIENT_INPUT', message);
 }
@@ -150,6 +171,7 @@ export function clientFields(input, { partial = false } = {}) {
   if (supplied('document')) data.document = documentNumber(input.document, data.type);
   if (supplied('code')) data.code = text(input.code, 'Código', 24);
   if (supplied('consumerSchedule')) data.consumerSchedule = schedule(input.consumerSchedule, 'NFC-e');
+  if (supplied('gobSchedule')) data.gobSchedule = gobSchedule(input.gobSchedule);
   if (supplied('nickname')) data.nickname = text(input.nickname, 'Apelido', 120, true);
   if (supplied('tradeName')) data.tradeName = data.type && data.type !== 'pj' ? null : text(input.tradeName, 'Nome fantasia', 160);
   if (supplied('legalName')) data.legalName = text(input.legalName, data.type && data.type !== 'pj' ? 'Nome completo' : 'Razão social', 160, Boolean(data.type && data.type !== 'pj'));

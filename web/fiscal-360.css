@@ -56,6 +56,10 @@
 .f360-query-results { display:grid; gap:10px; min-width:0; }
 .f360-record { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; min-width:0; margin:0; padding:14px; border:1px solid var(--portal-edge); border-radius:9px; background:var(--portal-surface); }
 .f360-record > div { display:grid; align-content:start; gap:4px; min-width:0; }
+.f360-record-card { min-width:0; border:1px solid var(--portal-edge); border-radius:9px; background:var(--portal-surface); overflow:hidden; }
+.f360-record-card summary { display:grid; gap:5px; padding:13px 14px; cursor:pointer; font-size:.875rem; }
+.f360-record-card summary span { color:var(--ink-soft); font-size:.8125rem; overflow-wrap:anywhere; }
+.f360-record-card > .f360-record { border:0; border-top:1px solid var(--portal-edge); border-radius:0; }
 .f360-account-details { padding:14px 0; border-block:1px solid var(--portal-edge); }
 .f360-account-details summary { cursor:pointer; font-size:.875rem; font-weight:500; }
 .f360-section { display:grid; gap:14px; }

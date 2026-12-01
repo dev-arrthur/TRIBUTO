@@ -1,4 +1,5 @@
 import { fiscalPanel, fiscalCompanyUrl } from './fiscal-navigation.js';
+import { mountGobCollectionStatus } from './gob-fiscal.js';
 
 const models = [['NFE', 'NF-e', 'notas-nfe'], ['NFCE', 'NFC-e', 'notas-nfce'], ['CTE', 'CT-e', 'notas-cte'], ['NFSE', 'NFS-e', 'notas-nfse']];
 const situationLabels = { regular: 'Regular', pending: 'Pendente', overdue: 'Em atraso', unknown: 'Sem confirmação' };
@@ -80,6 +81,7 @@ export function mountFiscal360(root, { key, snapshot: startingSnapshot, request,
   const refresh = button('Atualizar visão', () => void load(true));
   intro.append(copy, refresh);
   const local = el('div', null, 'f360-local');
+  const collection = el('div', null, 'f360-collection');
   const activity = el('div', null, 'f360-activity-grid');
   const provider = el('section', null, 'f360-provider surface');
   const providerHead = el('header', null, 'f360-section-head');
@@ -91,8 +93,9 @@ export function mountFiscal360(root, { key, snapshot: startingSnapshot, request,
   const account = el('div', null, 'f360-gob-account');
   const categoryGrid = el('div', null, 'f360-query-grid');
   provider.append(providerHead, providerMessage, account, categoryGrid);
-  workspace.append(intro, local, activity, provider);
+  workspace.append(intro, collection, local, activity, provider);
   root.replaceChildren(workspace);
+  const closeCollection = mountGobCollectionStatus(collection, { key, request, onUnauthorized, onUpdated: () => void load(true) });
 
   function navigate(label, id, className = 'text-button') {
     const anchor = el('a', label, className);
@@ -248,15 +251,22 @@ export function mountFiscal360(root, { key, snapshot: startingSnapshot, request,
           return;
         }
         const records = Array.isArray(data.records) ? data.records : [];
-        info.textContent = records.length ? `${numbers.format(data.total)} registros na fonte · consulta em ${date(data.queriedAt, true)}`
+        info.textContent = records.length ? `${numbers.format(data.total)} registros disponíveis · prévia de ${records.length} · ${data.cached ? 'coleta' : 'consulta'} em ${date(data.collectedAt || data.queriedAt, true)}`
           : 'Nenhum registro retornado pela fonte. Isso não comprova regularidade fiscal.';
-        for (const record of records) {
+        if (data.stale) info.textContent += ' · Últimos dados preservados; atualização pendente.';
+        for (const [index, record] of records.entries()) {
+          const card = el('details', null, 'f360-record-card');
+          const caption = el('summary');
+          const company = data.company || currentSnapshot.company || {};
+          caption.append(el('strong', 'Registro ' + (index + 1)),
+            el('span', [company.name, documentLabel(data.link?.document || company.document || company.cnpj)].filter(Boolean).join(' · ')));
           const details = el('dl', null, 'f360-record');
           const fields = (Array.isArray(record.fields) ? record.fields : []).filter(field => !/senha|password|secret|token|private|base64|chave/i.test(field.label || ''));
-          for (const field of fields.slice(0, 5)) pair(details, field.label, typeof field.value === 'boolean' ? field.value ? 'Sim' : 'Não'
+          for (const field of fields) pair(details, field.label, typeof field.value === 'boolean' ? field.value ? 'Sim' : 'Não'
             : Array.isArray(field.value) ? field.value.join(' · ') : String(field.value ?? 'Não informado'));
           if (!fields.length) pair(details, 'Registro', 'Sem metadados disponíveis para exibição.');
-          results.append(details);
+          card.append(caption, details);
+          results.append(card);
         }
       } catch (error) {
         if (disposed || query.signal.aborted) return;
@@ -308,9 +318,10 @@ export function mountFiscal360(root, { key, snapshot: startingSnapshot, request,
         providerMessage.textContent = data.message || 'Não foi possível confirmar o cadastro desta empresa no GOB.';
         return;
       }
-      providerStatus.textContent = 'Conexão confirmada';
+      providerStatus.textContent = data.cached ? data.stale ? 'Atualização pendente' : 'Dados coletados disponíveis' : 'Conexão confirmada';
       providerStatus.dataset.state = 'confirmed';
-      providerMessage.textContent = 'Cadastro localizado pelo documento completo · consultado em ' + date(data.queriedAt, true) + '. As áreas abaixo são consultadas individualmente.';
+      providerMessage.textContent = 'Cadastro localizado pelo documento completo · ' + (data.cached ? 'coletado em ' : 'consultado em ')
+        + date(data.collectedAt || data.queriedAt, true) + '. As áreas abaixo mostram os registros vinculados a esta empresa.';
       const fields = data.records?.[0]?.fields || [];
       if (fields.length) {
         const details = el('details', null, 'f360-account-details');
@@ -353,7 +364,7 @@ export function mountFiscal360(root, { key, snapshot: startingSnapshot, request,
   }
   void load();
   return () => {
-    disposed = true; active?.abort();
+    disposed = true; active?.abort(); closeCollection();
     for (const controller of lazyControllers) controller.abort();
     lazyControllers.clear(); root.replaceChildren();
   };

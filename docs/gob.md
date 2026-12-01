@@ -8,7 +8,7 @@ Configure `GOB_API_KEY` nas variáveis de ambiente do Web App na Hostinger e pub
 
 O host é fixo: `https://integracao.gob.com.br`. A API exige o cabeçalho `X-Api-Key` (com hífens). Todas as chamadas implementadas usam `GET`, redirecionamentos são recusados, não há tentativas de contornar recusas do provedor e uma resposta 403 suspende novas tentativas por 60 segundos. As consultas têm prazo máximo, limite de tamanho de resposta e até quatro chamadas simultâneas. Uma resposta incompleta ou desconhecida não é apresentada como uma consulta concluída.
 
-O token informado na solicitação foi descrito pelo fornecedor como sendo de produção, sem ambiente de desenvolvimento. A consulta inicial de validação em 01/12/2026 recebeu HTTP 403 com o bloqueio Cloudflare 1010 por assinatura do navegador. Isso impediu validar a chave, obter registros reais e confirmar os esquemas específicos das entidades. Não foram efetuadas transmissões, pagamentos, alterações no GOB ou tentativas de contornar o bloqueio.
+O token informado pelo fornecedor é de produção, sem ambiente de desenvolvimento. Em 01/12/2026, a integração publicada na Hostinger confirmou o cadastro da Maximum pelo CNPJ e retornou 49 registros de CND Federal. O ambiente local recebeu uma recusa do provedor; a validação foi feita pelo servidor da aplicação. As coletas leem os dados já disponíveis no GOB e guardam uma cópia no TRIBUTO; não solicitam transmissões ou pagamentos.
 
 ## Escopo por empresa
 
@@ -26,8 +26,22 @@ Campos desconhecidos são omitidos. A lista de campos fiscais exibíveis está e
 | --- | --- |
 | `GET /v1/platform/fiscal/gob/status` | Configuração presente ou ausente e catálogo de consultas, sem revelar a chave. |
 | `GET /v1/platform/fiscal/gob/companies/:key/:panel?page=1&limit=25` | Registros da empresa autorizada, campos permitidos, total e paginação. `key` é o UUID local ou seu documento numérico. |
+| `GET /v1/platform/fiscal/gob/companies/:key/collection` | Programação, estado da fila, progresso por área, vínculo confirmado e datas da coleta. |
+| `POST /v1/platform/fiscal/gob/companies/:key/collect` | Solicitação de coleta com `reason: "manual"` ou `"open"`. Exige proteção CSRF; o modo manual exige permissão de edição fiscal ou administrador. |
 
 Os filtros internos são apenas `page` e `limit`, com tamanho máximo de 100 registros. O cliente não escolhe uma entidade upstream, um `accountId`, filtros arbitrários ou anexos.
+
+## Programação e armazenamento
+
+Em **Empresas & Clientes → editar empresa → Consultas e coleta GOB**, configure a frequência (uma hora, seis horas, doze horas ou diariamente), o horário diário de Brasília e a atualização ao abrir a empresa. A programação padrão é diária às **06:00**, com atualização ao abrir habilitada. É possível desativar a programação e usar somente **Coletar agora** no Fiscal da empresa.
+
+A execução ocorre no servidor, enquanto o Web App estiver em funcionamento. A fila e o progresso ficam no MySQL e podem continuar após uma reinicialização. A primeira execução inclui empresas ativas com CPF ou CNPJ numérico, quando a integração está configurada. Não é necessário manter uma página aberta. A atualização ao abrir respeita uma espera mínima de uma hora; solicitações manuais também têm intervalo mínimo e são agrupadas quando já existe coleta em andamento.
+
+A coleta percorre todas as páginas de cada entidade fiscal do catálogo suportado. As obrigações federais e estaduais compartilham uma coleta e são separadas pelo identificador da obrigação na consulta. Cada cópia guarda a empresa local, seu documento completo, o `Account.id` confirmado e a data da fonte. Toda leitura continua verificando a permissão e a visibilidade atuais da empresa.
+
+Uma área só passa a ser apresentada como completa depois de confirmar todos os registros, a quantidade e o vínculo. Se uma página falhar ou a fonte mudar durante a consulta, a cópia completa anterior dessa área permanece disponível e a atualização fica pendente. Áreas sem vínculo comprovado não são publicadas. Uma coleta parcial não comprova regularidade fiscal. O painel permite conferir todas as áreas e distingue os dados armazenados das consultas diretas ainda sem uma cópia completa.
+
+As tabelas `platform_gob_collections`, `platform_gob_snapshots` e `platform_gob_records` são criadas automaticamente na inicialização. A publicação não apaga empresas, notas, certificados ou os demais dados existentes.
 
 ## Páginas da empresa e visão 360
 

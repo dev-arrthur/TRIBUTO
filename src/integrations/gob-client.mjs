@@ -43,11 +43,11 @@ export function createGobClient({ apiKey = process.env.GOB_API_KEY, fetchImpl = 
   let deniedUntil = 0;
   return Object.freeze({
     configured,
-    async query(entity, params) {
+    async query(entity, params, { signal } = {}) {
       if (!configured) throw error(503, 'GOB_NOT_CONFIGURED', 'A integração GOB ainda não foi configurada no servidor.');
       if (!gobEntityNames.has(entity)) throw error(400, 'GOB_ENTITY_NOT_ALLOWED', 'Consulta GOB não permitida.');
       if (!params || !Number.isSafeInteger(params.maxSize) || params.maxSize < 1 || params.maxSize > 100 ||
-        (params.offset !== undefined && (!Number.isSafeInteger(params.offset) || params.offset < 0 || params.offset > 1_000_000))) {
+        (params.offset !== undefined && (!Number.isSafeInteger(params.offset) || params.offset < 0))) {
         throw error(400, 'GOB_INVALID_QUERY', 'Revise os parâmetros da consulta GOB.');
       }
       if (deniedUntil > Date.now()) throw providerError(403);
@@ -55,6 +55,11 @@ export function createGobClient({ apiKey = process.env.GOB_API_KEY, fetchImpl = 
       const url = new URL('/api/v1/' + encodeURIComponent(entity), origin);
       url.searchParams.set('searchParams', JSON.stringify(params));
       const controller = new AbortController();
+      if (signal?.aborted) throw error(499, 'GOB_ABORTED', 'A consulta foi interrompida.');
+      let rejectAbort;
+      const aborted = new Promise((_, reject) => { rejectAbort = reject; });
+      const abort = () => { controller.abort(); rejectAbort(error(499, 'GOB_ABORTED', 'A consulta foi interrompida.')); };
+      signal?.addEventListener('abort', abort, { once: true });
       let timer;
       active++;
       try {
@@ -84,13 +89,15 @@ export function createGobClient({ apiKey = process.env.GOB_API_KEY, fetchImpl = 
           }
           return result;
         })();
-        return await Promise.race([work, timeout]);
+        return await Promise.race([work, timeout, aborted]);
       } catch (failure) {
+        if (signal?.aborted) throw error(499, 'GOB_ABORTED', 'A consulta foi interrompida.');
         if (failure instanceof ApiError) throw failure;
         throw error(502, 'GOB_UNAVAILABLE', 'Não foi possível consultar o GOB no momento.');
       } finally {
         clearTimeout(timer);
         controller.abort();
+        signal?.removeEventListener('abort', abort);
         active--;
       }
     },

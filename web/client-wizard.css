@@ -379,3 +379,6 @@
 .client-wizard-registration-section summary { cursor: pointer; font-weight: 600; }
 .client-wizard-registration-section[open] > :not(summary) { margin-top: 12px; }
 .client-wizard-registration-section textarea { width: 100%; resize: vertical; }
+.client-wizard-gob-schedule { margin-top: 25px; padding-top: 22px; border-top: 1px solid var(--portal-edge); }
+.client-wizard-gob-schedule .client-wizard-fields { margin-top: 14px; }
+.client-wizard-gob-schedule .client-wizard-description { font-size: .875rem; }

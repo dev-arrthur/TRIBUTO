@@ -27,6 +27,9 @@
 .gob-record-head > .bi { flex: none; margin-inline-start: auto; color: var(--ink-soft); transition: transform .15s ease; }
 .gob-record[open] .gob-record-head > .bi { transform: rotate(180deg); }
 .gob-record-title { min-width: 0; color: var(--ink); font-size: .9375rem; font-weight: 600; overflow-wrap: anywhere; }
+.gob-record-company { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 0; color: var(--ink-soft); font-size: .8125rem; }
+.gob-record-company strong { font-weight: 500; color: var(--ink); }
+.gob-record-company small { font-size: inherit; }
 .gob-record-status { display: inline-flex; flex: none; max-width: 45%; padding: 4px 9px; background: var(--portal-floor); color: var(--ink-soft); border-radius: 6px; font-size: .8125rem; overflow-wrap: anywhere; }
 .gob-record-preview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 22px; }
 .gob-record-preview:empty { display: none; }
@@ -56,6 +59,29 @@
 .gob-company strong { color: var(--ink); font-size: .9375rem; font-weight: 600; overflow-wrap: anywhere; }
 .gob-company span { color: var(--ink-soft); font-size: .875rem; }
 .gob-company .button { text-decoration: none; }
+.gob-collection { display: grid; gap: 17px; min-width: 0; padding: clamp(18px, 2.5vw, 28px); border: 1px solid var(--portal-edge); border-radius: 14px; background: var(--portal-surface); color: var(--ink); }
+.gob-collection [hidden] { display: none !important; }
+.gob-collection-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+.gob-collection-heading h2 { margin: 0 0 7px; font-size: 1.125rem; }
+.gob-collection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.gob-collection-state { display: inline-flex; color: var(--ink-soft); font-size: .875rem; }
+.gob-collection-state[data-state="completed"] { color: var(--blue); font-weight: 600; }
+.gob-collection-company, .gob-collection-note { margin: 0; color: var(--ink-soft); font-size: .875rem; line-height: 1.65; overflow-wrap: anywhere; }
+.gob-collection-company { color: var(--ink); }
+.gob-collection-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 16px; margin: 0; }
+.gob-collection-facts > div { display: grid; align-content: start; gap: 5px; min-width: 0; }
+.gob-collection-facts dt { color: var(--ink-soft); font-size: .8125rem; }
+.gob-collection-facts dd { margin: 0; color: var(--ink); font-size: .875rem; line-height: 1.55; overflow-wrap: anywhere; }
+.gob-collection-progress { display: grid; gap: 8px; }
+.gob-collection-progress p { margin: 0; color: var(--ink-soft); font-size: .875rem; }
+.gob-collection-progress progress { width: 100%; height: 8px; accent-color: var(--blue); }
+.gob-collection-sections { padding-top: 14px; border-top: 1px solid var(--portal-edge); }
+.gob-collection-sections summary { color: var(--ink); font-size: .875rem; font-weight: 500; cursor: pointer; }
+.gob-collection-section-list { display: grid; gap: 10px; margin-top: 14px; }
+.gob-collection-section { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px; border-radius: 9px; background: var(--portal-floor); }
+.gob-collection-section > div { display: grid; gap: 4px; min-width: 0; }
+.gob-collection-section strong { font-size: .875rem; font-weight: 500; overflow-wrap: anywhere; }
+.gob-collection-section small, .gob-collection-section-state { color: var(--ink-soft); font-size: .8125rem; }
 @media (max-width: 700px) {
   .gob-record-preview, .gob-record[open] .gob-record-fields { grid-template-columns: minmax(0, 1fr); }
   .gob-record-preview { gap: 12px; }

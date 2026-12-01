@@ -2,6 +2,8 @@ import { collectCertificatePage } from '../agent/certificate-page.mjs';
 import { AdnCollectionService, startAdnCollection } from '../clients/adn-collection.mjs';
 import { createFiscalReader } from '../clients/fiscal-reader.mjs';
 import { createGobRouter } from '../integrations/gob-routes.mjs';
+import { createGobService } from '../integrations/gob-service.mjs';
+import { GobCollectionService, startGobCollection } from '../integrations/gob-collection.mjs';
 import { createApiServer } from './http.mjs';
 import { MySqlStore } from './mysql-store.mjs';
 import { PlatformMySqlStore } from '../platform/mysql-store.mjs';
@@ -67,6 +69,9 @@ store.centralAdnEnabled = certificates.configured;
 const adnCollection = new AdnCollectionService({ platformStore, transport: store, certificates, collectPage: collectCertificatePage });
 await adnCollection.initialize();
 await ensureMaximumOffice(clients);
+const gobService = createGobService();
+const gobCollection = new GobCollectionService({ platformStore, clients, service: gobService });
+await gobCollection.initialize();
 const secureCookies = process.env.COOKIE_SECURE !== 'false';
 const accessAdmin = createClientAccessAdminRouter({ accessStore, clientStore: clients });
 const clientAdmin = createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore });
@@ -108,13 +113,14 @@ const platformRouter = createPlatformRouter({ store: platformStore, chat, whatsa
   crm: createMarketingCrmRouter(marketingCrmStore), people: createPeopleRouter(peopleStore),
   maxhubCore: createMaxHubCoreRouter(maxhubCore), maxhubFeed: createMaxHubFeedRouter(maxhubFeed),
   bootstrapTokenSha256, secureCookies, clientAdmin, fiscalReader: createFiscalReader({ clients, certificates, store: platformStore, adnCollection }),
-  gob: createGobRouter({ clients }), dossierRouter, smtpNotifications, support: createSupportRouter(supportStore) });
+  gob: createGobRouter({ clients, service: gobService, collection: gobCollection }), dossierRouter, smtpNotifications, support: createSupportRouter(supportStore) });
 const server = createApiServer({ store, consultationStore: clients, agentRegistry: platformStore, platformRouter, whatsapp,
   publicCrm: createPublicCrmRouter(marketingCrmStore, crmMail), clientPortal, publicDossier, bioStore:maxhubCore,
   centralAdnCompanies: documents => adnCollection.centralCompanies(documents),
   clientSchedules: documents => clients.collectionSchedules(documents) });
 const io = chat.attach(server);
 const stopAdnCollection = startAdnCollection(adnCollection);
+const stopGobCollection = startGobCollection(gobCollection);
 const stopCrmDelivery = startCrmDelivery(marketingCrmStore, crmMail);
 const stopSmtpDelivery = startSmtpDelivery(smtpStore);
 server.listen(port, host, () => console.log(`TRIBUTO API ouvindo em ${host}:${port}`));
@@ -123,7 +129,7 @@ async function stop() {
   if (stopping) return;
   stopping = true;
   try {
-    await Promise.all([stopAdnCollection(), stopCrmDelivery(), stopSmtpDelivery()]);
+    await Promise.all([stopAdnCollection(), stopGobCollection(), stopCrmDelivery(), stopSmtpDelivery()]);
     await bridge?.close();
     await io.close();
     await store.close();

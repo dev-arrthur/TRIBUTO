@@ -2,7 +2,7 @@ import { assertClientVisible, assertVisibilityMember, visibilitySchemas, visible
 import { randomUUID } from 'node:crypto';
 import { ApiError, sha256 } from '../api/validation.mjs';
 import { responsibilitySchema } from './directory-admin.mjs';
-import { clientFields } from './profile-fields.mjs';
+import { clientFields, normalizeGobSchedule } from './profile-fields.mjs';
 
 const clientSchema = 'CREATE TABLE IF NOT EXISTS platform_client_profiles (' +
   'id CHAR(36) NOT NULL PRIMARY KEY, client_type ENUM(\'pj\', \'pf\', \'caepf\') NOT NULL, document_number VARCHAR(18) NOT NULL, ' +
@@ -55,6 +55,7 @@ function clientDetail(row) {
     contacts: details.contacts ?? [], modules: details.modules ?? [],
     consumerSchedule: details.consumerSchedule ?? inactiveSchedule, invoiceSchedule: details.invoiceSchedule ?? inactiveSchedule,
     serviceInvoiceSchedule: details.serviceInvoiceSchedule ?? inactiveSchedule,
+    gobSchedule: normalizeGobSchedule(details.gobSchedule),
   };
 }
 
@@ -366,7 +367,7 @@ export class ClientMySqlStore {
     return new Map(rows.map(row => {
       const details = detailsOf(row);
       return [row.cnpj, { active: Number(row.active) === 1, consumerSchedule: details.consumerSchedule ?? inactiveSchedule, invoiceSchedule: details.invoiceSchedule ?? inactiveSchedule,
-        serviceInvoiceSchedule: details.serviceInvoiceSchedule ?? inactiveSchedule }];
+        serviceInvoiceSchedule: details.serviceInvoiceSchedule ?? inactiveSchedule, gobSchedule: normalizeGobSchedule(details.gobSchedule) }];
     }));
   }
 }

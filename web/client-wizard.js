@@ -19,6 +19,10 @@ const schedules = new Map([
 ]);
 
 const scheduleTitles = ['NF-e e CT-e', 'Notas de serviço'];
+const gobFrequencies = new Map([
+  ['daily', 'Diariamente'], ['hourly', 'A cada hora'], ['6h', 'A cada 6 horas'], ['12h', 'A cada 12 horas'],
+]);
+const defaultGobSchedule = Object.freeze({ enabled: true, frequency: 'daily', time: '06:00', onOpen: true });
 const accessStatuses = {
   unconfigured: 'Acesso ainda não configurado',
   activation_pending: 'Aguardando definição da senha',
@@ -132,6 +136,13 @@ function scheduleSummary(schedule) {
   return schedule?.period !== 'disabled' && schedule?.time ? label + ' às ' + schedule.time : label;
 }
 
+function gobScheduleSummary(schedule = defaultGobSchedule) {
+  if (schedule.enabled === false) return 'Atualização manual';
+  const frequency = gobFrequencies.get(schedule.frequency) || gobFrequencies.get('daily');
+  return frequency + (schedule.frequency === 'daily' || !schedule.frequency ? ' às ' + (schedule.time || '06:00') : '')
+    + ' · horário de Brasília' + (schedule.onOpen !== false ? ' · atualiza ao abrir quando necessário' : '');
+}
+
 export function renderClientProfile(target, client, { modules = CLIENT_MODULES } = {}) {
   target.replaceChildren();
   if (!client) return;
@@ -152,6 +163,7 @@ export function renderClientProfile(target, client, { modules = CLIENT_MODULES }
     ['Certificado A1', client.certificate?.fileName || 'Não cadastrado'],
     ['Módulos no Portal do Cliente', enabledModules.join(', ') || 'Nenhum módulo liberado'],
     ['NFC-e', scheduleSummary(client.consumerSchedule)], ['NF-e e CT-e', scheduleSummary(client.invoiceSchedule)], ['Notas de serviço', scheduleSummary(client.serviceInvoiceSchedule)],
+    ['Consultas e coleta GOB', gobScheduleSummary(client.gobSchedule)],
   ]);
   target.append(details);
   if (!client.contacts?.length) return;
@@ -219,6 +231,54 @@ function schedulePanel(index) {
   }
   const planning = el('p', 'client-wizard-note', 'Para este documento, o horário fica registrado como planejamento.');
   return { elements: [grid, note, planning], set, value, validate, updateEligibility(eligible) { planning.hidden = eligible; } };
+}
+
+function gobSchedulePanel() {
+  const group = el('section', 'client-wizard-gob-schedule');
+  const enabled = select([['true', 'Ativada'], ['false', 'Somente atualização manual']]);
+  enabled.name = 'gob-enabled';
+  const frequency = select(gobFrequencies);
+  frequency.name = 'gob-frequency';
+  const time = input('gob-time', { type: 'time', value: '06:00' });
+  time.step = '60';
+  const onOpen = select([['true', 'Sim, quando estiver desatualizado'], ['false', 'Não']]);
+  onOpen.name = 'gob-on-open';
+  const timeField = field('Horário diário GOB', time);
+  const grid = el('div', 'client-wizard-fields');
+  grid.append(field('Coleta automática GOB', enabled), field('Frequência da coleta GOB', frequency), timeField,
+    field('Atualizar GOB ao abrir a empresa', onOpen));
+  const planning = el('p', 'client-wizard-note', 'O GOB permite vincular as consultas a CPF ou CNPJ numérico. Para este tipo de documento, a programação fica registrada como planejamento.');
+  group.append(el('h3', '', 'Consultas e coleta GOB'),
+    el('p', 'client-wizard-description', 'A coleta guarda as consultas do GOB vinculadas ao CPF ou CNPJ completo desta empresa, incluindo o número da filial. Todos os horários usam o fuso de Brasília.'),
+    grid, planning);
+  function update() {
+    const active = enabled.value === 'true';
+    frequency.disabled = onOpen.disabled = !active;
+    timeField.hidden = frequency.value !== 'daily';
+    time.disabled = !active || frequency.value !== 'daily';
+    time.required = active && frequency.value === 'daily';
+  }
+  enabled.addEventListener('change', update);
+  frequency.addEventListener('change', update);
+  function set(saved = defaultGobSchedule) {
+    enabled.value = String(saved.enabled !== false);
+    frequency.value = gobFrequencies.has(saved.frequency) ? saved.frequency : 'daily';
+    time.value = saved.time || '06:00';
+    onOpen.value = String(saved.onOpen !== false);
+    update();
+  }
+  function value() {
+    return { enabled: enabled.value === 'true', frequency: frequency.value,
+      time: frequency.value === 'daily' ? time.value : null, onOpen: onOpen.value === 'true' };
+  }
+  function validate() {
+    if (enabled.value !== 'true') return true;
+    if (!gobFrequencies.has(frequency.value)) return showControlError(frequency, 'Selecione uma frequência para a coleta GOB.');
+    return frequency.value !== 'daily' || /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time.value)
+      || showControlError(time, 'Informe um horário válido para a coleta GOB.');
+  }
+  set();
+  return { group, set, value, validate, updateEligibility(eligible) { planning.hidden = eligible; } };
 }
 
 function showControlError(control, message) {
@@ -513,7 +573,9 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
   const consumer = schedulePanel(2);
   const invoice = schedulePanel(0);
   const serviceInvoice = schedulePanel(1);
+  const gob = gobSchedulePanel();
   panels[3].append(el('p', 'client-wizard-description', 'Defina o período previsto para consultar notas fiscais.'), ...invoice.elements, el('h3', '', 'Captura de NFC-e'), ...consumer.elements);
+  panels[3].append(gob.group);
   panels[4].append(el('p', 'client-wizard-description', 'Defina o período previsto para consultar notas fiscais de serviço (NFS-e).'), ...serviceInvoice.elements);
 
   const login = input('client-login');
@@ -562,6 +624,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
     invoice.updateEligibility(fiscalEligible);
     consumer.updateEligibility(fiscalEligible);
     serviceInvoice.updateEligibility(fiscalEligible);
+    gob.updateEligibility(!caepf && !/[A-Z]/.test(currentDocument()));
   }
 
   function updateCertificate() {
@@ -673,6 +736,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
     consumer.set(record?.consumerSchedule || undefined);
     invoice.set(record?.invoiceSchedule || undefined);
     serviceInvoice.set(record?.serviceInvoiceSchedule || undefined);
+    gob.set(record?.gobSchedule || undefined);
     for (const module of moduleInputs) module.checked = Boolean(record?.modules?.includes(module.value));
     updateModuleCount();
     updateType();
@@ -801,7 +865,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
 
   function validateStep(index) {
     showError();
-    return [validateIdentity, validateCertificate, () => true, () => invoice.validate() && consumer.validate(), serviceInvoice.validate, () => true][index]();
+    return [validateIdentity, validateCertificate, () => true, () => invoice.validate() && consumer.validate() && gob.validate(), serviceInvoice.validate, () => true][index]();
   }
 
   async function requestBody() {
@@ -816,6 +880,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
       stateRegistrations: stateRegistrations.values(), municipalRegistrations: municipalRegistrations.values(),
       contacts: contacts.values(), modules: moduleInputs.filter(module => module.checked).map(module => module.value),
       consumerSchedule: consumer.value(), invoiceSchedule: invoice.value(), serviceInvoiceSchedule: serviceInvoice.value(), active: status.value === 'true',
+      gobSchedule: gob.value(),
     };
     const file = certificateFile.files[0];
     if (file) {
