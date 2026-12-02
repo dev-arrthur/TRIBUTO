@@ -118,3 +118,40 @@ test('edição de tarefa Fiscal anterior mantém responsável principal e detalh
   const persisted=calls.find(([sql])=>sql.startsWith('INSERT INTO platform_marketing_task_details'));
   assert.deepEqual(JSON.parse(persisted[1][1]),{tags:['Emitido'],priorDetail:'manter',memberIds:['colega'],priority:'urgent'});
 });
+
+test('a carteira fiscal identifica eventos sem emissão e o portal de clientes continua listando emissões', async () => {
+  const store = new PlatformMySqlStore({});
+  const cnpj = '11222333000181';
+  const event = { company_cnpj: cnpj, source: 'NFE', document_key: '1'.repeat(44), last_nsu: '0',
+    questor_providers: 'zen_legacy', issued_at: null, event_type: 'cancelled', status: 'cancelled' };
+  store.rows = async (sql, args) => {
+    assert.match(sql, /d\.company_cnpj IN \(\?\).*d\.source = \?/s);
+    assert.deepEqual(args, [cnpj, 'NFE', '26', '25']);
+    return sql.includes('d.issued_at IS NOT NULL') ? [] : [event];
+  };
+  const options = { source: 'NFE', includeEventOnly: true };
+  const sector = await store.listFiscalDocuments([cnpj], null, 2, 25, options);
+  assert.equal(sector.documents[0].eventOnly, true);
+  assert.equal(sector.documents[0].nsu, null);
+  assert.equal(sector.documents[0].documentKey, event.document_key);
+  assert.deepEqual((await store.listFiscalDocuments([cnpj], cnpj, 2, 25, { source: 'NFE' })).documents, []);
+  assert.deepEqual((await store.listFiscalDocuments([cnpj], '11222333000262', 2, 25, options)).documents, []);
+});
+
+test('cobertura considera o último recebimento Questor do CNPJ e modelo e só apresenta NSU quando ele existe', async () => {
+  const store = new PlatformMySqlStore({});
+  const cnpj = '11222333000181';
+  let last = { last_nsu: null, updated_at: new Date('2026-12-02T10:15:00Z') };
+  store.one = async (sql, args) => {
+    assert.match(sql, /FROM platform_questor_cursors\s+WHERE company_cnpj=\? AND source=\? AND received_at IS NOT NULL/);
+    assert.match(sql, /ORDER BY updated_at DESC/);
+    assert.deepEqual(args, [cnpj, 'NFSE', 'ADN', cnpj, 'NFSE']);
+    return last;
+  };
+  assert.deepEqual(await store.getCompanyNfseCoverage(cnpj),
+    { source: 'NFSE', lastNsu: null, lastSeenAt: '2026-12-02T10:15:00.000Z', status: 'received' });
+  last.last_nsu = '17';
+  assert.equal((await store.getCompanyNfseCoverage(cnpj)).lastNsu, '17');
+  last = null;
+  assert.equal((await store.getCompanyNfseCoverage(cnpj)).status, 'never_collected');
+});

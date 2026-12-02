@@ -70,6 +70,15 @@ export class QuestorStore {
 
   async initialize() {
     for (const schema of schemas) await this.pool.query(schema);
+    const [[windowColumn]] = await this.pool.execute(`SELECT COLUMN_NAME FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='platform_questor_zen_sync_requests' AND COLUMN_NAME='window_minutes'`);
+    if (!windowColumn) {
+      try {
+        await this.pool.query('ALTER TABLE platform_questor_zen_sync_requests ADD COLUMN window_minutes TINYINT UNSIGNED NOT NULL DEFAULT 5');
+      } catch (error) {
+        if (error.code !== 'ER_DUP_FIELDNAME') throw error;
+      }
+    }
     const tables = ['platform_questor_cursors', 'platform_questor_receipts', 'platform_questor_documents', 'platform_questor_events'];
     const [oldColumns] = await this.pool.execute(`SELECT TABLE_NAME AS tableName FROM information_schema.COLUMNS
       WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (?,?,?,?) AND COLUMN_NAME='provider' AND CHARACTER_MAXIMUM_LENGTH<16`, tables);
@@ -301,7 +310,7 @@ export class QuestorStore {
     const history = ` FROM (${legacy} UNION ALL ${collected}) AS history`;
     const params = [companyCnpj, document.id, ...legacySources, companyCnpj, source, key];
     const [[count]] = await this.pool.execute('SELECT COUNT(*) AS n' + history, params);
-    const [rows] = await this.pool.execute('SELECT *' + history + ' ORDER BY received_at DESC,source,nsu DESC,integration_event_id DESC LIMIT ? OFFSET ?', [...params, limit, (page - 1) * limit]);
+    const [rows] = await this.pool.execute('SELECT *' + history + ' ORDER BY received_at DESC,source,nsu DESC,integration_event_id DESC LIMIT ? OFFSET ?', [...params, String(limit), String((page - 1) * limit)]);
     return { events: rows.map(row => {
       if (row.integration === 'questor') {
         const metadata = questorDocumentPresentation({ ...parse(row.metadata_json, {}), documentKey: key });
@@ -320,7 +329,7 @@ export class QuestorStore {
     const [[count]] = await this.pool.execute(`SELECT COUNT(*) AS n FROM platform_questor_events
       WHERE client_id=? AND company_cnpj=? AND source=? AND document_key=?`, values);
     const [rows] = await this.pool.execute(`SELECT id,provider,metadata_json,observed_at,received_at FROM platform_questor_events
-      WHERE client_id=? AND company_cnpj=? AND source=? AND document_key=? ORDER BY id DESC LIMIT ? OFFSET ?`, [...values, limit, (page - 1) * limit]);
+      WHERE client_id=? AND company_cnpj=? AND source=? AND document_key=? ORDER BY id DESC LIMIT ? OFFSET ?`, [...values, String(limit), String((page - 1) * limit)]);
     return { events: rows.map(row => ({ ...questorDocumentPresentation({ ...parse(row.metadata_json, {}), documentKey: key }), integration: 'questor', provider: row.provider,
       integrationEventId: String(row.id), observedAt: iso(row.observed_at), receivedAt: iso(row.received_at) })), total: Number(count.n), page, hasMore: page * limit < Number(count.n) };
   }

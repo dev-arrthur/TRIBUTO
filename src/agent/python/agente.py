@@ -23,7 +23,7 @@ from uuid import UUID, uuid4
 
 from windows_agent import AlreadyRunning, SecretStore, SetupError, scheduled_task, secret_key, single_instance, state_directory, write_json
 
-VERSION = "python-1.4.1"
+VERSION = "python-1.4.2"
 BASE = Path(__file__).resolve().parent
 HEARTBEAT = "/v1/agent/heartbeat"
 ACTIVATE = "/v1/agent/activate"

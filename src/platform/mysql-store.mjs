@@ -727,11 +727,12 @@ export class PlatformMySqlStore {
     return { companies, users, documents, workItemsOpen, agentsOnline };
   }
 
-  async listFiscalDocuments(allowedCnpjs, companyCnpj, page, limit, { source, search } = {}) {
+  async listFiscalDocuments(allowedCnpjs, companyCnpj, page, limit, { source, search, includeEventOnly = false } = {}) {
     if (companyCnpj && allowedCnpjs !== null && !allowedCnpjs.includes(companyCnpj)) return { documents: [], page, hasMore: false };
     const params = [];
     const companies = companyCnpj ? [companyCnpj] : allowedCnpjs;
-    const predicates = [scope('d.company_cnpj', companies, params), 'd.issued_at IS NOT NULL'];
+    const predicates = [scope('d.company_cnpj', companies, params)];
+    if (!includeEventOnly) predicates.push('d.issued_at IS NOT NULL');
     if (source) { predicates.push('d.source = ?'); params.push(source); }
     if (search) {
       const compact = search.replace(/[\s./-]/g, '') || search;
@@ -746,14 +747,14 @@ export class PlatformMySqlStore {
       WHERE ${predicates.join(' AND ')} ORDER BY d.updated_at DESC, d.id DESC LIMIT ? OFFSET ?`,
     [...params, String(limit + 1), String((page - 1) * limit)]);
     return { documents: rows.slice(0, limit).map(row => ({
-      ...this.mapFiscalDocument(row), companyName: row.company_name || null,
+      ...this.mapFiscalDocument(row), ...(includeEventOnly ? { eventOnly: !row.issued_at } : {}), companyName: row.company_name || null,
       integrations: (row.questor_providers || '').split(',').filter(Boolean).map(provider => ({ provider })),
     })), page, hasMore: rows.length > limit };
   }
   mapFiscalDocument(row) {
     const localIdentity = /^QNFSE_[a-f\d]{64}$/.test(row.document_key || '');
     return { id: row.id, companyCnpj: row.company_cnpj, source: row.source,
-      nsu: localIdentity && String(row.last_nsu) === '0' ? null : String(row.last_nsu), documentKey: localIdentity ? null : row.document_key,
+      nsu: (localIdentity || row.questor_providers) && String(row.last_nsu) === '0' ? null : String(row.last_nsu), documentKey: localIdentity ? null : row.document_key,
       ...(localIdentity ? { localReference: row.document_key, nationalKeyAvailable: false } : {}),
       sha256: row.metadata_sha256, receivedAt: sqlDate(row.received_at), updatedAt: sqlDate(row.updated_at),
       issuedAt: sqlDate(row.issued_at), competence: row.competence, number: row.number,
@@ -784,7 +785,7 @@ export class PlatformMySqlStore {
     if (status) { predicates.push('COALESCE(status, \'unknown\') = ?'); params.push(status); }
     const rows = await this.rows(`SELECT * FROM documents WHERE ${predicates.join(' AND ')}
       ORDER BY issued_at DESC, updated_at DESC, id DESC LIMIT ? OFFSET ?`,
-    [...params, limit + 1, (page - 1) * limit]);
+    [...params, String(limit + 1), String((page - 1) * limit)]);
     return { documents: rows.slice(0, limit).map((row) => ({ ...this.mapFiscalDocument(row),
       role: role || (row.provider_cnpj === cnpj ? 'issued' : row.recipient_cnpj === cnpj ? 'received' : row.intermediary_cnpj === cnpj ? 'intermediary' : 'unknown')
     })), hasMore: rows.length > limit, page };
@@ -822,10 +823,14 @@ export class PlatformMySqlStore {
   }
 
   async getCompanyDocumentCoverage(cnpj, source) {
-    const checkpoint = await this.one(`SELECT last_nsu,updated_at FROM checkpoints
-      WHERE company_cnpj=? AND source IN (?,?) ORDER BY updated_at DESC LIMIT 1`, [cnpj, source, source === 'NFSE' ? 'ADN' : source]);
-    return { source, lastNsu: checkpoint ? String(checkpoint.last_nsu) : null,
-      lastSeenAt: sqlDate(checkpoint?.updated_at), status: checkpoint ? 'received' : 'never_collected' };
+    const last = await this.one(`SELECT last_nsu,updated_at FROM (
+      SELECT last_nsu,updated_at FROM checkpoints WHERE company_cnpj=? AND source IN (?,?)
+      UNION ALL
+      SELECT NULL AS last_nsu,received_at AS updated_at FROM platform_questor_cursors
+        WHERE company_cnpj=? AND source=? AND received_at IS NOT NULL
+      ) receipts ORDER BY updated_at DESC,last_nsu DESC LIMIT 1`, [cnpj, source, source === 'NFSE' ? 'ADN' : source, cnpj, source]);
+    return { source, lastNsu: last?.last_nsu == null ? null : String(last.last_nsu),
+      lastSeenAt: sqlDate(last?.updated_at), status: last ? 'received' : 'never_collected' };
   }
 
   async createAgent(record, actorId) {

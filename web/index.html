@@ -435,7 +435,13 @@
               </div>
             </article>
             <article id="fiscalDocumentTools" tabindex="-1" aria-label="Documentos fiscais recebidos" class="surface section-spaced" hidden>
-              <div class="surface-header"><div><h2>Documentos fiscais recebidos</h2></div><label class="work-filter"><span class="sr-only">Filtrar documentos por empresa</span><select id="fiscalCompanyFilter" aria-label="Filtrar documentos por empresa"></select></label></div>
+              <div class="surface-header"><h2>Documentos fiscais recebidos</h2></div>
+              <form id="fiscalDocumentFilters" class="list-toolbar fiscal-area-toolbar" role="search" aria-label="Pesquisar documentos fiscais recebidos">
+                <label class="search-field"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Empresa, CNPJ, chave ou número da nota</span><input id="fiscalDocumentSearch" type="search" maxlength="160" placeholder="Empresa, CNPJ, chave ou número"></label>
+                <label class="work-filter"><span class="sr-only">Filtrar documentos por empresa</span><select id="fiscalCompanyFilter" aria-label="Filtrar documentos por empresa"></select></label>
+                <label class="work-filter"><span class="sr-only">Modelo do documento</span><select id="fiscalDocumentModel"><option value="">Todos os modelos</option><option value="NFE">NF-e</option><option value="NFCE">NFC-e</option><option value="CTE">CT-e</option><option value="NFSE">NFS-e</option></select></label>
+                <button type="submit" class="button button-quiet">Buscar</button>
+              </form>
               <div id="fiscalDocumentsList" class="list-content" aria-live="polite"></div>
               <nav id="fiscalDocPager" class="fiscal-pager" aria-label="Páginas de documentos recebidos" hidden>
                 <button id="fiscalDocPrev" type="button" class="button button-quiet">Anterior</button>

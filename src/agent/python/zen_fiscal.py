@@ -235,7 +235,9 @@ def _read_rows(response, offset):
         return rows, ids, True, total
     # Uma resposta oficial de NF-e traz um item e total zero. Confirme o fim
     # com nova consulta na posição seguinte quando a contagem for incoerente.
-    last = (not more and total == after and meta.get("PageSize") == PAGE
+    # Uma página cheia pode ser um teto da listagem mesmo quando o total coincide.
+    # Confirme a posição seguinte antes de avançar para outro período.
+    last = (len(rows) < PAGE and not more and total == after and meta.get("PageSize") == PAGE
             and meta.get("FirstItemOnPage") == offset + 1 and meta.get("LastItemOnPage") == after
             and meta.get("IsLastPage") is True)
     return rows, ids, last, total
@@ -358,7 +360,11 @@ class ZenFiscal:
                 offset = cursor["offset"]
                 previous_ids = []
                 if offset:
-                    _, previous_ids, _, current_total = self._list(source, company, start, end, offset - cursor["anchorSize"])
+                    anchor_size = cursor["anchorSize"]
+                    _, anchor_ids, _, current_total = self._list(source, company, start, end, offset - anchor_size)
+                    # Compare apenas os IDs já confirmados. Se uma página antes parcial
+                    # cresceu por acréscimos, os novos IDs começam no offset atual.
+                    previous_ids = anchor_ids[:anchor_size]
                     if (_fingerprint(previous_ids) != cursor["seen"][-1]
                             or current_total < cursor["expectedTotal"]):
                         _reset_page(cursor)
@@ -367,16 +373,19 @@ class ZenFiscal:
                 rows, ids, last, total = self._list(source, company, start, end, offset)
                 if cursor["expectedTotal"]:
                     _require(total >= cursor["expectedTotal"], PARTIAL)
+                digest = _fingerprint(ids)
+                if ids:
+                    _require(digest not in cursor["seen"] and not set(ids).intersection(previous_ids), PARTIAL)
                 break
             except ZenLegacyError as exc:
-                if exc.code != "ZEN_FISCAL_RANGE_LIMIT" or start == end:
+                # Quando o Q-Drive repete uma página cheia ou perde a continuação,
+                # releia o mesmo intervalo em partes menores, sem pular datas.
+                pagination_blocked = exc.code == PARTIAL and cursor["anchorSize"] == PAGE
+                if start == end or not (pagination_blocked or exc.code == "ZEN_FISCAL_RANGE_LIMIT"):
                     raise
                 cursor["span"] = max(1, ((end - start).days + 1) // 2)
                 _reset_page(cursor)
 
-        digest = _fingerprint(ids)
-        if ids:
-            _require(digest not in cursor["seen"] and not set(ids).intersection(previous_ids), PARTIAL)
         docs = []
         issues = []
         all_rows_confirm_client = True
@@ -430,7 +439,12 @@ class ZenFiscal:
             cursor.update(offset=offset+len(rows), anchorSize=len(rows), expectedTotal=total if total > offset + len(rows) else 0,
                           seen=list(previous))
         elif start > date.fromisoformat(cursor["floor"]):
-            cursor["end"] = (start - timedelta(days=1)).isoformat()
+            earlier = start - timedelta(days=1)
+            cursor["end"] = earlier.isoformat()
+            # Um único dia com muitos documentos não obriga a consultar cada
+            # dia de todos os anos anteriores individualmente.
+            if earlier.year < end.year:
+                cursor["span"] = 0
             _reset_page(cursor)
         elif pending:
             # A nova leitura inclui as datas pendentes e novas emissões até hoje.

@@ -184,7 +184,7 @@ export function renderConsultations(root, { client, module, fiscal, request }) {
     }
     const coverage = result.coverage;
     feedback.textContent = coverage?.lastSeenAt
-      ? 'Último lote do agente em ' + fetched(coverage.lastSeenAt) + ' · NSU ' + coverage.lastNsu
+      ? 'Último lote do agente em ' + fetched(coverage.lastSeenAt) + (coverage.lastNsu != null ? ' · NSU ' + coverage.lastNsu : '')
       : 'Ainda não há lote confirmado do agente para este CNPJ e tipo de documento.';
     if (!result.documents.length) list.append(status('Nenhum documento de emissão recebido nesta consulta.'));
     for (const row of result.documents) {

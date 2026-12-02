@@ -114,9 +114,11 @@ def _stamp(value):
             return date.fromisoformat(value).isoformat() + "T00:00:00-03:00"
         if _digits(value, r"\d{2}/\d{2}/\d{4}"):
             return datetime.strptime(value, "%d/%m/%Y").date().isoformat() + "T00:00:00-03:00"
-        _require(_digits(value, r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)"))
-        datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return value
+        _require(_digits(value, r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:[0-5]\d)"))
+        # The Central stores milliseconds. Keep the local date and original offset.
+        stamp = re.sub(r"(\.\d{3})\d+", r"\1", value)
+        datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        return stamp
     except (ValueError, OverflowError):
         raise ZenFiscalDocumentError(INVALID) from None
 
@@ -126,6 +128,17 @@ def _access_key(key, source):
     checksum = sum(int(digit) * (2 + index % 8) for index, digit in enumerate(reversed(key[:-1]))) % 11
     _require(int(key[-1]) == (0 if checksum < 2 else 11 - checksum))
     return key
+
+
+def _civil_date(value):
+    # Municipal XML can carry wall-clock time without a timezone. Only its date
+    # is used for matching the listed emission or reading the competence month.
+    if _digits(value, r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?"):
+        try:
+            return datetime.fromisoformat(value).date().isoformat()
+        except ValueError:
+            raise ZenFiscalDocumentError(INVALID) from None
+    return _stamp(value)[:10]
 
 
 def _status(value):
@@ -211,7 +224,8 @@ def _nfse_xml(root):
             intermediary = intermediary or issuer
         return {"documentKey": key[3:], "number": _number(_text(info, "nNFSe")), "providerCnpj": provider,
                 "recipientCnpj": taker, "intermediaryCnpj": intermediary, "municipalityCode": _text(info, "cLocEmi", dps + "cLocEmi"),
-                "netAmount": _text(info, "valores/vLiq")}
+                "netAmount": _text(info, "valores/vLiq"), "competenceDate": _text(info, dps + "dCompet"),
+                "emissionDate": _text(info, "dhProc")}
     if root.tag not in ("CompNfse", "Nfse"):
         if root.tag in ("NFSe", "nfeProc", "NFe", "cteProc", "CTe") or "evento" in root.tag.lower():
             raise ZenFiscalDocumentError(XML_ERROR)
@@ -229,7 +243,9 @@ def _nfse_xml(root):
     _require(_digits(municipality, r"\d{7}") and _digits(provider, r"\d{14}"), XML_ERROR)
     return {"documentKey": None, "number": _number(_text(info, "Numero")), "providerCnpj": provider,
             "recipientCnpj": taker, "intermediaryCnpj": intermediary, "municipalityCode": municipality,
-            "netAmount": _text(info, "ValoresNfse/ValorLiquidoNfse", "Servico/Valores/ValorLiquidoNfse")}
+            "netAmount": _text(info, "ValoresNfse/ValorLiquidoNfse", "Servico/Valores/ValorLiquidoNfse"),
+            "competenceDate": _text(info, declaration + "Competencia", "Competencia"),
+            "emissionDate": _text(info, "DataEmissao")}
 
 
 def _electronic_xml(root, source):
@@ -314,23 +330,31 @@ def normalize_qdrive_document(source, company_cnpj, row, load_xml=None):
         identity = _service_identity(row, load_xml)
         key = identity["documentKey"]
         code = row.get("Code")
+        provider, recipient = _party(row.get("ProviderCPFCNPJ")), _party(row.get("TakerCPFCNPJ"))
+        issued_at = _stamp(row.get("EmissionDate"))
+        xml_emission = identity.pop("emissionDate")
         if _digits(code, r"\d{50}"):
             _require(code == key, SCOPE)
+        elif code is None or code == "":
+            _require((provider or recipient) and xml_emission and _civil_date(xml_emission) == issued_at[:10], SCOPE)
         else:
             _require(_number(code) == identity["number"], SCOPE)
-        provider, recipient = _party(row.get("ProviderCPFCNPJ")), _party(row.get("TakerCPFCNPJ"))
         if provider:
             _require(provider == identity["providerCnpj"], SCOPE)
         if recipient:
             _require(recipient == identity["recipientCnpj"], SCOPE)
-        amount = _service_amount(row.get("LiquidValue"), identity["netAmount"])
-        document = {k: v for k,v in identity.items() if k not in ("netAmount", "intermediaryCnpj")}
-        if identity.get("intermediaryCnpj"):
-            document["intermediaryCnpj"] = identity["intermediaryCnpj"]
+        amount = _service_amount(row.get("LiquidValue"), identity.pop("netAmount"))
+        xml_competence = identity.pop("competenceDate")
+        listed_competence = row.get("CompetenceDate")
+        if listed_competence in (None, ""):
+            competence = _civil_date(xml_competence)[:7]
+        else:
+            competence = _civil_date(listed_competence)[:7]
+            if xml_competence:
+                _require(_civil_date(xml_competence)[:7] == competence)
+        document = {k: v for k, v in identity.items() if k != "intermediaryCnpj" or v}
         if not key:
             document["providerDocumentId"] = row_id
-        issued_at = _stamp(row.get("EmissionDate"))
-        competence = _stamp(row.get("CompetenceDate"))[:7]
     else:
         key = _access_key(row.get("Key"), source)
         number = _number(key[25:34])

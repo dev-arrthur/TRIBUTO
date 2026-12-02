@@ -293,6 +293,11 @@ test('o pedido libera somente CNPJ e modelo autorizado e mantém páginas parcia
   assert.equal((await poll()).NFE.inCollectionWindow,false);
   row.agent_version = 'python-1.4';
   assert.equal((await poll()).NFE.inCollectionWindow,true);
+  row.window_minutes = 60;
+  assert.equal((await poll()).NFE.inCollectionWindow,false);
+  row.agent_version = 'python-1.4.2';
+  assert.equal((await poll()).NFE.manualWindowUntil, '2026-12-01T14:01:00.000Z');
+  row.window_minutes = 5;
   row.finished = 1;
   assert.equal((await poll()).NFE.inCollectionWindow,false);
   row.finished = 0;
@@ -310,13 +315,19 @@ test('migração do ZEN antigo amplia apenas colunas de provedor sem substituir 
   const names = ['platform_questor_cursors','platform_questor_receipts','platform_questor_documents','platform_questor_events'];
   const widths = new Map(names.map((name,index) => [name,index === 2 ? 16 : 8]));
   const modified = [];
+  let windowMigrations = 0;
   const pool = {
     query:async sql => {
       if (sql.startsWith('CREATE TABLE IF NOT EXISTS')) return;
+      if (sql.includes('ADD COLUMN window_minutes')) {
+        assert.match(sql, /TINYINT UNSIGNED NOT NULL DEFAULT 5$/);
+        windowMigrations++; return;
+      }
       const name = /^ALTER TABLE (platform_questor_[a-z]+) MODIFY provider VARCHAR\(16\) CHARACTER SET ascii COLLATE ascii_bin NOT NULL$/.exec(sql)?.[1];
       assert.ok(widths.has(name)); modified.push(name); widths.set(name,16);
     },
     execute:async (sql,args) => {
+      if (sql.includes("COLUMN_NAME='window_minutes'")) return [windowMigrations ? [{COLUMN_NAME:'window_minutes'}] : []];
       assert.match(sql,/CHARACTER_MAXIMUM_LENGTH<16/); assert.deepEqual(args,names);
       return [names.filter(name => widths.get(name) < 16).map(tableName => ({tableName}))];
     },
@@ -324,6 +335,7 @@ test('migração do ZEN antigo amplia apenas colunas de provedor sem substituir 
   const store = new QuestorStore({platformStore:{pool}});
   await store.initialize(); await store.initialize();
   assert.deepEqual(modified,[names[0],names[1],names[3]]);
+  assert.equal(windowMigrations,1);
 });
 
 test('CT-e exige vínculo fiscal identificado e mantém os papéis para a ficha e o evento recebido depois', async () => {

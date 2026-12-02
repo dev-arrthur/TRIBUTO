@@ -336,7 +336,7 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, not
     const apply = el('button', 'Buscar', 'button button-primary');
     apply.type = 'submit';
     const buttons = el('div', null, 'fiscal-company-actions');
-    const clear = button('Limpar filtros', () => { form.reset(); source.control.value = ''; form.requestSubmit(); }, 'text-button');
+    const clear = button('Limpar filtros', () => { form.reset(); source.control.value = sourceFilter; form.requestSubmit(); }, 'text-button');
     buttons.append(apply, clear);
     form.append(search.label, source.label, from.label, to.label, role.label, status.label, buttons);
     const results = el('div', null, 'fiscal-company-results');
@@ -374,6 +374,7 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, not
         const result = await get('/documents?' + params);
         if (controller.signal.aborted || generation !== serial) return;
         if (!result.documents.length) {
+          if (page > 1) return load(1);
           if (!snapshot.company.cnpj) {
             results.replaceChildren(feedback('Coleta automática indisponível para este cadastro.'));
             return;
