@@ -18,7 +18,10 @@ const ALLOWED = new Map([
   ['/maximum-shop.css', ['maximum-shop.css', 'text/css; charset=utf-8']],
   ['/maximum-header.css', ['maximum-header.css', 'text/css; charset=utf-8']],
   ...SHOP_CATALOG.map(({ id }) => [`/assets/maximum-shop/${id}.png`, [`assets/maximum-shop/${id}.png`, 'image/png']]),
-  ...BADGE_CATALOG.filter(badge => badge.imageUrl).map(({ imageUrl }) => [imageUrl, [imageUrl.slice(1), 'image/webp']]),
+  ...BADGE_CATALOG.filter(badge => badge.imageUrl).map(({ imageUrl }) => {
+    const [path] = imageUrl.split('?');
+    return [path, [path.slice(1), 'image/webp']];
+  }),
   ['/clube/check-in', ['index.html', 'text/html; charset=utf-8']],
   ['/clube/check-in/', ['index.html', 'text/html; charset=utf-8']],
   ['/painel', ['index.html', 'text/html; charset=utf-8']],

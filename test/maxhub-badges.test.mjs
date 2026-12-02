@@ -41,18 +41,24 @@ test('emblemas de tempo são independentes e podem ser atribuídos manualmente a
   const change = (id, assigned) => manageBadges(db, userId, admin, {id, assigned});
   const profile = () => profileBadges(db.connection, userId, db.points);
   const initial = await manageBadges(db, userId, admin);
-  assert.equal(initial.badges.length,7);
+  const years = Array.from({length:16}, (_, i) => i + 1);
+  assert.deepEqual(initial.badges.filter(badge=>badge.years).map(badge=>badge.years),years);
+  for (const badge of initial.badges.filter(badge=>badge.years)) {
+    assert.equal(badge.id, `tenure-${badge.years}`);
+    assert.equal(badge.imageUrl, `/assets/badges/tenure-${badge.years}.webp?v=2`);
+  }
   assert.deepEqual((await profile()).map(badge=>badge.id), ['welcome','active-participant']);
-  for (const assigned of [true,true]) await change('tenure-4',assigned);
+  for (const assigned of [true,true]) await change('tenure-16',assigned);
   await change('tenure-1',true);
-  await change('tenure-4',false);
-  await change('tenure-4',false);
+  await change('tenure-16',false);
+  await change('tenure-16',false);
   const visible = await profile();
   assert.deepEqual(visible.map(badge=>badge.id), ['welcome','active-participant','tenure-1']);
-  assert.equal(visible[2].imageUrl,'/assets/badges/tenure-1.webp');
+  assert.equal(visible[2].imageUrl,'/assets/badges/tenure-1.webp?v=2');
   assert.ok(visible.every(badge=>!('override' in badge)));
   assert.deepEqual(db.audit.map(([action])=>action),['maxhub.badge.grant','maxhub.badge.grant','maxhub.badge.revoke']);
   await assert.rejects(manageBadges(db,userId,admin,{id:'unknown',assigned:true}),{status:400});
+  await assert.rejects(manageBadges(db,userId,admin,{id:'tenure-17',assigned:true}),{status:400});
   await assert.rejects(manageBadges(db,admin._id,admin),{status:404});
 });
 
@@ -90,7 +96,7 @@ test('rotas de emblemas exigem administrador e CSRF para PUT e DELETE', async t 
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const url = 'http://127.0.0.1:' + server.address().port + '/v1/platform/maxhub/users/' + userId + '/badges';
-  const request = (method,session,csrf=session?.csrfToken) => fetch(url + (method==='GET' ? '' : '/tenure-2'), {
+  const request = (method,session,csrf=session?.csrfToken,badgeId='tenure-16') => fetch(url + (method==='GET' ? '' : '/' + badgeId), {
     method, headers:{...(session ? {cookie:'tributo_session='+session.token}:{}), ...(csrf ? {'x-csrf-token':csrf}:{})},
   });
   assert.equal((await request('GET')).status,401);
@@ -99,31 +105,37 @@ test('rotas de emblemas exigem administrador e CSRF para PUT e DELETE', async t 
   for (const [method,assigned] of [['PUT',true],['DELETE',false]]) {
     assert.equal((await request(method,sessions[1])).status,403);
     assert.equal((await request(method,sessions[0],'')).status,403);
-    const result = await request(method,sessions[0]);
-    assert.equal(result.status,200);
-    assert.equal((await result.json()).badges.find(badge=>badge.id==='tenure-2').assigned,assigned);
+    for (let year = 1; year <= 16; year++) {
+      const badgeId = `tenure-${year}`;
+      const result = await request(method,sessions[0],sessions[0].csrfToken,badgeId);
+      assert.equal(result.status,200);
+      assert.equal((await result.json()).badges.find(badge=>badge.id===badgeId).assigned,assigned);
+    }
   }
 });
 
 test('emblemas de tempo surgem no aniversário em São Paulo e a remoção de um ano preserva os demais', async () => {
   const db = fixture();
-  db.admission = '2023-07-16';
+  db.admission = '2010-07-16';
   const before = new Date('2026-07-16T02:59:59Z');
   const birthday = new Date('2026-07-16T03:00:00Z');
   const read = async (now, change) => {
     const {badges} = await manageBadges(db, userId, admin, change, now);
     return badges.filter(item=>item.years);
   };
-  assert.deepEqual((await read(before)).map(item=>item.automatic),[true,true,false,false]);
-  await read(before, {id:'tenure-2',assigned:false});
-  await read(before, {id:'tenure-3',assigned:false});
+  const firstFifteen = Array.from({length:15}, (_, i) => i + 1);
+  const yearsMatching = (badges, field) => badges.filter(item=>item[field]).map(item=>item.years);
+  assert.deepEqual(yearsMatching(await read(before),'automatic'), firstFifteen);
+  await read(before, {id:'tenure-12',assigned:false});
+  await read(before, {id:'tenure-16',assigned:false});
   const after = await read(birthday);
-  assert.deepEqual(after.map(item=>item.assigned),[true,false,true,false]);
-  assert.deepEqual(after.map(item=>item.automatic),[true,true,true,false]);
-  assert.deepEqual([...db.overrides],[['tenure-2','revoked']]);
+  const firstSixteen = [...firstFifteen,16];
+  assert.deepEqual(yearsMatching(after,'automatic'),firstSixteen);
+  assert.deepEqual(yearsMatching(after,'assigned'),firstSixteen.filter(year=>year!==12));
+  assert.deepEqual([...db.overrides],[['tenure-12','revoked']]);
   assert.equal(db.audit.length,1);
-  const restored = await read(birthday, {id:'tenure-2',assigned:true});
-  assert.equal(restored[1].assigned,true);
+  const restored = await read(birthday, {id:'tenure-12',assigned:true});
+  assert.deepEqual(yearsMatching(restored,'assigned'),firstSixteen);
   assert.equal(db.overrides.size,0);
 });
 
@@ -136,7 +148,7 @@ test('perfil próprio, perfil da equipe e administrador exibem os mesmos marcos 
     return db.connection.execute(sql, args);
   }};
   const core = new MaxHubCoreStore(db, {clock});
-  await core.manageBadges(userId, admin, {id:'tenure-3',assigned:true});
+  await core.manageBadges(userId, admin, {id:'tenure-15',assigned:true});
   await core.manageBadges(userId, admin, {id:'tenure-2',assigned:false});
   await core.manageBadges(userId, admin, {id:'welcome',assigned:false});
   core.shop.snapshot = async () => ({wallet:{earned:db.points,balance:0}});
@@ -146,6 +158,8 @@ test('perfil próprio, perfil da equipe e administrador exibem os mesmos marcos 
   const managed = await core.manageBadges(userId,admin);
   assert.deepEqual(mine.badges,team.badges);
   assert.deepEqual(mine.badges.map(badge=>badge.id),managed.badges.filter(badge=>badge.assigned).map(badge=>badge.id));
-  assert.deepEqual(mine.badges.map(badge=>badge.id),['active-participant','tenure-1','tenure-3']);
+  assert.deepEqual(mine.badges.map(badge=>badge.id),['active-participant','tenure-1','tenure-15']);
   assert.equal(mine.tenureYears,2);
+  assert.equal(mine.managedTenureThrough,16);
+  assert.equal(team.managedTenureThrough,mine.managedTenureThrough);
 });

@@ -1,15 +1,20 @@
 import { ApiError } from '../api/validation.mjs';
 import { completedTenureYears } from '../platform/employment.mjs';
 
+export const MANAGED_TENURE_THROUGH = 16;
+
 export const BADGE_CATALOG = Object.freeze([
   { id: 'welcome', minimum: 0, label: 'Boas-vindas', description: 'Você faz parte do MaxHub.', icon: 'person-badge' },
   { id: 'active-participant', minimum: 1000, label: 'Participação ativa', description: 'Você acumulou 1.000 Maxcoin.', icon: 'graph-up' },
   { id: 'lasting-presence', minimum: 5000, label: 'Presença que soma', description: 'Você acumulou 5.000 Maxcoin.', icon: 'gift' },
-  ...[1, 2, 3, 4].map(years => ({
-    id: `tenure-${years}`, years, label: years === 1 ? '1 Ano' : `${years} Anos`,
-    description: `Reconhecimento por ${years === 1 ? '1 ano' : years + ' anos'} de casa.`, icon: 'award',
-    imageUrl: `/assets/badges/tenure-${years}.webp`,
-  })),
+  ...Array.from({ length: MANAGED_TENURE_THROUGH }, (_, index) => {
+    const years = index + 1;
+    return {
+      id: `tenure-${years}`, years, label: years === 1 ? '1 Ano' : `${years} Anos`,
+      description: `Reconhecimento por ${years === 1 ? '1 ano' : years + ' anos'} de casa.`, icon: 'award',
+      imageUrl: `/assets/badges/tenure-${years}.webp?v=2`,
+    };
+  }),
 ].map(Object.freeze));
 
 export const badgeSchema = `CREATE TABLE IF NOT EXISTS platform_maxhub_badge_overrides (
