@@ -338,7 +338,8 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
       item.append(content);
     }
     if (!viewingTeamProfile && Number.isInteger(current.tenureYears)) {
-      for (let year = 5; year <= current.tenureYears; year += 1) {
+      const managedThrough = current.managedTenureThrough ?? 4;
+      for (let year = managedThrough + 1; year <= current.tenureYears; year += 1) {
         const entry = el('li', 'hub-profile-tenure-entry');
         entry.append(tenureBadge(year), el('span', '', `${year} anos`));
         ui.laterMilestones.append(entry);

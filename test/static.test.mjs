@@ -1,4 +1,5 @@
 import { SHOP_CATALOG } from '../src/maxhub/shop-catalog.mjs';
+import { BADGE_CATALOG } from '../src/maxhub/badges.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApiServer } from '../src/api/http.mjs';
@@ -70,9 +71,9 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
       assert.equal(guide.headers.get('content-type'), mime + '; charset=utf-8');
     }
     assert.equal((await fetch(`${origin}/healthz`)).status, 200);
-    for (const year of [1, 2, 3, 4]) {
-      const result = await fetch(`${origin}/assets/badges/tenure-${year}.webp`);
-      assert.equal(result.status, 200);
+    for (const { imageUrl } of BADGE_CATALOG.filter(badge => badge.imageUrl)) {
+      const result = await fetch(origin + imageUrl);
+      assert.equal(result.status, 200, imageUrl);
       assert.equal(result.headers.get('content-type'), 'image/webp');
       assert.equal(Buffer.from(await result.arrayBuffer()).toString('ascii', 8, 12), 'WEBP');
     }

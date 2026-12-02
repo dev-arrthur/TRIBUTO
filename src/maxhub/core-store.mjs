@@ -3,7 +3,7 @@ import { completedTenureYears } from '../platform/employment.mjs';
 import { awardMaxcoin, MAXCOIN_RULES, maxcoinLabel } from './points.mjs';
 import { MaxHubShopStore } from './shop-store.mjs';
 import { MaxHubAdminCoinStore } from './admin-coins.mjs';
-import { badgeSchema, manageBadges, profileBadges } from './badges.mjs';
+import { badgeSchema, MANAGED_TENURE_THROUGH, manageBadges, profileBadges } from './badges.mjs';
 
 const SCHEMAS = [
   badgeSchema,
@@ -143,7 +143,7 @@ export class MaxHubCoreStore {
     const tenureYears = completedTenureYears(row?.admission_date, this.clock());
     return {
       id: user._id, name: user.name, bio: row?.bio ?? '', hasAvatar: Number(row?.has_avatar) === 1,
-      admissionDate: row?.admission_date ?? null, tenureYears,
+      admissionDate: row?.admission_date ?? null, tenureYears, managedTenureThrough: MANAGED_TENURE_THROUGH,
       behavioralProfile: row?.behavioral_profile ?? null,
       skills: storedList(row?.skills_json), personalLinks: storedList(row?.links_json), education: storedList(row?.education_json),
       badges: await profileBadges(this.pool, user._id, lifetimePoints, tenureYears),
@@ -213,7 +213,7 @@ export class MaxHubCoreStore {
     if (!row) return null;
     const tenureYears = completedTenureYears(row.admission_date, this.clock());
     return {id, appearance: await this.shop.publicAppearance(id), behavioralProfile:row.behavioral_profile ?? null, education:storedList(row.education_json), personalLinks:storedList(row.links_json), name:row.name, bio:row.bio, hasAvatar:Boolean(Number(row.has_avatar)), skills:storedList(row.skills_json),
-      sector:sectors.find(s=>s.id===userSector(row.module_grants))?.label, tenureYears,
+      sector:sectors.find(s=>s.id===userSector(row.module_grants))?.label, tenureYears, managedTenureThrough: MANAGED_TENURE_THROUGH,
       badges:await profileBadges(this.pool,id,Number(row.earned),tenureYears)};
   }
 

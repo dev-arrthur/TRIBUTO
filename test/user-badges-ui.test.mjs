@@ -50,18 +50,25 @@ test('admin informa o usuário e o estado de cada emblema e concede ou remove o 
   await settled();
   const base = '/maxhub/users/' + ana.id + '/badges';
   assert.match(view.ui.hint.textContent, /perfil de Ana/);
-  assert.equal(view.ui.list.children.length, 7);
-  assert.equal(view.ui.list.querySelectorAll('img').length, 4);
-  const grant = view.button('Conceder 2 Anos para Ana');
+  assert.equal(view.ui.list.children.length, BADGE_CATALOG.length);
+  assert.deepEqual(view.ui.list.querySelectorAll('img').map(image => image.src),
+    BADGE_CATALOG.filter(badge => badge.years).map(badge => badge.imageUrl));
+  const grant = view.button('Conceder 16 Anos para Ana');
   grant.dispatchEvent(new Event('click'));
   grant.dispatchEvent(new Event('click'));
   await settled();
-  assert.ok(view.button('Remover 2 Anos para Ana').focused);
-  assert.equal(view.ui.status.textContent, 'Emblema “2 Anos” concedido a Ana.');
+  const remove = view.button('Remover 16 Anos para Ana');
+  assert.ok(remove.focused);
+  assert.equal(view.ui.status.textContent, 'Emblema “16 Anos” concedido a Ana.');
+  remove.dispatchEvent(new Event('click'));
+  await settled();
+  assert.ok(view.button('Conceder 16 Anos para Ana').focused);
+  assert.equal(view.ui.status.textContent, 'Emblema “16 Anos” removido de Ana.');
   view.button('Remover Boas-vindas para Ana').dispatchEvent(new Event('click'));
   await settled();
   assert.ok(view.button('Conceder Boas-vindas para Ana'));
-  assert.deepEqual(calls, [[base, 'GET', undefined], [base + '/tenure-2', 'PUT', {}], [base + '/welcome', 'DELETE', undefined]]);
+  assert.deepEqual(calls, [[base, 'GET', undefined], [base + '/tenure-16', 'PUT', {}],
+    [base + '/tenure-16', 'DELETE', undefined], [base + '/welcome', 'DELETE', undefined]]);
 });
 
 test('uma resposta atrasada não altera a ficha de outra pessoa ou libera o acesso removido', async t => {
@@ -87,7 +94,7 @@ test('uma resposta atrasada não altera a ficha de outra pessoa ou libera o aces
   await settled();
   release();
   await settled();
-  assert.equal(view.ui.list.children.length, 7);
+  assert.equal(view.ui.list.children.length, BADGE_CATALOG.length);
   const grant = view.button('Conceder 1 Ano para Bia');
   assert.ok(grant);
   manage = false;
