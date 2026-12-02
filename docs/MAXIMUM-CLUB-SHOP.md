@@ -26,16 +26,26 @@ Para editar preços, descrição ou imagens da loja, consulte `src/maxhub/shop-c
 | Max 2026 | Roupa do Max | Gratuito, conforme admissão | `max-2026` |
 | Merry Christmas · Globo de neve | Contorno de foto | 300 | `frame-merry-christmas` |
 | Matriz | Banner | 1.900 | `banner-matrix` |
-| BlueMan | Roupa do Max | 1.800 | `max-blueman` |
+| BlueMan | Roupa do Max | 4.900 | `max-blueman` |
 | Medieval | Banner | 2.100 | `banner-medieval` |
+| Matriz | Roupa do Max | 2.900 | `max-matriz` |
+| Verão | Roupa do Max | 1.900 | `max-verao` |
+| Nerd | Roupa do Max | 1.600 | `max-nerd` |
+| Dinossauro | Roupa do Max | 3.400 | `max-dinossauro` |
+| Formatura | Roupa do Max | 2.100 | `max-formatura` |
+| Fantasia de Vaca | Roupa do Max | 2.400 | `max-vaca` |
+| Matriz | Contorno de foto | 500 | `frame-matriz` |
+| Verão | Contorno de foto | 600 | `frame-verao` |
+| Formatura | Contorno de foto | 400 | `frame-formatura` |
+| Nave puxando a vaca | Contorno de foto | 800 | `frame-nave-vaca` |
 
-Os três novos arquivos preservam exatamente os bytes enviados pela Maximum:
+Arquivos da coleção anterior:
 
 - `banner-matrix.png`: 1440 × 192 pixels. O anexo se chamava `Banner_Matrix_TRIBUTO(2).gif`, mas a inspeção da assinatura e do conteúdo confirmou PNG estático de um quadro, sem animação. Por isso, é entregue com extensão PNG e MIME `image/png`.
 - `max-blueman.png`: 1122 × 1402 pixels, com transparência.
 - `banner-medieval.png`: 2048 × 682 pixels.
 
-Não há conversão de imagens nem alteração do conteúdo visual. O catálogo, a lista permitida de arquivos estáticos e o verificador de publicação incluem os dez itens.
+As dez artes de avatares e contornos de 02/12 usam os PNGs originais com transparência. O servidor e o verificador de publicação usam o mesmo catálogo de 20 itens.
 
 ## MaxCoins, itens e presente 2026
 
