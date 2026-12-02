@@ -249,7 +249,7 @@ def _collect(config, db, request, log, max_pages, clock, adapter_factory, should
             continue
         receipt = db.execute("SELECT * FROM receipts WHERE scope=?", (scope,)).fetchone()
         if (receipt and receipt["cursor"] == job["cursor"] and receipt["last_complete"] is not None
-                and not (provider == "zen_legacy" and job.get("syncRequested") is True)
+                and job.get("syncRequested") is not True
                 and clock() < receipt["last_complete"] + config.get("pollEveryMs",3600000) / 1000):
             continue
         for page_number in range(max_pages):
@@ -257,10 +257,13 @@ def _collect(config, db, request, log, max_pages, clock, adapter_factory, should
                 break
             try:
                 # Other jobs may have spent several minutes reading XMLs since the full inventory.
-                if page_number or provider == "zen_legacy":
+                window = job.get("manualWindowUntil")
+                if page_number or provider == "zen_legacy" or window:
                     scoped = jobs_path + "&" + urlencode({"companyCnpj":job["companyCnpj"], "source":job["source"]})
                     job = _jobs(request(scoped), provider).get(scope)
-                    if not job or not job["inCollectionWindow"] or (page_number and job["cursor"] != batch["cursorAfter"]):
+                    if not job or not job["inCollectionWindow"] or (window and job.get("manualWindowUntil") != window):
+                        break
+                    if page_number and job["cursor"] != batch["cursorAfter"]:
                         break
             except Exception as exc:
                 fail(scope, jobs[scope], exc, "delivery_failed")

@@ -2,12 +2,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/agent/python"))
 
 from questor_desktop import QuestorError
 from zen_fiscal_archive import XmlArchive
+from zen_fiscal_docs import normalize_qdrive_document
+from test_zen_fiscal_docs import CUSTOMER, service_row, municipal_xml
+from local_panel import PanelInputError
+from painel_config import PanelController
 
 
 class XmlArchiveTests(unittest.TestCase):
@@ -23,6 +27,39 @@ class XmlArchiveTests(unittest.TestCase):
 
     def save(self, xml=None):
         return self.archive.save(self.cnpj, self.source, self.document, xml or self.raw)
+
+    def test_panel_reads_existing_index_after_authorization_and_rechecks_download(self):
+        row, raw = service_row(), municipal_xml()
+        doc = normalize_qdrive_document("NFSE", CUSTOMER, row, lambda _: raw)[0]
+        file_path = self.archive.save(CUSTOMER, "NFSE", doc, raw, {"_downloadedFileId": "existing"})
+        folder = self.archive.path.parent
+        package = {"profile":"zen_legacy","agentId":"test","apiBaseUrl":"https://central.invalid"}
+        central = Mock()
+        panel = PanelController(package, folder, None, None, Mock(), Mock(), central)
+        (folder / "zen_legacy.json").write_text('{"apiOrigin":"https://office.invalid"}')
+        params = {"companyCnpj":CUSTOMER, "source":"NFSE", "competence":"2026-04"}
+        job = {"companyCnpj":CUSTOMER, "source":"NFSE", "enabled":True, "provider":"zen_legacy"}
+        central.return_value = {"jobs":[job]}
+        result = panel.archived_xml(params)
+        self.assertEqual(len(result["documents"]), 1)
+        item, = result["documents"]
+        self.assertEqual((item["number"],item["documentKey"]), ("17",None))
+        download = {**params, "id":item["id"]}
+        self.assertEqual(panel.archived_xml(download, download=True), (item["fileName"],raw))
+        self.assertEqual(panel.archived_xml({**params,"competence":"2026-05"})["documents"], [])
+        self.assertEqual(self.archive.list_verified(CUSTOMER, "NFSE", "2026-04", 2)["documents"], [])
+        other = XmlArchive(folder, origin="https://different.invalid")
+        self.assertFalse(other.list_verified(CUSTOMER, "NFSE", "2026-04", 1)["documents"])
+        central.return_value = {"jobs":[{**job,"companyCnpj":"12345678000195"}]}
+        with self.assertRaises(PanelInputError):
+            panel.archived_xml(download, download=True)
+        central.return_value = {"jobs":[job]}
+        file_path.write_bytes(b"X" * len(raw))
+        self.assertEqual(panel.archived_xml(params)["unavailable"], 1)
+        with self.assertRaises(PanelInputError):
+            panel.archived_xml(download, download=True)
+        with self.assertRaises(PanelInputError):
+            panel.archived_xml({**params,"id":"../file.xml"}, download=True)
 
     @patch("zen_fiscal_archive.verify_document_xml")
     def test_retry_deduplicates_without_overwriting_another_version(self, verify):

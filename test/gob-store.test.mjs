@@ -281,6 +281,8 @@ test('desativar consultas durante uma página em andamento impede sua publicaç�
   assert.equal(db.job.state, 'cancelled');
   assert.equal(db.snapshots.size, 0);
   assert.deepEqual(await db.store.enqueue({ ...company, gobSchedule: { enabled: true } }, { reason: 'schedule' }), { queued: false, state: 'cancelled' });
+  assert.deepEqual(await db.store.enqueue({ ...company, gobSchedule: { enabled: true } }, { reason: 'manual', requireSchedule: true }),
+    { queued: false, state: 'cancelled' });
 });
 
 test('snapshot publicado preserva as referências verificadas sem incluir campos extras ou credenciais', async () => {

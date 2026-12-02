@@ -1,5 +1,7 @@
 import { companyGroups, mountCompanyGroupDialog } from './company-groups.js';
 import { mountCompanyVisibility } from './company-visibility.js';
+import { clientDocumentLabel } from './client-wizard.js';
+import { fiscalCompanyTabUrl } from './fiscal-navigation.js';
 import { openDirectChat } from './chat.js';
 
 const byId = id => document.getElementById(id);
@@ -45,10 +47,127 @@ function feedback(id, text = '') {
   target.textContent = text;
 }
 
+const syncModels = { NFE: 'NF-e', NFCE: 'NFC-e', CTE: 'CT-e', NFSE: 'NFS-e', GOB: 'Consultas GOB' };
+const syncStates = { requested: 'Solicitada', in_progress: 'Em andamento', completed: 'Concluída', unavailable: 'Indisponível', error: 'Falhou' };
+const syncTime = new Intl.DateTimeFormat('pt-BR', {dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo'});
+
+function fiscalSyncEligible(client) {
+  return client?.type === 'pj' && /^\d{14}$/.test(client.document) && client.active !== false;
+}
+
+function fiscalSyncPreview(client) {
+  const schedules = { NFE: client.invoiceSchedule, NFCE: client.consumerSchedule, CTE: client.invoiceSchedule, NFSE: client.serviceInvoiceSchedule };
+  const questor = client.notesProvider === 'questor';
+  const items = Object.entries(schedules).map(([source, schedule]) => {
+    if (!questor && source === 'NFSE') {
+      let message = 'Coleta nacional com o certificado A1 cadastrado.';
+      if (!['day', 'night'].includes(schedule?.period)) message = 'Consulta avulsa desativada no cadastro.';
+      else if (!client.certificate) message = 'Cadastre o certificado A1 da empresa.';
+      else if (Date.parse(client.certificate.expiresAt) <= Date.now()) message = 'O certificado A1 cadastrado está vencido.';
+      return {source, message: 'ADN · ' + message};
+    }
+    const origin = questor ? 'Questor' : 'Coletor de pasta';
+    const time = schedule?.time && schedule.period !== 'disabled' ? 'programada para ' + schedule.time + ' (Brasília)' : 'programação desativada';
+    return {source, message: origin + ' · ' + time};
+  });
+  items.push({source: 'GOB', message: client.gobSchedule?.enabled ? 'Rotina habilitada no cadastro' : 'Rotina desativada no cadastro'});
+  return items;
+}
+
+export function mountCompanyFiscalSync({request, isAdmin, onError}) {
+  const dialog = byId('companyFiscalSyncDialog');
+  const confirm = byId('companyFiscalSyncConfirm');
+  const follow = byId('companyFiscalSyncLink');
+  const status = byId('companyFiscalSyncStatus');
+  const list = byId('companyFiscalSyncItems');
+  let current;
+  function clear() {
+    current?.lifetime.abort();
+    current = null;
+    list.replaceChildren();
+    byId('companyFiscalSyncCompany').textContent = status.textContent = '';
+    follow.removeAttribute('href');
+    feedback('companyFiscalSyncError');
+  }
+  function close() {
+    clear();
+    if (dialog.open) dialog.close();
+  }
+  byId('companyFiscalSyncClose').addEventListener('click', close);
+  dialog.addEventListener('close', () => { if (!dialog.open) clear(); });
+
+  function renderItems(items) {
+    list.replaceChildren();
+    for (const item of items) {
+      const row = element('li');
+      const name = element('strong', '', item.label || syncModels[item.source] || item.source);
+      row.append(name, element('span', '', item.message));
+      if (item.expiresAt && Number.isFinite(Date.parse(item.expiresAt))) {
+        row.append(element('small', '', 'Janela até ' + syncTime.format(new Date(item.expiresAt)) + ' (Brasília)'));
+      }
+      if (syncStates[item.state]) {
+        const flag = element('small', 'status-pill', syncStates[item.state]);
+        flag.classList.add(({ requested: 'status-ok', completed: 'status-ok', in_progress: 'status-planned' })[item.state] || 'status-warning');
+        name.append(flag);
+      }
+      list.append(row);
+    }
+  }
+  function errorMessage(error, context) {
+    if (current !== context) return;
+    if (error.status === 401) { close(); onError(error); return; }
+    status.textContent = '';
+    feedback('companyFiscalSyncError', error.message || 'Não foi possível consultar esta empresa.');
+  }
+  async function open(client) {
+    if (!isAdmin() || !fiscalSyncEligible(client) || dialog.open) return;
+    clear();
+    const context = current = {id: client.id, lifetime: new AbortController(), ready: false};
+    byId('companyFiscalSyncCompany').textContent = client.name + ' · ' + clientDocumentLabel(client.type, client.document);
+    follow.href = fiscalCompanyTabUrl(client.id, 'documentos');
+    confirm.hidden = false;
+    confirm.disabled = true;
+    status.textContent = 'Carregando a configuração da empresa…';
+    dialog.showModal();
+    try {
+      const {client: profile} = await request('/clients/' + encodeURIComponent(client.id), {signal:context.lifetime.signal});
+      if (current !== context || !isAdmin()) return;
+      if (!fiscalSyncEligible(profile)) throw new Error('A consulta fiscal exige uma empresa ativa com CNPJ numérico.');
+      renderItems(fiscalSyncPreview(profile));
+      status.textContent = 'Confira as fontes antes de solicitar a consulta.';
+      context.ready = true;
+      confirm.disabled = false;
+    } catch (error) { errorMessage(error, context); }
+  }
+  confirm.addEventListener('click', async () => {
+    const context = current;
+    if (!context?.ready || !isAdmin() || !dialog.open) return;
+    context.ready = false;
+    confirm.disabled = true;
+    feedback('companyFiscalSyncError');
+    status.textContent = 'Solicitando as consultas…';
+    try {
+      const result = await request('/clients/' + encodeURIComponent(context.id) + '/fiscal-sync', {method:'POST', body:{}, signal: context.lifetime.signal});
+      if (current !== context || !isAdmin()) return;
+      renderItems(result.items);
+      status.textContent = result.items.length ? 'Resultado da solicitação por fonte' : 'Nenhuma fonte disponível para esta empresa.';
+      confirm.hidden = true;
+    } catch (error) {
+      errorMessage(error, context);
+      if (current === context && error.status !== 403 && error.status !== 404) {
+        context.ready = true;
+        confirm.disabled = false;
+      }
+    }
+  });
+  return {open, close};
+}
+
 export function mountCompanyDirectory({ request, session, permissions, currentView, sectorLabel, normalize, edit, update, onError, onVisibilitySaved }) {
   const peopleDialog = byId('companyPeopleDialog');
   const statusDialog = byId('companyDeactivateDialog');
   const isAdmin = () => session()?.user?.role === 'admin';
+  const fiscalSync = mountCompanyFiscalSync({request, isAdmin, onError});
   const visibility = mountCompanyVisibility({ host: byId('view-companies'), request, isAdmin, onSaved: onVisibilitySaved, onSessionExpired: onError });
   byId('companyVisibilityButton').addEventListener('click', () => visibility.open());
   const groups = mountCompanyGroupDialog({host: byId('view-companies'), request, permissions, update, onError});
@@ -323,6 +442,12 @@ export function mountCompanyDirectory({ request, session, permissions, currentVi
       membership.addEventListener('click', () => void groups.open(client));
       actions.append(membership);
     }
+    if (isAdmin() && fiscalSyncEligible(client)) {
+      const sync = iconAction('button', 'fiscal-sync', 'Consulta fiscal de ' + client.name, 'arrow-clockwise');
+      sync.setAttribute('aria-haspopup', 'dialog');
+      sync.addEventListener('click', () => void fiscalSync.open(client));
+      actions.append(sync);
+    }
     if (isAdmin()) {
       const control = iconAction('button', 'visibility', 'Visibilidade de ' + client.name, 'shield-lock');
       control.setAttribute('aria-haspopup', 'dialog');
@@ -342,7 +467,9 @@ export function mountCompanyDirectory({ request, session, permissions, currentVi
 
   return {
     row,
+    fiscalSync,
     close() {
+      fiscalSync.close();
       panel = null;
       statusChange = null;
       groups.close();

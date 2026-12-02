@@ -72,7 +72,7 @@
 }
 .directory-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .directory-members-trigger .directory-avatar + .directory-avatar { margin-inline-start: -8px; }
-.directory-client-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.directory-client-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
 .directory-client-actions .status-pill { margin-inline-end: 5px; }
 .directory-icon {
   display: inline-grid; place-items: center; flex: none; width: 38px; height: 38px; padding: 0; border: 1px solid var(--portal-edge);
@@ -97,6 +97,10 @@
 .directory-person-info small, .directory-self, #companyPeopleStatus { color: var(--ink-soft); font-size: 12px; }
 .directory-candidate { cursor: pointer; }
 .directory-candidate input { flex: none; width: 17px; height: 17px; accent-color: var(--blue); }
+.sync-items li { display: grid; gap: 3px; padding: 10px 0; border-bottom: 1px solid var(--portal-edge); }
+.sync-items li:first-child { padding-top: 0; }
+.sync-items strong { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+.sync-items li > span, .sync-items li > small, #companyFiscalSyncStatus { color: var(--ink-soft); font-size: 13px; }
 #companyDeactivateMessage { color: var(--ink-soft); line-height: 1.5; overflow-wrap: anywhere; }
 
 @container client-directory (max-width: 640px) {
@@ -227,3 +231,28 @@
 .visibility-dialog .dialog-header { margin: 0 0 15px; }
 .visibility-identity { display: grid; gap: 3px; min-width: 0; }
 .visibility-identity small { color: var(--ink-soft); overflow-wrap: anywhere; }
+
+.fiscal-company-dialog .fiscal-note-actions { justify-content: flex-start; margin-bottom: 16px; gap: 8px; }
+.fiscal-note-actions > :last-child { margin-inline-start: auto; }
+.fiscal-note-sheet { border: 1px solid var(--portal-edge); border-radius: 10px; overflow-wrap: anywhere; }
+.fiscal-note-sheet > header { padding: 14px 18px; border-bottom: 2px solid var(--blue); background: var(--portal-floor); }
+.fiscal-note-sheet > header p { font-size: 12px; }
+.fiscal-note-sheet > .fiscal-company-details { padding: 8px 18px; }
+.fiscal-note-sheet > .fiscal-company-key { border-radius: 0 0 10px 10px; margin: 0; padding-inline: 18px; }
+.fiscal-note-sheet + .fiscal-company-actions { margin-top: 10px; }
+.fiscal-company-dialog .fiscal-note-xml { margin-top: 10px; }
+.fiscal-note-print { display: none; }
+@media print {
+  html:has(body > .fiscal-note-print), body:has(> .fiscal-note-print) {
+    display: block !important; height: auto !important; overflow: visible !important;
+    margin: 0 !important; padding: 0 !important; background: white !important;
+  }
+  body:has(> .fiscal-note-print) > :not(.fiscal-note-print),
+  body:has(> .fiscal-note-print) dialog, body:has(> .fiscal-note-print) dialog::backdrop { display: none !important; }
+  body > .fiscal-note-print {
+    --ink: #192939; --ink-soft: #435563; --portal-floor: white; --portal-edge: #c7d3df; --blue: #175687;
+    display: block; font: 11pt/1.45 system-ui, sans-serif; color: #192939; border: 0;
+  }
+  .fiscal-note-print .fiscal-company-details { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .fiscal-note-print .fiscal-company-details > div, .fiscal-note-print .fiscal-company-key { break-inside: avoid; }
+}

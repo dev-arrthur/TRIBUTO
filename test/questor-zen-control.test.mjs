@@ -22,12 +22,13 @@ class Storage {
   platform = {transaction: fn => fn(this), insertAudit: async (...args) => { this.records.push(args.slice(1)); }};
   async execute(sql, params) {
     assert.equal((sql.match(/\?/g) || []).length, params.length);
-    if (sql.startsWith('SELECT a.id,a.assignments')) return [this.rows];
+    if (sql.startsWith('SELECT 1 AS denied')) return [[]];
+    if (sql.startsWith('SELECT a.id,a.assignments')) return [params[0] === 'desktop' ? this.desktopRows || [] : this.rows];
     if (sql.startsWith('SELECT r.company_cnpj')) return [this.request ? [{...this.request,pages: this.sequence - this.request.prior_sequence,finished: Number(Boolean(this.finished))}] : []];
     if (sql.startsWith('SELECT sequence_number')) return [[{ sequence_number:this.sequence,cursor_value:this.sequence ? 'abc' : null }]];
     if (sql.startsWith('SELECT requested_at,prior_sequence')) return [this.request ? [this.request] : []];
     if (sql.startsWith('SELECT e.error_code')) return [this.errors[params[params.indexOf(cnpj)+1]] || []];
-    if (sql.startsWith('INSERT INTO platform_questor_zen_sync_requests')) {
+    if (/^INSERT INTO platform_questor_(zen|desktop)_sync_requests/.test(sql)) {
       const [company_cnpj,client_id,source,requested_at,requested_by,prior_sequence,window_minutes] = params;
       this.request = {company_cnpj,client_id,source,requested_at,requested_by,prior_sequence,window_minutes}; return [{affectedRows:1}];
     }
@@ -153,4 +154,46 @@ test('consulta completa pode ser solicitada novamente após cinco minutos mesmo 
   db.install('python-1.4.2', ['NFE']);
   assert.notEqual((await submit()).requestedAt, extended.requestedAt);
   assert.equal(db.request.prior_sequence, '3');
+});
+
+test('consulta geral identifica repetição e conclusão sem duplicar a solicitação', async () => {
+  const db = new Storage();
+  db.install('python-1.4.2', ['NFE']);
+  const submit = () => requestZenSync(db, client, 'NFE', member, {reportState:true});
+  assert.equal((await submit()).state, 'requested');
+  assert.equal((await submit()).state, 'in_progress');
+  db.sequence++; db.finished=true;
+  assert.equal((await submit()).state, 'completed');
+  assert.equal(db.records.length, 1);
+});
+
+test('consulta geral usa Desktop 1.4.3 com seu próprio recibo e prioriza o vínculo ZEN por modelo', async () => {
+  const db = new Storage();
+  db.install('python-1.4.2', ['NFE','NFSE']);
+  db.desktopRows = db.rows;
+  db.rows = [];
+  const submit = () => requestZenSync(db,client,'NFE',member,{reportState:true,allowDesktop:true});
+  await assert.rejects(submit(),{code:'QUESTOR_AGENT_UPDATE'});
+  db.desktopRows[0].version = 'python-1.4.3';
+  // O ZEN pode atender a outra fonte da mesma empresa sem bloquear o Desktop.
+  db.install('python-1.4.2',['NFSE']);
+  const statements = [];
+  const execute = db.execute.bind(db);
+  db.execute = (sql,params) => { statements.push([sql,params]); return execute(sql,params); };
+  assert.deepEqual(await submit(), {requestedAt:now.toISOString(),expiresAt:'2026-12-01T15:00:00.000Z',state:'requested',provider:'desktop'});
+  assert.equal((await submit()).state,'in_progress');
+  db.sequence++;
+  db.finished = true;
+  assert.equal((await submit()).state,'completed');
+  assert.equal(db.records.length,1);
+  assert.equal(db.records[0][0],'questor.desktop.sync');
+  assert.ok(statements.some(([sql]) => sql.startsWith('INSERT INTO platform_questor_desktop_sync_requests')));
+  assert.ok(statements.some(([sql, params]) => sql.includes('FROM platform_questor_desktop_sync_requests r') && params[0] === 'desktop'));
+  assert.ok(statements.every(([sql]) => !sql.includes('platform_questor_zen_sync_requests')));
+  db.request = null;
+  db.install('python-1.4.2',['NFE']);
+  db.rows[0].server_time = new Date(now-180000);
+  await assert.rejects(submit(),{code:'QUESTOR_AGENT_OFFLINE'});
+  db.rows[0].server_time = now;
+  assert.equal((await submit()).provider,'zen_legacy');
 });

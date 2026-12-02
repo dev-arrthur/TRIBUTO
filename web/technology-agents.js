@@ -486,7 +486,7 @@ export function mountTechnologyAgents(host, { page, request, canManage, canReadF
         const item = data.agents.find((a) => a.id === agent.id) || agent;
         stats.replaceChildren(metrics(data.summary));
         detail.replaceChildren();
-        if (item.profile === 'zen_legacy') detail.append(el('p', 'ta-form-note', 'O pacote python-1.4.2 permite solicitar até 60 minutos de coleta por modelo na ficha fiscal da empresa. Para atualizar, use o ZIP deste mesmo agente na instalação Windows.'));
+        if (item.profile === 'zen_legacy') detail.append(el('p', 'ta-form-note', 'O pacote python-1.4.3 permite localizar e baixar os XMLs arquivados no Windows e mantém a consulta avulsa de até 60 minutos por modelo. Para atualizar, use o ZIP deste mesmo agente na instalação Windows.'));
         for (const [label, value] of Object.entries({
           'Tipo de agente': profileNames[item.profile] || 'Instalação anterior',
           Servidor: item.hostname || '—',

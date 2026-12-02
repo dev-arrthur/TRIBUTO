@@ -98,10 +98,12 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def _reply(self, status, content_type, content):
+    def _reply(self, status, content_type, content, filename=None):
         self.send_response_only(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -179,7 +181,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local_request(write=True) or not self._authorized():
             return
-        if self.path not in ("/api/save", "/api/test"):
+        if self.path not in ("/api/save", "/api/test", "/api/xml/list", "/api/xml/download"):
             return self._error(404, "Recurso não encontrado.")
         types = self.headers.get_all("Content-Type", [])
         if len(types) != 1 or types[0].split(";", 1)[0].strip().lower() != "application/json":
@@ -199,6 +201,21 @@ class _Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except (ValueError, OSError, RecursionError):
             return self._error(400, "O corpo da requisição deve ser um objeto JSON.")
+        if self.path.startswith("/api/xml/"):
+            with self.server.actions:
+                if self.server.stopping.is_set():
+                    return self._error(503, "O painel está encerrando.")
+                if self.path == "/api/xml/list":
+                    return self._controller(self.server.controller.archived_xml, payload)
+                try:
+                    filename, content = self.server.controller.archived_xml(payload, download=True)
+                    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}\.xml", filename):
+                        raise ValueError
+                except PanelInputError as error:
+                    return self._error(400, str(error))
+                except Exception:
+                    return self._error(500, "Não foi possível baixar o XML local.")
+                return self._reply(200, "application/xml", content, filename)
         operation = self.server.controller.save if self.path == "/api/save" else self.server.controller.test
         with self.server.actions:
             if self.server.stopping.is_set():

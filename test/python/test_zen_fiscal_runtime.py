@@ -230,10 +230,10 @@ class ZenFiscalRuntimeTests(unittest.TestCase):
         # A previously queued event is acknowledged on the next authorized run.
         supervisor.queue.drain(central, supervisor.query_received)
         panel = PanelController({"agentId": "test", "profile": "zen_legacy", "apiBaseUrl": central.origin}, self.directory,
-                                store, self.directory / "unused.json", supervisor.runtime_status, supervisor.settings_saved)
+                                store, self.directory / "unused.json", supervisor.runtime_status, supervisor.settings_saved, central.call)
         state = panel.state()
         self.assertEqual((state["authorizedRegistrationJobs"], state["authorizedFiscalJobs"], state["authorizedJobs"]), (1, 1, 2))
         self.assertEqual((state["lastFiscalQuery"], state["lastFiscalQueryStatus"]), (NOW, "success"))
         self.assertEqual(state["xmlArchivePath"], str(self.directory / "XML-Questor"))
-        self.assertEqual(state["version"], "python-1.4.2")
+        self.assertEqual(state["version"], "python-1.4.3")
         self.assertNotIn("token-opaco", json.dumps(state))

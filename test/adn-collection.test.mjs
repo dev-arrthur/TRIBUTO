@@ -54,3 +54,17 @@ test('falha preserva prazo de Retry-After e oculta detalhes internos do conector
   assert.deepEqual([state, failures, delay, clientId, token], ['failed', 3, 36 * 3600, 'client', 'lease']);
   assert.equal(message, 'O ADN não concluiu a consulta (HTTP_429).');
 });
+
+test('consulta conjunta reconfere a programação de NFS-e sob bloqueio antes de registrar a solicitação', async () => {
+  const service = new AdnCollectionService({
+    certificates: { configured: true },
+    platformStore: { transaction: callback => callback({ execute: async sql => {
+      if (sql.includes('FROM platform_client_restrictions')) return [[]];
+      assert.match(sql, /serviceInvoiceSchedule\.period/);
+      assert.match(sql, /FOR UPDATE/);
+      return [[{ id: 'cliente', service_period: 'disabled' }]];
+    } }) },
+  });
+  await assert.rejects(service.request({id:'cliente',cnpj:'11222333000181'}, 'admin', {requireSchedule:true}),
+    {code:'ADN_SCHEDULE_DISABLED'});
+});

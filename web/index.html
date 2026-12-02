@@ -507,12 +507,21 @@
           </dialog>
         </section>
 
+        <dialog id="companyFiscalSyncDialog" class="form-dialog directory-dialog" aria-labelledby="companyFiscalSyncHeading" aria-describedby="companyFiscalSyncCompany">
+          <header class="dialog-header"><div><h2 id="companyFiscalSyncHeading">Consulta fiscal</h2><p id="companyFiscalSyncCompany"></p></div><button id="companyFiscalSyncClose" class="directory-icon" type="button" aria-label="Fechar consulta fiscal"><i class="bi bi-x-lg" aria-hidden="true"></i></button></header>
+          <p id="companyFiscalSyncStatus" role="status"></p>
+          <ul id="companyFiscalSyncItems" class="directory-people-list sync-items" aria-label="Itens da consulta"></ul>
+          <p id="companyFiscalSyncError" class="form-message" role="alert" hidden></p>
+          <div class="dialog-actions"><a id="companyFiscalSyncLink" class="button button-quiet">Acompanhar no Fiscal</a><button id="companyFiscalSyncConfirm" class="button button-primary" type="button">Consultar todos agora</button></div>
+        </dialog>
+
         <section class="view" id="view-dossies" aria-label="Dossiês" hidden></section>
         <section class="view client-admin" id="view-client-detail" aria-labelledby="clientDetailTitle" hidden>
           <a id="clientDirectoryBack" class="text-button client-back" href="/home#companies">← Voltar a Empresas &amp; Clientes</a>
           <div class="page-heading client-heading">
             <div><h1 id="clientDetailTitle">Ficha do cliente</h1><p id="clientDetailCnpj" hidden></p></div>
             <div id="clientDetailActions" class="client-actions" hidden>
+              <button class="button button-quiet" id="clientFiscalSyncButton" type="button" aria-haspopup="dialog" hidden><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Consulta fiscal</button>
               <button class="button button-quiet" id="clientLinkButton" type="button" aria-expanded="false" aria-controls="clientLinkPanel"><i class="bi bi-link-45deg" aria-hidden="true"></i> Gerar link</button>
               <button class="button button-primary" id="clientEditButton" type="button">Editar cadastro</button>
             </div>

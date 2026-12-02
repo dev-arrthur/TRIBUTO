@@ -144,14 +144,14 @@ export class GobCollectionStore {
     return { row, client };
   }
 
-  async enqueue(client, { reason = 'manual', actorId = null, force = false } = {}) {
+  async enqueue(client, { reason = 'manual', actorId = null, force = false, requireSchedule = false } = {}) {
     return this.platform.transaction(async connection => {
       const current = await this.current(connection, client.id);
       if (!eligibility(current) || documentOf(current) !== documentOf(client)) {
         throw new ApiError(409, 'GOB_COMPANY_INACTIVE', 'A coleta exige uma empresa ativa com documento compatível.');
       }
-      if (reason !== 'manual' && !normalizeGobSchedule(current.gobSchedule).enabled) return { queued: false, state: 'cancelled' };
       if (actorId) await assertVisibilityMember(connection, current.id, actorId);
+      if ((reason !== 'manual' || requireSchedule) && !normalizeGobSchedule(current.gobSchedule).enabled) return { queued: false, state: 'cancelled' };
       const now = this.clock();
       await connection.execute(`INSERT INTO platform_gob_collections
         (client_id,document,state,available_at,progress_json,reason,updated_at)

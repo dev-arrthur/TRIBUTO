@@ -295,12 +295,18 @@ def _match_xml(source, company, document, identity):
         _require(document.get("municipalityCode") == identity["municipalityCode"], SCOPE)
 
 
+def archived_identity(source, company, raw):
+    root = _xml_root(raw)
+    identity = _nfse_xml(root) if source == "NFSE" else _electronic_xml(root, source)
+    _require(company in [identity.get(field) for field in PARTIES], SCOPE)
+    return identity
+
+
 def verify_document_xml(source, company_cnpj, document, xml_bytes):
     """Raise if this individual XML is not the issued invoice being archived."""
     _require(source in (*MODELS, "NFSE") and _digits(company_cnpj, r"\d{14}") and isinstance(document, dict))
     _require(document.get("eventType") == "issued", XML_ERROR)
-    root = _xml_root(xml_bytes)
-    identity = _nfse_xml(root) if source == "NFSE" else _electronic_xml(root, source)
+    identity = archived_identity(source, company_cnpj, xml_bytes)
     _match_xml(source, company_cnpj, document, identity)
 
 

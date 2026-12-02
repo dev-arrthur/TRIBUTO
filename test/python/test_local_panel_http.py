@@ -83,6 +83,19 @@ class PanelHttpTests(unittest.TestCase):
             self.assertEqual((status, json.loads(data)), (200, result))
             getattr(self.controller, action).assert_called_once_with({"campo": "exemplo"})
 
+    def test_archive_download_requires_panel_access_and_returns_exact_attachment(self):
+        headers = {"Authorization": self.auth, "Origin": self.origin, "Content-Type": "application/json"}
+        payload = b'{"id":"example"}'
+        for path in ["/api/xml/list", "/api/xml/download"]:
+            self.assertEqual(self.request("POST", path, {**headers, "Authorization": ""}, payload)[0], 401)
+            self.assertEqual(self.request("POST", path, {**headers, "Origin": "null"}, payload)[0], 403)
+        self.controller.archived_xml.return_value = ("NFSE-19.xml", b"<?xml version='1.0'?><nota/>")
+        status, fields, data = self.request("POST", "/api/xml/download", headers, payload)
+        self.assertEqual((status, fields["Content-Type"], data), (200, "application/xml", self.controller.archived_xml.return_value[1]))
+        self.assertEqual(fields["Content-Disposition"], 'attachment; filename="NFSE-19.xml"')
+        self.assertEqual(fields["Cache-Control"], "no-store")
+        self.controller.archived_xml.assert_called_once_with({"id": "example"}, download=True)
+
     def test_errors_separate_actionable_validation_from_internal_exceptions(self):
         write = {"Authorization": self.auth, "Origin": self.origin, "Content-Type": "application/json"}
         self.controller.test.side_effect = PanelInputError("Selecione a empresa.")
