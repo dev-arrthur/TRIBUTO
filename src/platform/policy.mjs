@@ -166,5 +166,6 @@ export function publicUser(user) {
   return { id: _id, name, ...(username ? { username } : {}), email, role, active, accessPending: user.accessPending ?? !hasLoginCredentials(user),
     companyAccessMode: user.companyAccessMode === 'all' ? 'all' : 'selected',
     companyCnpjs: companyCnpjs || [], moduleGrants: moduleGrants || {}, resourceGrants: user.resourceGrants || {}, createdAt,
-    tenureYears: user.tenureYears ?? completedTenureYears(user.admissionDate) };
+    tenureYears: user.tenureYears ?? completedTenureYears(user.admissionDate),
+    ...(user.nameBadges ? { nameBadges: user.nameBadges } : {}) };
 }

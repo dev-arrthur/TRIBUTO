@@ -690,7 +690,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       const text = event.action === 'create' ? 'Criou a tarefa'
         : status ? `Alterou a situação para ${status.toLocaleLowerCase('pt-BR')}${fields.length ? ` e atualizou ${fields.join(', ')}` : ''}`
         : fields.length ? `Alterou ${fields.join(', ')}` : 'Atualizou a tarefa';
-      const who = appendPersonName(node('small'), event.actorName, event.actorTenureYears);
+      const who = appendPersonName(node('small'), event.actorName, event.actorTenureYears, undefined, event.actorNameBadges);
       const when = formatDate(event.at, true);
       if (when) who.append(event.actorName ? ` · ${when}` : when);
       entry.append(node('strong', '', text), who);

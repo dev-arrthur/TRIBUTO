@@ -4,10 +4,38 @@ import http from 'node:http';
 import test from 'node:test';
 import { ApiError, sha256 } from '../src/api/validation.mjs';
 import { createMaxHubFeedRouter } from '../src/maxhub/feed-routes.mjs';
+import { MaxHubFeedStore } from '../src/maxhub/feed-store.mjs';
 import { createPlatformRouter } from '../src/platform/routes.mjs';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX2kAAAAASUVORK5CYII=', 'base64');
 const imageData = `data:image/png;base64,${PNG.toString('base64')}`;
+
+test('feed busca em lote os destaques de autores, comentários, menções e republicações visíveis', async () => {
+  const viewer = { _id: 'viewer', moduleGrants: {} };
+  const badgeRequests = [];
+  const pool = { async execute(sql, args) {
+    if (sql.includes('JOIN platform_maxhub_badge_overrides')) {
+      badgeRequests.push(args);
+      return [args.map(id => ({ id, badge_id: id === 'alice' ? 'tenure-19' : 'birthday', decision: 'granted' }))];
+    }
+    if (sql.includes('SELECT mention.post_id')) return [[{ post_id: 'post', id: 'alice', name: 'Alice' }]];
+    if (sql.startsWith('SELECT comment.id')) return [[{ post_id: 'post', id: 'comment', author_id: 'bia', author_name: 'Bia' }]];
+    if (sql.includes('ORDER BY activity_at DESC')) return [[{
+      id: 'post', author_id: 'alice', author_name: 'Alice', reposter_id: 'caio', reposter_name: 'Caio',
+    }]];
+    if (sql.startsWith('SELECT post.id, post.author_id, post.kind')) return [[{ id: 'post' }]];
+    throw Error('Consulta inesperada no teste do feed: ' + sql);
+  }};
+  const feed = new MaxHubFeedStore({ pool });
+  const { posts: [post] } = await feed.list(viewer);
+  const { comments: [comment] } = await feed.getComments(viewer, 'post');
+  assert.deepEqual(post.author.nameBadges.map(badge => badge.id), ['tenure-19']);
+  assert.deepEqual(post.mentions[0].nameBadges, post.author.nameBadges);
+  assert.deepEqual(post.firstComment.author.nameBadges.map(badge => badge.id), ['birthday']);
+  assert.deepEqual(post.repostedBy.nameBadges, post.firstComment.author.nameBadges);
+  assert.deepEqual(comment.author.nameBadges, post.firstComment.author.nameBadges);
+  assert.deepEqual(badgeRequests, [['alice', 'caio', 'bia'], ['bia']]);
+});
 
 async function withFeed(store, run) {
   const accounts = [{ role: 'member', moduleGrants: {} }, { role: 'member', moduleGrants: { rh: 'edit' } }]

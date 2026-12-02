@@ -13,15 +13,15 @@ const meeting = {participantId:person.id, date:'2027-06-01', time:'10:30', endTi
 
 test('Lotação substitui permissões para reuniões, inclusive para administradores', async () => {
   const rows = [administrator, person].map(row => ({...row}));
-  const platform = {rows:async () => rows};
+  const platform = {rows:async () => rows, pool:{execute:async () => [[]]}};
   const eligible = () => listMeetingColleagues(platform,administrator.id);
   assert.deepEqual(await eligible(), []);
   rows[0].module_id = 'fiscal';
-  assert.deepEqual(await eligible(), [{id:person.id, name:person.name, modules:['Fiscal']}]);
+  assert.deepEqual(await eligible(), [{id:person.id, name:person.name, modules:['Fiscal'], nameBadges:[]}]);
   rows[1].module_id = 'contabil';
   assert.deepEqual(await eligible(), []);
   rows[0].module_id = 'contabil';
-  assert.deepEqual(await eligible(), [{id:person.id, name:person.name, modules:['Contábil']}]);
+  assert.deepEqual(await eligible(), [{id:person.id, name:person.name, modules:['Contábil'], nameBadges:[]}]);
 });
 
 test('Criação revalida lotações gravadas após bloquear os usuários, sem exceção por nível de acesso', async () => {

@@ -417,6 +417,12 @@ test('cadastro opcional salva fichas incompletas e libera o login após configur
 }));
 
 test('senha inicial de dez caracteres autentica o primeiro administrador', async () => fixture(async ({ store, url }) => {
+  const badge = {id:'birthday', label:'Aniversariante', imageUrl:'/assets/badges/birthday.webp'};
+  let badgeReads = 0;
+  store.attachNameBadges = async people => {
+    badgeReads++;
+    for (const person of people) person.nameBadges = [badge];
+  };
   const credentials = { email: 'admin@example.test', password: 'Test@abc42' };
   const firstAdmin = { ...credentials, setupToken, name: 'Programação' };
   const short = await request(url, '/v1/platform/setup', { method: 'POST', data: { ...firstAdmin, password: 'short' } });
@@ -427,7 +433,11 @@ test('senha inicial de dez caracteres autentica o primeiro administrador', async
   const login = await request(url, '/v1/platform/login', { method: 'POST', data: credentials });
   assert.equal(login.status, 200);
   assert.equal(login.body.user.role, 'admin');
+  assert.deepEqual(login.body.user.nameBadges, [badge]);
+  const session = await request(url, '/v1/platform/session', {cookie:login.cookie});
+  assert.deepEqual(session.body.user.nameBadges, [badge]);
   assert.equal((await request(url, '/v1/platform/dashboard', { cookie: login.cookie })).status, 200);
+  assert.equal(badgeReads, 3); // Cadastro, login e leitura da sessão.
 }));
 
 test('lembrar de mim controla a duração no navegador e no servidor e sair revoga a sessão', async () => fixture(async ({ store, url }) => {
@@ -681,7 +691,7 @@ test('tarefas de Marketing mantêm checklist, histórico, conclusão e escopo da
   assert.deepEqual((await list(reader)).body.items.map(item => item.id), [task.id]);
   const choices = (await list(reader)).body.assignees;
   assert.deepEqual(choices.map(({ name }) => name).sort(), ['Arthur', 'Editora', 'Leitora']);
-  assert.ok(choices.every(choice => Object.keys(choice).sort().join(',') === 'id,name,tenureYears'));
+  assert.ok(choices.every(choice => Object.keys(choice).sort().join(',') === 'id,name,nameBadges,tenureYears'));
   assert.equal(choices.find(choice => choice.id === editor.id).tenureYears, completedTenureYears('2018-03-02'));
 
   const finished = await edit(editor, task.id, { status: 'done', checklist: [{ ...task.checklist[0], done: true }], expectedUpdatedAt: task.updatedAt });
@@ -931,7 +941,7 @@ test('cadastro e carteira de uma empresa exigem administração e preservam o ac
   const detail = await request(url, customerPath, admin);
   assert.equal(detail.status, 200);
   assert.deepEqual(detail.body.members, [{ id, name: 'Analista Fiscal', email: credentials.email, active: true, hasAccess: false,
-    hasExplicitAccess: false, companyAccessMode: 'selected', tenureYears: completedTenureYears('2015-10-30') }]);
+    hasExplicitAccess: false, companyAccessMode: 'selected', tenureYears: completedTenureYears('2015-10-30'), nameBadges: [] }]);
   const edited = await request(url, customerPath, { method: 'PATCH', ...admin, data: { name: 'Cliente atualizado', active: false } });
   assert.equal(edited.status, 200);
   assert.equal(edited.body.company.name, 'Cliente atualizado');

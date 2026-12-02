@@ -318,7 +318,7 @@ function mountComposer(root, { kind, ctx, onPost }) {
         option.id = `maxhub-mention-option-${index}`;
         option.setAttribute('role', 'option');
         const name = el('span', 'hub-mention-name');
-        name.append(appendPersonName(el('span'), person.name, person.tenureYears));
+        name.append(appendPersonName(el('span'), person.name, person.tenureYears, undefined, person.nameBadges));
         if (sectorNames[person.sector]) name.append(el('small', '', sectorNames[person.sector]));
         option.append(avatar(person), name);
         option.addEventListener('mousedown', event => event.preventDefault());
@@ -581,7 +581,7 @@ function renderPostComments(post, { ctx, path, available, savedOnly, onSave }) {
     targetText.replaceChildren();
     if (comment) {
       targetText.append('Respondendo a ');
-      appendPersonName(targetText, comment.author.name, comment.author.tenureYears, comment.author.id);
+      appendPersonName(targetText, comment.author.name, comment.author.tenureYears, comment.author.id, comment.author.nameBadges);
     }
     const label = comment ? 'Escreva uma resposta' : 'Escreva um comentário';
     reply.placeholder = `${label}…`;
@@ -615,7 +615,7 @@ function renderPostComments(post, { ctx, path, available, savedOnly, onSave }) {
     const main = el('div', 'hub-comment-main');
     const content = el('div', 'hub-comment-content');
     const identity = el('div', 'hub-comment-identity');
-    identity.append(appendPersonName(el('strong'), comment.author.name, comment.author.tenureYears, comment.author.id), stamp(comment.createdAt));
+    identity.append(appendPersonName(el('strong'), comment.author.name, comment.author.tenureYears, comment.author.id, comment.author.nameBadges), stamp(comment.createdAt));
     const actions = el('div', 'hub-comment-actions');
     const like = feedAction('Curtir comentário', 'heart');
     const respond = feedAction('Responder comentário', 'reply');
@@ -782,7 +782,7 @@ function renderPost(post, ctx, { onDelete, onSave, onCommentSave, onRepost, save
     repostInfo.hidden = !post.repostedBy;
     if (!post.repostedBy) return;
     const own = post.repostedBy.id === ctx.session?.user?.id;
-    const byline = appendPersonName(el('span'), own ? 'Você' : post.repostedBy.name, post.repostedBy.tenureYears, post.repostedBy.id);
+    const byline = appendPersonName(el('span'), own ? 'Você' : post.repostedBy.name, post.repostedBy.tenureYears, post.repostedBy.id, post.repostedBy.nameBadges);
     byline.append(' republicou');
     repostInfo.replaceChildren(icon('arrow-repeat'), byline);
   }
@@ -790,7 +790,7 @@ function renderPost(post, ctx, { onDelete, onSave, onCommentSave, onRepost, save
   const head = el('header', 'hub-post-heading');
   const identity = el('div', 'hub-post-identity');
   const names = el('div', 'hub-post-name');
-  names.append(appendPersonName(el('strong'), post.author.name, post.author.tenureYears, post.author.id), stamp(post.createdAt));
+  names.append(appendPersonName(el('strong'), post.author.name, post.author.tenureYears, post.author.id, post.author.nameBadges), stamp(post.createdAt));
   identity.append(profileTrigger(avatar(post.author), post.author), names);
   head.append(identity);
 
@@ -902,7 +902,7 @@ function renderPostContent(card, { text, mentions }) {
         const [mention] = match;
         const person = peopleByName.get(mention);
         content.append(document.createTextNode(text.slice(start, match.index)),
-          appendPersonName(el('span', 'hub-post-mention'), mention, person?.tenureYears));
+          appendPersonName(el('span', 'hub-post-mention'), mention, person?.tenureYears, undefined, person?.nameBadges));
         if (person) identified.add(mention);
         start = match.index + mention.length;
       }
@@ -915,7 +915,7 @@ function renderPostContent(card, { text, mentions }) {
   if (remaining.length) {
     const tags = el('ul', 'hub-mentions');
     tags.setAttribute('aria-label', 'Pessoas marcadas');
-    for (const person of remaining) tags.append(appendPersonName(el('li'), `@${person.name}`, person.tenureYears));
+    for (const person of remaining) tags.append(appendPersonName(el('li'), `@${person.name}`, person.tenureYears, undefined, person.nameBadges));
     card.append(tags);
   }
 }
@@ -1094,7 +1094,7 @@ function mountRanking(root, ctx, compact = false) {
       if (entry.rank >= 1 && entry.rank <= 3) item.dataset.position = entry.rank;
       if (entry.id === ctx.session?.user?.id) item.dataset.me = 'true';
       const position = el('span', 'hub-rank-position', `${entry.rank}º`);
-      const person = appendPersonName(el('span', 'hub-rank-person'), entry.name, entry.tenureYears, entry.id);
+      const person = appendPersonName(el('span', 'hub-rank-person'), entry.name, entry.tenureYears, entry.id, entry.nameBadges);
       const points = el('strong', 'hub-rank-points', number.format(entry.points));
       points.setAttribute('aria-label', `${number.format(entry.points)} Maxcoin`);
       item.append(position, profileTrigger(avatar(entry), entry), person, points);

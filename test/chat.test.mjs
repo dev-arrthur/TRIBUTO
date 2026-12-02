@@ -14,6 +14,7 @@ test('chat em polling autentica destinatários, guarda mensagens e protege anexo
     moduleGrants: i < 2 ? { tecnologia: 'view' } : {}, token: String(i + 1).repeat(64), csrfToken: randomUUID()
   }));
   const [ana, bruno, carla] = people;
+  ana.nameBadges = [{id:'birthday', label:'Aniversariante', imageUrl:'/assets/badges/birthday.webp'}];
   const task = { _id: randomUUID(), title: 'Atividade da Tecnologia', module: 'tecnologia', companyCnpj: null };
   const sessions = new Map(people.map(person => [sha256(person.token), {
     _id: sha256(person.token), userId: person._id, csrfToken: person.csrfToken
@@ -44,6 +45,7 @@ test('chat em polling autentica destinatários, guarda mensagens e protege anexo
       const existing = messages.find(row => row.senderId === message.senderId && row.clientId === message.clientId);
       if (existing) return { message: existing.roomKey === message.roomKey ? existing : null, inserted: false };
       message.id = String(messages.length + 1);
+      message.nameBadges = people.find(person => person._id === message.senderId).nameBadges ?? [];
       message.createdAt = new Date().toISOString();
       message.attachments = message.attachments.map(({ data, ...metadata }) => {
         files.set(metadata.id, { ...metadata, data, roomKey: message.roomKey, reference: message.reference });
@@ -132,6 +134,7 @@ test('chat em polling autentica destinatários, guarda mensagens e protege anexo
     };
     const sent = await sender.timeout(3000).emitWithAck('chat:send', input);
     assert.equal(sent.ok, true);
+    assert.deepEqual(sent.message.sender.nameBadges, ana.nameBadges);
     assert.equal(sent.message.attachments[0].size, 7);
     assert.equal((await received)[0].message.reference.href, `/setor/tecnologia?atividade=${task._id}`);
     const replayed = await sender.timeout(3000).emitWithAck('chat:send', input);
@@ -240,6 +243,8 @@ test('chat em polling autentica destinatários, guarda mensagens e protege anexo
     assert.equal(JSON.stringify(sharedTicket.received).includes(ticket.title), false);
     assert.equal((await history()).at(-1).reference, null);
     const summary = await (await request(bruno)).json();
+    assert.deepEqual(summary.people.find(person => person.id === ana._id).nameBadges, ana.nameBadges);
+    assert.deepEqual(summary.rooms.find(room => room.id === 'direct:' + ana._id).nameBadges, ana.nameBadges);
     assert.equal(summary.rooms.find(room => room.id === 'direct:' + ana._id).lastMessage.referenceUnavailable, true);
     assert.equal((await recipient.emitWithAck('chat:send', { clientId: randomUUID(), room: 'direct:' + ana._id,
       reference: { type: 'ticket', id: '12' } })).code, 'CHAT_REFERENCE');

@@ -237,6 +237,7 @@ test('balance endpoint reports spending while ranking remains based on earned po
   db.pool.execute = async (sql, args) => {
     if (sql.includes('FROM platform_maxhub_points entry')) return [[{ action: 'visit', points: 2500, total: 2500, created_at: '2026-12-01 15:00:00.000' }]];
     if (sql.includes('ORDER BY points DESC')) return [[{ id: 'alice', name: 'Alice', points: 2500, has_avatar: 0, admission_date: '2025-03-01' }]];
+    if (sql.includes('JOIN platform_maxhub_badge_overrides')) return [[{id:'alice', badge_id:'tenure-20', decision:'granted'}]];
     return execute(sql, args);
   };
   const points = await core.points('alice');
@@ -245,4 +246,5 @@ test('balance endpoint reports spending while ranking remains based on earned po
   assert.equal(points.purchases[0].paidPrice, 1100);
   const ranking = await core.leaderboard('alice');
   assert.equal(ranking.my.points, 2500);
+  assert.deepEqual(ranking.entries[0].nameBadges.map(badge => badge.id), ['tenure-20']);
 });

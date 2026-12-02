@@ -24,9 +24,14 @@ function tenureLabel(years) {
   return years === 1 ? '1 ano de Maximum' : `${years} anos de Maximum`;
 }
 
-export function personOptionLabel({ name, tenureYears }) {
-  const tenure = tenureLabel(tenureYears);
-  return tenure ? `${name} · ${tenure}` : name;
+function badgeLabel(badge) {
+  if (!badge.years) return badge.label;
+  return badge.years === 1 ? '1 ano de casa' : `${badge.years} anos de casa`;
+}
+
+export function personOptionLabel({ name, tenureYears, nameBadges }) {
+  const badges = Array.isArray(nameBadges) ? nameBadges.map(badgeLabel) : [tenureLabel(tenureYears)];
+  return [name, ...badges.filter(Boolean)].join(' · ');
 }
 
 export function tenureBadge(years) {
@@ -49,15 +54,27 @@ export function tenureBadge(years) {
   return badge;
 }
 
-export function grantedTenureBadge(badge) {
+export function badgeArtwork(badge, inline = false) {
   const mark = document.createElement('span');
-  mark.className = 'granted-tenure-badge';
-  mark.setAttribute('aria-hidden', 'true');
+  mark.className = inline ? 'badge-artwork name-badge' : 'badge-artwork';
+  if (inline) {
+    mark.title = badgeLabel(badge);
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', mark.title);
+  } else {
+    mark.setAttribute('aria-hidden', 'true');
+  }
   const image = document.createElement('img');
   image.alt = '';
-  image.width = 64;
-  image.height = 64;
-  image.addEventListener('error', () => mark.replaceChildren(tenureBadge(badge.years)), { once: true });
+  image.width = inline ? 32 : 64;
+  image.height = image.width;
+  image.addEventListener('error', () => {
+    if (badge.years) {
+      mark.replaceChildren(tenureBadge(badge.years));
+    } else {
+      mark.textContent = '🎂';
+    }
+  }, { once: true });
   image.src = badge.imageUrl;
   mark.append(image);
   return mark;
@@ -68,7 +85,8 @@ export function profileTrigger(content, person) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'team-profile-trigger';
-  button.setAttribute('aria-label','Ver perfil de '+person.name);
+  const label = personOptionLabel({name: person.name, nameBadges: person.nameBadges});
+  button.setAttribute('aria-label', 'Ver perfil de ' + label);
   button.append(content);
   button.addEventListener('click', event => {
     event.stopPropagation();
@@ -77,23 +95,19 @@ export function profileTrigger(content, person) {
   return button;
 }
 
-export function appendPersonName(label, name, years, id) {
-  if (id) {
-    const content = appendPersonName(document.createElement('span'), name, years);
-    label.append(profileTrigger(content,{name,id}));
-    return label;
+export function appendPersonName(label, name, years, id, nameBadges) {
+  const marks = Array.isArray(nameBadges)
+    ? nameBadges.map(badge => badgeArtwork(badge, true))
+    : [tenureBadge(years)].filter(Boolean);
+  let content = document.createTextNode(name ?? '');
+  if (marks.length) {
+    const text = document.createElement('span');
+    text.className = 'person-name-text';
+    text.append(content);
+    content = document.createElement('span');
+    content.className = 'person-with-tenure';
+    content.append(text, ...marks);
   }
-  const badge = tenureBadge(years);
-  if (!badge) {
-    label.append(document.createTextNode(name ?? ''));
-    return label;
-  }
-  const identity = document.createElement('span');
-  identity.className = 'person-with-tenure';
-  const text = document.createElement('span');
-  text.className = 'person-name-text';
-  text.textContent = name ?? '';
-  identity.append(text, badge);
-  label.append(identity);
+  label.append(profileTrigger(content, {name, id, nameBadges}));
   return label;
 }

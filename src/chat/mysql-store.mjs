@@ -1,4 +1,5 @@
 import { completedTenureYears } from '../platform/employment.mjs';
+import { attachNameBadges } from '../maxhub/badges.mjs';
 
 const PAGE_SIZE = 50;
 
@@ -90,7 +91,11 @@ export class ChatMySqlStore {
       ORDER BY message_sequence, sort_index`, ids);
     const grouped = new Map(ids.map(id => [id, []]));
     for (const row of attachments) grouped.get(String(row.message_sequence)).push(toAttachment(row));
-    return messages.map(row => toMessage(row, grouped.get(String(row.sequence_no))));
+    const senders = await attachNameBadges(executor, messages.map(row => ({ id: row.sender_id })));
+    return messages.map((row, i) => ({
+      ...toMessage(row, grouped.get(String(row.sequence_no))),
+      nameBadges: senders[i].nameBadges
+    }));
   }
 
   async listMessages(roomKey, beforeSequence = null) {
@@ -185,7 +190,7 @@ export class ChatMySqlStore {
         VALUES (CAST(? AS UNSIGNED), ?, ?)
         ON DUPLICATE KEY UPDATE edited_at = VALUES(edited_at), deleted_at = VALUES(deleted_at)`,
       [id, row.edited_at ? new Date(sqlDate(row.edited_at)) : null, row.deleted_at ?? null]);
-      const message = toMessage(row, previous.attachments);
+      const message = { ...toMessage(row, previous.attachments), nameBadges: previous.nameBadges };
       await connection.commit();
       return { message, changed: true };
     } catch (error) {

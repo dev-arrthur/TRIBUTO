@@ -65,7 +65,7 @@
   color: var(--hub-accent);
   font-size: clamp(13px, 1.55cqi, 16px);
 }
-.hub-profile-name strong { display: block; font-size: clamp(18px, 3.5cqi, 33px); line-height: 1.18; letter-spacing: -.025em; }
+.hub-profile-name strong { display: block; min-width: 0; max-width: 100%; font-size: clamp(18px, 3.5cqi, 33px); line-height: 1.18; letter-spacing: -.025em; }
 .hub-profile-name p { margin-top: 5px; color: var(--muted); font-size: 12px; }
 .hub-profile-points {
   display: grid;

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
+import { attachNameBadges } from '../maxhub/badges.mjs';
 import { completedTenureYears } from '../platform/employment.mjs';
 import { applyClubFields, CLUB_COLLECTIONS } from './catalog.mjs';
 import { MAXIMUM_CLUB_SEED_VERSION, maximumClubId, normalizeClubTitle, planMaximumClubSeed } from './maximum-seed.mjs';
@@ -276,6 +277,7 @@ export class ClubMySqlStore {
         totals.average = Math.round(score * 100 / totals.answers) / 100;
       }
       const profiles = people.map(row => ({ ...moodProfile(row), ...moodMetrics(row), lastDate: row.last_date }));
+      await attachNameBadges(connection, profiles);
       return { totals, trend, profiles };
     });
   }
@@ -285,8 +287,9 @@ export class ClubMySqlStore {
       ${SHARED_CHECK_INS} ${PROFILE_EMPLOYMENT} ${SHARED_DATES} AND shared.user_id = ?
       ORDER BY shared.check_date DESC`, [firstDay, today, userId]);
     if (!rows.length) return null;
+    const [profile] = await attachNameBadges(this.platformStore.pool, [moodProfile(rows[0])]);
     return {
-      profile: moodProfile(rows[0]),
+      profile,
       history: rows.map(row => ({ date: row.check_date, mood: row.mood })),
     };
   }

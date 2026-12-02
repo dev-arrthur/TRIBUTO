@@ -397,8 +397,11 @@
   white-space: nowrap;
 }
 .person-tenure-badge i.bi { font-size: inherit; color: inherit; }
-.granted-tenure-badge { display: inline-grid; flex: 0 0 auto; place-items: center; width: 64px; height: 64px; }
-.granted-tenure-badge img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.badge-artwork { display: inline-grid; flex: 0 0 auto; place-items: center; width: 64px; height: 64px; }
+.badge-artwork img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.name-badge { width: clamp(26px, 2.15em, 36px); height: auto; aspect-ratio: 1; line-height: 1; }
+.name-badge .person-tenure-badge { padding-inline: .2em; }
+.hub-profile-name .name-badge { width: clamp(36px, 2.4em, 48px); }
 .person-tenure-badge[data-milestone="5"] { --tenure-color: #594529; --tenure-background: #f6eace; --tenure-border: #c5a66e; }
 .person-tenure-badge[data-milestone="8"] { --tenure-color: #205144; --tenure-background: #d9f2e7; --tenure-border: #83baa9; }
 .person-tenure-badge[data-milestone="10"] { --tenure-color: #183f6f; --tenure-background: #e0ebfa; --tenure-border: #8baad1; }

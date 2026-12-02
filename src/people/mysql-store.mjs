@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
+import { attachNameBadges } from '../maxhub/badges.mjs';
 import { awardMaxcoin, maxHubDay } from '../maxhub/points.mjs';
 import { completedTenureYears } from '../platform/employment.mjs';
 import { FEEDBACK_RATINGS, goalDetails } from './fields.mjs';
@@ -207,6 +208,11 @@ function reviewRecord(row) {
   };
 }
 
+async function withNoteBadges(connection, notes) {
+  await attachNameBadges(connection, notes.flatMap(note => [note.recipient, note.sender, note.reviewer]));
+  return notes;
+}
+
 const planSelect = `SELECT p.*, d.structure_json, d.leader_id, leader.name AS leader_name, owner.name AS owner_name
   FROM platform_people_plans p LEFT JOIN platform_plan_details d ON d.plan_id=p.id
   LEFT JOIN platform_users leader ON leader.id=d.leader_id LEFT JOIN platform_users owner ON owner.id=p.owner_id`;
@@ -218,6 +224,13 @@ function planRecord(row) {
     id: row.id, title: row.title, description: row.description, dueAt: row.due_at, status: row.status,
     createdAt: iso(row.created_at), updatedAt: iso(row.updated_at),
   };
+}
+
+async function planRecords(connection, rows) {
+  const plans = rows.map(planRecord);
+  const people = await attachNameBadges(connection, plans.flatMap(plan => [{id: plan.ownerId}, {id: plan.leaderId}]));
+  const badgesByPerson = new Map(people.map(person => [person.id, person.nameBadges]));
+  return plans.map(plan => ({...plan, ownerNameBadges: badgesByPerson.get(plan.ownerId), leaderNameBadges: badgesByPerson.get(plan.leaderId)}));
 }
 
 async function requireOtherParticipant(connection, actorId, personId) {
@@ -314,13 +327,14 @@ export class PeopleMySqlStore {
         this.platformStore.rows(`${ANONYMOUS_FEEDBACK} WHERE feedback.recipient_id = ? OR feedback.sender_key = ?`,
           [senderKey, userId, senderKey]),
       ]);
-      return [...named.map(row => feedbackRecord(row, userId)), ...anonymous.map(row => feedbackRecord(row, userId, true))]
+      const notes = [...named.map(row => feedbackRecord(row, userId)), ...anonymous.map(row => feedbackRecord(row, userId, true))]
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+      return withNoteBadges(this.platformStore.pool, notes);
     }
     const scope = all ? '' : ' AND (note.sender_id = ? OR note.recipient_id = ?)';
     const rows = await this.platformStore.rows(`${REVIEWS} WHERE note.kind = 'review'${scope} ORDER BY note.created_at DESC, note.id`,
       all ? [] : [userId, userId]);
-    return rows.map(reviewRecord);
+    return withNoteBadges(this.platformStore.pool, rows.map(reviewRecord));
   }
 
   async companyFeedbackScores(bounds) {
@@ -458,14 +472,16 @@ export class PeopleMySqlStore {
         [id, senderKey, recipientId, text, description, JSON.stringify(ratings), now]);
         // A reward would identify the anonymous sender through changes in the shared ranking.
         const [[row]] = await connection.execute(`${ANONYMOUS_FEEDBACK} WHERE feedback.id = ?`, [senderKey, id]);
-        return feedbackRecord(row, userId, true);
+        const [note] = await withNoteBadges(connection, [feedbackRecord(row, userId, true)]);
+        return note;
       }
       await connection.execute(`INSERT INTO platform_people_notes (id, kind, sender_id, recipient_id, title, body, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)`, [id, kind, userId, recipientId, title, text, now]);
       if (kind === 'review') {
         await connection.execute('INSERT INTO platform_people_review_assignments (note_id) VALUES (?)', [id]);
         const [[row]] = await connection.execute(`${REVIEWS} WHERE note.id = ?`, [id]);
-        return reviewRecord(row);
+        const [review] = await withNoteBadges(connection, [reviewRecord(row)]);
+        return review;
       }
       if (description || Object.keys(ratings).length) {
         await connection.execute('INSERT INTO platform_people_feedback_details (note_id, description, ratings) VALUES (?, ?, ?)',
@@ -474,14 +490,15 @@ export class PeopleMySqlStore {
       if (isRequest) await connection.execute('INSERT INTO platform_people_feedback_requests (note_id) VALUES (?)', [id]);
       else await awardMaxcoin(connection, userId, 'feedback', id);
       const [[row]] = await connection.execute(`${FEEDBACK} WHERE note.id = ?`, [id]);
-      return feedbackRecord(row, userId);
+      const [note] = await withNoteBadges(connection, [feedbackRecord(row, userId)]);
+      return note;
     });
   }
 
   async listAvailableReviews(userId) {
     const rows = await this.platformStore.rows(`${REVIEWS} WHERE note.kind = 'review' AND note.recipient_id = ?
       AND assignment.note_id IS NOT NULL AND assignment.responded_at IS NULL ORDER BY note.created_at DESC, note.id`, [userId]);
-    return rows.map(reviewRecord);
+    return withNoteBadges(this.platformStore.pool, rows.map(reviewRecord));
   }
 
   async respondToReview(userId, id, { text }) {
@@ -498,13 +515,14 @@ export class PeopleMySqlStore {
           [text, new Date(), id]);
       }
       const [[row]] = await connection.execute(`${REVIEWS} WHERE note.id = ?`, [id]);
-      return reviewRecord(row);
+      const [review] = await withNoteBadges(connection, [reviewRecord(row)]);
+      return review;
     });
   }
 
   async listPlans(userId) {
     const rows = await this.platformStore.rows(`${planSelect} WHERE p.owner_id=? OR d.leader_id=? ORDER BY p.created_at DESC,p.id`, [userId,userId]);
-    return rows.map(planRecord);
+    return planRecords(this.platformStore.pool, rows);
   }
 
   async rhPlans(query, status, offset, limit) {
@@ -521,7 +539,7 @@ export class PeopleMySqlStore {
     }
     const where = filter.length ? ' WHERE ' + filter.join(' AND ') : '';
     const rows = await this.platformStore.rows(`${planSelect}${where} ORDER BY p.updated_at DESC, p.id LIMIT ${limit + 1} OFFSET ${offset}`, args);
-    return { items: rows.slice(0, limit).map(planRecord), hasMore: rows.length > limit };
+    return { items: await planRecords(this.platformStore.pool, rows.slice(0, limit)), hasMore: rows.length > limit };
   }
 
   async createPlan(userId, { title, description, dueAt, status, leaderId, structure }) {

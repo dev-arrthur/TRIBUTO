@@ -25,7 +25,11 @@ test('Busca e gravação exigem vínculo explícito de ambos com um módulo vige
   assert.deepEqual(sharedMeetingModules({}, {module_grants:{fiscal:'view'}}), []);
   const rows = [{id:alice, module_grants:accounting}, {id:bob, name:'B', module_grants:{contabil:'view'}},
     {id:'outro', name:'Outro', module_grants:{fiscal:'manage'}}];
-  assert.deepEqual(await listMeetingColleagues({rows:async () => rows}, alice), [{id:bob, name:'B', modules:['Contábil']}]);
+  const directory = {rows:async () => rows, pool:{ execute:async (_sql, ids) => {
+    assert.deepEqual(ids, [bob]);
+    return [[]];
+  }}};
+  assert.deepEqual(await listMeetingColleagues(directory, alice), [{id:bob, name:'B', modules:['Contábil'], nameBadges:[]}]);
   const store = {transaction: run => run({execute: async sql => {
     if (sql.includes('FROM platform_people_meeting_modules')) return [[]];
     assert.match(sql,/active = 1 ORDER BY id FOR UPDATE/);
@@ -52,11 +56,16 @@ test('Conflito em qualquer ocorrência impede escrita de toda a série', async (
 test('Histórico legado mantém pauta e observações; visão de RH omite conteúdo individual', async () => {
   const row = {id:'meeting', scheduled_day:'2026-02-14', organizer_id:alice, organizer_name:'A', organizer_active:1,
     participant_id:bob, participant_name:'B', participant_active:0, title:'Assunto histórico', notes:'Acordos reservados'};
-  const platform = {rows: async () => [row]};
+  const platform = {rows: async () => [row], pool:{execute:async (_sql, ids) => {
+    assert.deepEqual(ids, [alice, bob]);
+    return [[{id:bob, badge_id:'birthday', decision:'granted'}]];
+  }}};
   const [meeting] = await listMeetings(platform,alice);
   assert.deepEqual(meeting.topics,[row.title]);
   assert.equal(meeting.notes,row.notes);
   assert.equal(meeting.participant.active,false);
+  assert.deepEqual(meeting.organizer.nameBadges, []);
+  assert.deepEqual(meeting.participant.nameBadges.map(badge => badge.id), ['birthday']);
   const [summary] = await listMeetings(platform,alice,true);
   for (const key of ['title','topics','notes','seriesId']) assert.equal(Object.hasOwn(summary,key),false);
 

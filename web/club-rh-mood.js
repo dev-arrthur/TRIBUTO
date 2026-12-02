@@ -286,7 +286,7 @@ export function mountClubRhMood(container, { request, onAuthError }) {
 
   function renderProfileTitle(profile) {
     profileTitle.replaceChildren();
-    appendPersonName(profileTitle, profile.name, profile.tenureYears);
+    appendPersonName(profileTitle, profile.name, profile.tenureYears, undefined, profile.nameBadges);
   }
 
   async function loadProfile(profile) {
@@ -340,7 +340,7 @@ export function mountClubRhMood(container, { request, onAuthError }) {
       action.id = `rh-profile-action-${profile.id}`;
       const name = element('strong');
       name.id = `rh-profile-name-${profile.id}`;
-      appendPersonName(name, profile.name, profile.tenureYears);
+      appendPersonName(name, profile.name, profile.tenureYears, undefined, profile.nameBadges);
       view.setAttribute('aria-labelledby', `${action.id} ${name.id}`);
       identity.append(action, name);
       if (profile.lastDate) {

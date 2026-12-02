@@ -1,3 +1,4 @@
+import { appendPersonName } from './person-name.js';
 import { taskAssignees } from './sector-tasks.js';
 import { taskAvatar } from './marketing-tasks-collaboration.js';
 
@@ -157,7 +158,8 @@ export function mountMarketingTaskDetail(host, { request, canUpdate, people = ()
     if (!state.history.length) ui.historyList.append(node('li', 'mtd-subtle', 'Nenhuma alteração registrada.'));
     for (const event of state.history) {
       const entry = node('li');
-      entry.append(node('strong', '', historyLabel(event)), node('span', '', event.actorName || 'Pessoa indisponível'), time(event.at, TIMESTAMP));
+      const actor = appendPersonName(node('span'), event.actorName || 'Pessoa indisponível', event.actorTenureYears, undefined, event.actorNameBadges);
+      entry.append(node('strong', '', historyLabel(event)), actor, time(event.at, TIMESTAMP));
       ui.historyList.append(entry);
     }
   }
@@ -183,7 +185,7 @@ export function mountMarketingTaskDetail(host, { request, canUpdate, people = ()
       const chip = node('span', 'mtd-person');
       const avatar = taskAvatar(person);
       avatar.setAttribute('aria-hidden', 'true');
-      chip.append(avatar, node('span', '', person?.name || 'Participante indisponível'));
+      chip.append(avatar, appendPersonName(node('span'), person?.name || 'Participante indisponível', person?.tenureYears, undefined, person?.nameBadges));
       ui.people.append(chip);
     }
     ui.extra.replaceChildren();
@@ -259,7 +261,8 @@ export function mountMarketingTaskDetail(host, { request, canUpdate, people = ()
       const known = (people() || []).find(person => person.id === comment.authorId);
       const name = comment.authorName || known?.name || 'Pessoa indisponível';
       const head = node('header');
-      head.append(taskAvatar({ ...known, name }), node('strong', '', name), time(comment.createdAt, TIMESTAMP));
+      const author = appendPersonName(node('strong'), name, known?.tenureYears, undefined, comment.authorNameBadges ?? known?.nameBadges);
+      head.append(taskAvatar({ ...known, name }), author, time(comment.createdAt, TIMESTAMP));
       entry.append(head, node('p', '', comment.text));
       ui.comments.append(entry);
     }

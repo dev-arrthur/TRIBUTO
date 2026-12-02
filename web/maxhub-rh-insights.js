@@ -1,3 +1,5 @@
+import { appendPersonName, personOptionLabel } from './person-name.js';
+
 const plansByStatus = { draft: 'Rascunho', active: 'Vigente', completed: 'Concluído' };
 const criteria = {
   culture: 'Alinhamento cultural', customer: 'Foco no cliente', teamwork: 'Trabalho em equipe',
@@ -48,15 +50,20 @@ function planCard(plan) {
   const panel = el('details', null, 'rh-analysis-plan');
   const head = el('summary');
   const title = el('span');
-  title.append(el('strong', plan.title), el('small', plan.ownerName || 'Responsável indisponível'));
+  title.append(el('strong', plan.title), appendPersonName(el('small'), plan.ownerName || 'Responsável indisponível', undefined, undefined, plan.ownerNameBadges));
   head.append(title, el('span', plansByStatus[plan.status] || plan.status, 'rh-analysis-badge'));
   panel.append(head);
   const body = el('div', null, 'rh-analysis-plan-body');
   if (plan.description) body.append(el('p', plan.description));
   const data = el('dl');
-  const detail = (label, value) => { if (value) data.append(el('dt', label), el('dd', value)); };
-  detail('Responsável', plan.ownerName);
-  detail('Liderança', plan.leaderName);
+  const detail = (label, value) => {
+    if (!value) return;
+    const field = el('dd');
+    field.append(value);
+    data.append(el('dt', label), field);
+  };
+  if (plan.ownerName) detail('Responsável', appendPersonName(el('span'), plan.ownerName, undefined, undefined, plan.ownerNameBadges));
+  if (plan.leaderName) detail('Liderança', appendPersonName(el('span'), plan.leaderName, undefined, undefined, plan.leaderNameBadges));
   detail('Tipo', plan.structure?.type);
   if (plan.structure?.start) detail('Início', plan.structure.start.split('-').reverse().join('/'));
   if (plan.dueAt) detail('Prazo', plan.dueAt.split('-').reverse().join('/'));
@@ -160,7 +167,7 @@ export function mountMaxHubRhInsights(root, { area, request, onAuthError }) {
     load(() => request('/maxhub/leaderboard'), ({ entries }) => {
       if (!entries.length) { content.append(status('Nenhum colaborador no ranking.')); return; }
       const people = el('select');
-      for (const person of entries) people.append(new Option(person.name, person.id));
+      for (const person of entries) people.append(new Option(personOptionLabel(person), person.id));
       const search = el('input');
       search.type = 'search';
       search.placeholder = 'Nome do colaborador';
@@ -175,7 +182,7 @@ export function mountMaxHubRhInsights(root, { area, request, onAuthError }) {
         const person = entries.find(item => item.id === people.value);
         if (!person) return;
         load(() => request('/people/rh/gamification?' + new URLSearchParams({ person: person.id, page })), data => {
-          ledger.append(el('h3', 'Histórico de ' + person.name), el('p', number.format(person.points) + ' Maxcoin'));
+          ledger.append(appendPersonName(el('h3', 'Histórico de '), person.name, person.tenureYears, undefined, person.nameBadges), el('p', number.format(person.points) + ' Maxcoin'));
           if (!data.entries.length) ledger.append(status('Nenhuma movimentação nesta página.'));
           const list = el('ul', null, 'rh-analysis-ledger');
           for (const item of data.entries) {
@@ -197,7 +204,7 @@ export function mountMaxHubRhInsights(root, { area, request, onAuthError }) {
           const row = el('li');
           const choice = button('', () => { people.value = person.id; renderBoard(); ledgerPage(1); });
           choice.setAttribute('aria-pressed', String(person.id === people.value));
-          choice.append(el('small', person.rank + 'º'), el('span', person.name), el('strong', number.format(person.points)));
+          choice.append(el('small', person.rank + 'º'), appendPersonName(el('span'), person.name, person.tenureYears, undefined, person.nameBadges), el('strong', number.format(person.points)));
           row.append(choice);
           list.append(row);
         }

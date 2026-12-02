@@ -488,11 +488,11 @@ function listOrEmpty(target, entries, makeRow, empty) {
   } else target.append(emptyState(...empty));
 }
 
-function directoryRow(name, details, extra, tenureYears) {
+function directoryRow(name, details, extra, user) {
   const row = element('li', 'wa-directory-row');
   const text = element('div', 'wa-directory-name');
   const title = element('strong');
-  appendPersonName(title, name, tenureYears);
+  appendPersonName(title, name, user?.tenureYears, undefined, user?.nameBadges);
   text.append(title);
   if (details) text.append(element('small', '', details));
   row.append(text);
@@ -864,7 +864,7 @@ function renderSettings(state, data) {
     const description = item.email || item.description || item.permissions?.join?.(', ') || item.role || '';
     const status = CONNECTION_LABELS[item.status] || item.status;
     return directoryRow(item.name || item.label || 'Registro', description,
-      status ? element('span', 'wa-pill', status) : null, key === 'users' ? item.tenureYears : undefined);
+      status ? element('span', 'wa-pill', status) : null, key === 'users' ? item : undefined);
   }, messages[key]);
 }
 

@@ -68,6 +68,10 @@ test('comentários só são gravados depois de travar a tarefa no escopo atual e
       }
       assert.ok(locked);
       if (sql.startsWith('SELECT id,author_id')) return [row ? [row] : []];
+      if (sql.includes('platform_maxhub_badge_overrides')) {
+        assert.deepEqual(args, [author._id]);
+        return [[{id: author._id, badge_id: 'tenure-18', decision: 'granted'}]];
+      }
       assert.match(sql, /INSERT INTO platform_marketing_task_comments/);
       const [, author_id, author_name, , comment_text, created_at] = args;
       row = { id: '9007199254740993', author_id, author_name, comment_text, created_at };
@@ -78,11 +82,27 @@ test('comentários só são gravados depois de travar a tarefa no escopo atual e
   const created = await store.addMarketingComment(item, author, input);
   assert.ok(created.created);
   assert.equal(created.comment.id, '9007199254740993');
+  assert.deepEqual(created.comment.authorNameBadges.map(badge => badge.id), ['tenure-18']);
   assert.deepEqual(await store.addMarketingComment(item, author, input), { created: false, comment: created.comment });
   await assert.rejects(store.addMarketingComment(item, author, { ...input, text: 'Outra versão' }), { status: 409 });
   visible = false;
   assert.equal(await store.addMarketingComment(item, author, input), null);
   assert.equal(inserts, 1);
+});
+
+test('Histórico de comentários associa emblemas por autor mesmo quando o nome salvo é igual', async () => {
+  const authors = ['colaborador', 'outro', 'colaborador'];
+  const calls = [];
+  const store = new PlatformMySqlStore({ execute:async (sql, ids) => {
+    if (sql.includes('platform_marketing_task_comments')) {
+      return [authors.map((id, index) => ({id:index + 1, author_id:id, author_name:'Colega', created_at:new Date()}))];
+    }
+    calls.push(ids);
+    return [[{id:'colaborador', badge_id:'birthday', decision:'granted'}]];
+  }});
+  const comments = await store.listMarketingComments({_id:'tarefa'}, null, 30);
+  assert.deepEqual(calls, [['colaborador', 'outro']]);
+  assert.deepEqual(comments.map(comment => comment.authorNameBadges.map(badge => badge.id)), [['birthday'], [], ['birthday']]);
 });
 
 test('credenciais pendentes não podem ser assumidas por administrador excluído de uma empresa deste participante', async () => {

@@ -56,6 +56,7 @@ function fixture({ earned = 400, active = true } = {}) {
         if (sql.includes('ORDER BY points DESC')) return [[...accounts.values()].filter(row => row.active).sort((a, b) => b.earned - a.earned).map(row => ({
           id: row.id, name: row.name, points: row.earned, has_avatar: 0, admission_date: row.admission,
         }))];
+        if (sql.includes('JOIN platform_maxhub_badge_overrides')) return [args.map(id => ({id, admission_date:accounts.get(id).admission}))];
         throw new Error(`Unexpected pool query: ${sql}`);
       },
     },
