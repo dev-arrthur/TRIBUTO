@@ -108,7 +108,7 @@
 
 .club-home-directory { margin-top: clamp(27px, 3.8cqw, 46px); }
 .club-home-directory h2 { margin: 0 0 14px; font-size: clamp(21px, 2.5cqw, 28px); line-height: 1.2; letter-spacing: -.035em; }
-.club-home-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(10px, 1.6cqw, 18px); }
+.club-home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(10px, 1.6cqw, 18px); }
 .club-home-card {
   position: relative;
   display: flex;
@@ -348,3 +348,12 @@
   .club-button, .club-link, .club-home-card, .club-card { transition: none; }
   .club-home-card:hover { transform: none; }
 }
+
+.club-place-dialog { width: min(960px, calc(100vw - 24px)); }
+.club-place-dialog > header { padding: 12px 18px; border-bottom: 1px solid var(--club-edge); }
+.club-place-dialog .club-explorer { margin: 0; border: 0; border-radius: 0; }
+.club-contact-fields { grid-column: 1/-1; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(195px,100%),1fr)); gap: 12px; padding: 12px; margin: 0; min-width: 0; border: 1px solid var(--club-edge); border-radius: 12px; }
+.club-contact-fields legend { font-weight: 600; font-size: 13px; }
+.club-panel[data-section="benefits"] .club-offer { width: 100%; padding: 12px; font-size: 1rem; }
+.club-rules { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--club-edge); }
+.club-card .club-links { align-items: center; gap: 7px; }

@@ -76,16 +76,19 @@ const COMMON_FIELDS = {
 const CATEGORY = text('categoria', 80);
 const MAPS = httpsUrl('mapa');
 const RESOURCE_URL = httpsUrl('link');
+const CONTACT_FIELDS = {
+  address: text('endereço', 500), mapsUrl: MAPS,
+  websiteUrl: RESOURCE_URL, phone: phoneNumber, whatsapp: numberForWhatsApp, instagram: httpsUrl('Instagram'),
+  locationNote: text('observações do local', 500), contactNote: text('observações de contato', 500),
+};
 const FIELDS = {
   benefits: {
-    category: CATEGORY, partnerId: value => value == null || value === '' ? null : clubId(value, 'parceiro'),
+    ...CONTACT_FIELDS, category: CATEGORY, partnerId: value => value == null || value === '' ? null : clubId(value, 'parceiro'),
     kind: value => value === undefined ? undefined : benefitKind(value),
     offer: text('chamada', 300), rules: text('condições', 4000), url: RESOURCE_URL,
   },
   partners: {
-    category: CATEGORY, address: text('endereço', 500), mapsUrl: MAPS,
-    websiteUrl: RESOURCE_URL, phone: phoneNumber, whatsapp: numberForWhatsApp, instagram: httpsUrl('Instagram'),
-    locationNote: text('observações do local', 500), contactNote: text('observações de contato', 500),
+    category: CATEGORY, ...CONTACT_FIELDS,
   },
   events: {
     startAt: instant('início do evento', true), endAt: instant('fim do evento'),

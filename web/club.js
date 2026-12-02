@@ -11,16 +11,11 @@ const sections = {
   },
   advantages: {
     label: 'Vantagens', singular: 'vantagem', title: 'Vantagens e descontos', icon: 'tag', collection: 'benefits', kind: 'advantage',
-    description: 'Descubra seus próximos lugares favoritos. Selecione uma vantagem para ver as condições, o endereço e o caminho até lá.',
+    description: 'Consulte os descontos, fale com o estabelecimento e veja como chegar.',
     summary: 'Descontos e condições especiais dos parceiros.',
     search: 'Buscar por oferta, categoria ou parceiro', empty: 'Nenhuma vantagem publicada',
   },
-  partners: {
-    label: 'Parceiros', singular: 'parceiro', title: 'Parceiros e locais', icon: 'geo-alt', collection: 'partners',
-    description: 'Encontre os parceiros do Clube, consulte endereços e acesse seus canais de contato.',
-    summary: 'Endereços, mapas e contatos da rede parceira.',
-    search: 'Buscar por nome, segmento ou endereço', empty: 'Nenhum parceiro publicado',
-  },
+
 };
 const extraFields = {
   benefits: [
@@ -30,8 +25,7 @@ const extraFields = {
     { name: 'url', label: 'Link para usar', type: 'url' },
     { name: 'rules', label: 'Como usar e condições', type: 'textarea', max: 4000 },
   ],
-  partners: [
-    { name: 'category', label: 'Segmento', max: 80, placeholder: 'Ex.: Alimentação' },
+  contacts: [
     { name: 'address', label: 'Endereço', max: 500, placeholder: 'Rua, número, bairro, cidade e UF' },
     { name: 'locationNote', label: 'Observações do local', max: 500, placeholder: 'Ex.: Atendimento com hora marcada' },
     { name: 'mapsUrl', label: 'Link no mapa', type: 'url' },
@@ -147,34 +141,34 @@ function decorateCard(card, item, section, partner, explore) {
   card.append(heading);
 
   if (item.offer) card.append(element('p', 'club-offer', item.offer));
-  if (item.description) {
+  if (item.description && (section.kind !== 'advantage' || item.description !== item.rules)) {
     const description = section.kind === 'advantage' && item.description.length > 180 ? `${item.description.slice(0, 177).trim()}…` : item.description;
     card.append(element('p', 'club-card-description', description));
   }
 
   const links = element('div', 'club-links');
-  if (section.collection === 'partners') {
-    appendDetail(card, item.address, 'geo-alt');
-    appendLink(links, safeLink(item.mapsUrl) || mapsUrl(item.address, item.title), 'Ver no mapa', 'geo-alt');
-    appendContacts(links, item);
-    if (!item.address) appendDetail(card, item.locationNote || 'Local de atendimento a confirmar.', 'geo-alt');
-    if (item.contactNote) card.append(element('p', 'club-card-description', item.contactNote));
-  } else {
-    if (partner) {
-      if (partner.title !== item.title) appendDetail(card, partner.title, 'buildings');
-      appendDetail(card, partner.address || partner.locationNote || 'Local de atendimento a confirmar.', 'geo-alt');
-    }
-    if (item.rules && section.kind !== 'advantage') {
-      const rules = element('details', 'club-rules');
-      rules.append(element('summary', '', 'Como usar e condições'), element('p', '', item.rules));
-      card.append(rules);
-    }
-    appendLink(links, item.url, section.kind === 'advantage' ? 'Usar vantagem' : 'Acessar benefício', 'arrow-up-right');
+  if (partner?.title && partner.title !== item.title) appendDetail(card, partner.title, 'buildings');
+  if (section.kind === 'advantage') appendDetail(card, partner.address || partner.locationNote, 'geo-alt');
+  if (partner.phone || partner.whatsapp) appendContacts(links, { phone: partner.phone, whatsapp: partner.whatsapp });
+  else if (section.kind === 'advantage') appendDetail(card, 'Telefone não cadastrado', 'telephone');
+  if (item.rules && section.kind !== 'advantage') {
+    const rules = element('details', 'club-rules');
+    rules.append(element('summary', '', 'Como usar e condições'), element('p', '', item.rules));
+    card.append(rules);
   }
+  if (section.kind === 'benefit') {
+    appendDetail(card, partner.address, 'geo-alt');
+    appendDetail(card, partner.locationNote, 'info-circle');
+    appendDetail(card, partner.contactNote, 'telephone');
+    appendLink(links, partner.mapsUrl || mapsUrl(partner.address, item.title), 'Ver no mapa', 'geo-alt');
+    appendLink(links, partner.websiteUrl, 'Site', 'arrow-up-right');
+    appendLink(links, partner.instagram, 'Instagram', 'arrow-up-right');
+  }
+  appendLink(links, item.url, section.kind === 'advantage' ? 'Usar vantagem' : 'Acessar benefício', 'arrow-up-right');
   if (explore) {
     const details = button('Detalhes e localização', 'club-button club-explore-button', 'geo-alt');
     details.dataset.exploreId = item.id;
-    details.setAttribute('aria-pressed', 'false');
+    details.setAttribute('aria-haspopup', 'dialog');
     details.addEventListener('click', () => explore(item));
     links.prepend(details);
   }
@@ -233,7 +227,6 @@ export function mountClub(root, { request, onAuthError }) {
   let panel = null;
   let savedIds = null;
   let savedVersion = 0;
-  let selectedPlaceId = null;
   let renderedPlaceKey = '';
   const pendingSaved = new Set();
 
@@ -307,7 +300,7 @@ export function mountClub(root, { request, onAuthError }) {
       <header class="club-hero">
         <div class="club-hero-copy">
           <h1 id="clubTitle">Clube Maximum</h1>
-          <p>Benefícios para a equipe, descontos e parceiros em um só lugar.</p>
+          <p>Consulte os benefícios da equipe e os descontos disponíveis na sua região.</p>
           <a class="club-button club-hero-action" href="${CLUB_PATHS.benefits}">Explorar benefícios <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
         </div>
       </header>
@@ -342,17 +335,20 @@ export function mountClub(root, { request, onAuthError }) {
       </header>
       <div class="club-tools" data-panel="tools" hidden>
         <label class="club-search"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">${section.search}</span><input type="search" data-panel="search" placeholder="Buscar ${section.singular}"></label>
-        <label class="club-filter" data-panel="filter" hidden><span class="sr-only">${key === 'partners' ? 'Filtrar por segmento' : 'Filtrar por categoria'}</span><select data-panel="category"></select></label>
+        <label class="club-filter" data-panel="filter" hidden><span class="sr-only">Filtrar por categoria</span><select data-panel="category"></select></label>
         <button type="button" class="club-button club-saved-filter" data-panel="savedFilter" aria-pressed="false" hidden><i class="bi bi-bookmark" aria-hidden="true"></i>Favoritos</button>
         <p class="club-results" data-panel="results" role="status"></p>
       </div>
       <div data-panel="savedFeedback" class="club-saved-feedback" role="status" hidden></div>
-      ${['advantages', 'partners'].includes(key) ? `<section class="club-explorer" data-panel="explorer" aria-labelledby="clubPlaceTitle" hidden>
+      ${key === 'advantages' ? `<dialog class="club-dialog club-place-dialog" data-panel="explorer" aria-labelledby="clubPlaceTitle">
+        <header class="club-dialog-head"><strong>Detalhes da vantagem</strong><button type="button" class="club-button" data-panel="closePlace">Fechar</button></header>
+        <div class="club-explorer">
         <div class="club-map-canvas" data-panel="map"></div>
         <div class="club-place-details" data-panel="placeDetails"></div>
-      </section>` : ''}
+        </div></dialog>` : ''}
       <div class="club-list" data-panel="list"></div>`;
     const refs = Object.fromEntries(Array.from(rootPanel.querySelectorAll('[data-panel]'), (node) => [node.dataset.panel, node]));
+    refs.closePlace?.addEventListener('click', () => refs.explorer.close());
     refs.search.addEventListener('input', renderResults);
     refs.category.addEventListener('change', renderResults);
     refs.savedFilter.addEventListener('click', () => {
@@ -535,7 +531,7 @@ export function mountClub(root, { request, onAuthError }) {
     filter.hidden = !categories.length;
     if (category.dataset.options !== JSON.stringify(categories)) {
       const selected = category.value;
-      const allLabel = page === 'partners' ? 'Todos os segmentos' : 'Todas as categorias';
+      const allLabel = 'Todas as categorias';
       category.replaceChildren(new Option(allLabel, ''), ...categories.map((label) => new Option(label, label)));
       category.value = categories.includes(selected) ? selected : '';
       category.dataset.options = JSON.stringify(categories);
@@ -546,38 +542,27 @@ export function mountClub(root, { request, onAuthError }) {
     const matching = entries.filter((item) => {
       if (favoritesOnly && !savedIds.has(item.id)) return false;
       const partner = partners.get(item.partnerId);
-      const words = [item.title, item.description, item.offer, item.rules, item.address, item.category, partner?.title, partner?.address];
+      const words = [item.title, item.description, item.offer, item.rules, item.address, item.category, item.phone, partner?.title, partner?.phone, partner?.address];
       return (!category.value || category.value === item.category) && (!term || matchText(words.join(' ')).includes(term));
     });
     results.textContent = `${matching.length} ${matching.length === 1 ? 'resultado' : 'resultados'}`;
     if (!matching.length) {
-      if (panel.explorer) panel.explorer.hidden = true;
+      if (panel.explorer?.open) panel.explorer.close();
       list.replaceChildren(emptyState(section, Boolean(term || category.value), favoritesOnly && !!entries.length));
       return;
-    }
-    if (panel.explorer) {
-      const selected = matching.find(item => item.id === selectedPlaceId) || matching[0];
-      selectedPlaceId = selected.id;
-      renderPlace(selected, section.collection === 'partners' ? selected : partners.get(selected.partnerId));
     }
     list.replaceChildren(...matching.map((item) => {
       const card = element('article', 'club-card');
       const partner = partners.get(item.partnerId);
-      decorateCard(card, item, section, partner, panel.explorer ? selected => {
-        selectedPlaceId = selected.id;
-        renderPlace(selected, section.collection === 'partners' ? selected : partners.get(selected.partnerId));
-        for (const control of list.querySelectorAll('[data-explore-id]')) {
-          const active = control.dataset.exploreId === selected.id;
-          control.setAttribute('aria-pressed', String(active));
-          control.closest('.club-card').classList.toggle('club-card-selected', active);
-        }
-        panel.placeDetails.querySelector('h2').focus({ preventScroll: true });
-        panel.explorer.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-      } : null);
-      if (panel.explorer && item.id === selectedPlaceId) {
-        card.classList.add('club-card-selected');
-        card.querySelector('[data-explore-id]').setAttribute('aria-pressed', 'true');
+      const place = { ...partner, title: partner?.title || item.title };
+      for (const { name } of extraFields.contacts) {
+        if (item[name]) place[name] = item[name];
       }
+      decorateCard(card, item, section, place, panel.explorer ? () => {
+        renderPlace(item, place);
+        panel.explorer.showModal();
+        panel.closePlace.focus();
+      } : null);
       if (savedIds && isPublished(item) && (!item.partnerId || (partner && isPublished(partner)))) {
         card.classList.add('club-card-savable');
         card.querySelector('.club-card-heading').append(saveControl(item));
@@ -588,20 +573,21 @@ export function mountClub(root, { request, onAuthError }) {
   }
 
   function renderPlace(item, partner) {
-    panel.explorer.hidden = false;
     const key = JSON.stringify([page, item, partner]);
     if (key === renderedPlaceKey) return;
     renderedPlaceKey = key;
     const details = panel.placeDetails;
     const place = partner || {};
-    const heading = element('h2', '', place.title || item.title);
+    const heading = element('h2', '', item.title);
     heading.id = 'clubPlaceTitle';
     heading.tabIndex = -1;
-    details.replaceChildren(element('p', 'club-place-eyebrow', 'Seu Clube, mais perto'), heading);
+    details.replaceChildren(heading);
+    if (place.title && place.title !== item.title) appendDetail(details, place.title, 'buildings');
     if (item.category || place.category) details.append(element('p', 'club-card-category', item.category || place.category));
     if (item.offer) details.append(element('p', 'club-offer', item.offer));
-    const description = item.rules || item.description || place.description;
-    if (description) details.append(element('p', 'club-place-conditions', description));
+    for (const description of new Set([item.description, item.rules, place.description].filter(Boolean))) {
+      details.append(element('p', 'club-place-conditions', description));
+    }
     const address = place.address?.trim();
     appendDetail(details, address || 'Endereço completo não informado.', 'geo-alt');
     if (place.locationNote) details.append(element('p', 'club-location-note', place.locationNote));
@@ -611,9 +597,7 @@ export function mountClub(root, { request, onAuthError }) {
     appendContacts(links, place);
     if (links.childElementCount) details.append(links);
     if (place.contactNote) details.append(element('p', 'club-location-note', place.contactNote));
-    if (!place.phone && !place.whatsapp && !place.websiteUrl && !place.instagram && !place.contactNote) {
-      details.append(element('p', 'club-location-note', 'Precisa de ajuda? Consulte o RH para informações de contato e acesso à parceria.'));
-    }
+    if (!place.phone) appendDetail(details, 'Telefone não cadastrado', 'telephone');
     panel.map.replaceChildren();
     if (address) {
       const iframe = element('iframe', 'club-map-frame');
@@ -664,11 +648,25 @@ export function mountClub(root, { request, onAuthError }) {
       ui.fields.append(question);
     } else {
       const fields = [
-        { name: 'title', label: section.collection === 'partners' ? 'Nome do parceiro' : 'Título', required: true, max: 160, wide: true },
+        { name: 'title', label: 'Título', required: true, max: 160, wide: true },
         { name: 'description', label: 'Descrição', type: 'textarea', max: 4000 },
-        ...extraFields[section.collection].filter(({ name }) => name !== 'partnerId' || section.kind === 'advantage'),
+        ...extraFields.benefits.filter(({ name }) => name !== 'partnerId' || section.kind === 'advantage'),
       ];
       for (const field of fields) ui.fields.append(formField(field, item?.[field.name], catalog.partners));
+      const contacts = element('fieldset', 'club-contact-fields');
+      contacts.append(element('legend', '', 'Contato e localização'));
+      for (const field of extraFields.contacts) contacts.append(formField(field, item?.[field.name], catalog.partners));
+      ui.fields.append(contacts);
+      const partnerSelect = ui.form.elements.namedItem('partnerId');
+      const showContactHints = () => {
+        const partner = catalog.partners.find(entry => entry.id === partnerSelect?.value);
+        for (const field of extraFields.contacts) {
+          const control = ui.form.elements.namedItem(field.name);
+          control.placeholder = partner?.[field.name] || field.placeholder || '';
+        }
+      };
+      partnerSelect?.addEventListener('change', showContactHints);
+      showContactHints();
       const published = element('label', 'club-publish');
       const input = element('input');
       input.type = 'checkbox';
@@ -836,7 +834,7 @@ export function mountClub(root, { request, onAuthError }) {
     managing = false;
     rememberManagement(false);
     catalog = null;
-    selectedPlaceId = null;
+    if (panel?.explorer?.open) panel.explorer.close();
     renderedPlaceKey = '';
     panel = null;
     editing = null;

@@ -267,6 +267,7 @@ export function mountSectorNavigation() {
     get('sectorSubnavTitle').textContent = context.companyKey && context.companyName ? context.label + ' · ' + context.companyName : context.label;
     subnav.toggleAttribute('data-fiscal', context.id === 'fiscal');
     list.replaceChildren();
+    let target = list;
     if (context.id === 'fiscal') renderFiscalLinks(sectionOptions(context), list);
     else for (const { id, label, href, divider, heading, icon: itemIcon } of sectionOptions(context)) {
       if (divider) { const line = document.createElement('hr'); line.className = 'tech-app-divider'; list.append(line); }
@@ -275,6 +276,35 @@ export function mountSectorNavigation() {
         caption.className = 'sector-nav-heading';
         caption.textContent = label;
         list.append(caption);
+        if (context.id === 'rh') {
+          const group = document.createElement('div');
+          group.id = 'rh-links-' + (label === 'MaxHUB' ? 'maxhub' : 'avaliacoes');
+          group.className = 'rh-nav-links';
+          const key = 'maximum.rh.' + group.id;
+          let collapsed = false;
+          try { collapsed = localStorage.getItem(key) === 'collapsed'; } catch {}
+          const toggle = document.createElement('button');
+          toggle.type = 'button';
+          toggle.className = 'rh-nav-toggle';
+          toggle.setAttribute('aria-controls', group.id);
+          const sign = document.createElement('span');
+          sign.setAttribute('aria-hidden', 'true');
+          toggle.append(document.createTextNode(label), sign);
+          function update() {
+            group.hidden = collapsed;
+            sign.textContent = collapsed ? '+' : '−';
+            toggle.setAttribute('aria-expanded', String(!collapsed));
+          }
+          toggle.onclick = () => {
+            collapsed = !collapsed;
+            update();
+            try { localStorage.setItem(key, collapsed ? 'collapsed' : 'expanded'); } catch {}
+          };
+          update();
+          caption.replaceChildren(toggle);
+          list.append(group);
+          target = group;
+        }
         continue;
       }
       const control = document.createElement(href ? 'a' : 'button');
@@ -289,7 +319,7 @@ export function mountSectorNavigation() {
         if (id === selectedPanel && id !== 'crm') control.setAttribute('aria-current', 'page');
         control.addEventListener('click', () => selectPanel(id, { fromSubnav: true }));
       }
-      list.append(control);
+      target.append(control);
       if (id === 'crm' && selectedPanel === 'crm') {
         const group = document.createElement('div');
         group.className = 'sector-subnav-children';

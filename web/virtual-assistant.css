@@ -9,9 +9,9 @@
 .va-star { position: relative; font: 700 26px/1 system-ui,sans-serif; }
 .va-star::after { content: '✦'; position: absolute; top: -2px; right: -5px; font-size: 10px; }
 .va-panel {
-  position: fixed; inset: auto var(--portal-fab-right) calc(var(--portal-fab-bottom) + var(--portal-fab-step) * 2) auto;
-  box-sizing: border-box; margin: 0; padding: 0; width: min(370px, calc(100vw - 24px));
-  max-height: min(510px, calc(100dvh - var(--portal-fab-bottom) - var(--portal-fab-step) * 2 - 12px));
+  position: fixed; inset: 0;
+  box-sizing: border-box; margin: auto; padding: 0; width: min(370px, calc(100vw - 24px));
+  max-height: min(510px, calc(100dvh - 24px));
   border: 1px solid var(--portal-edge, #e7dadc); border-radius: 17px; color: var(--ink, #332629);
   background: var(--portal-surface, white); box-shadow: 0 16px 48px rgb(49 19 29 / .2);
 }
@@ -37,6 +37,3 @@
 .va-form input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--portal-edge); border-radius: 9px; background: var(--portal-floor); font-size: 13px; }
 .va-form button:disabled { opacity: .5; cursor: default; }
 .va-panel :focus-visible, .va-launcher:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-@media (max-height: 520px) {
-  .va-panel { bottom: 8px; inset-inline-end: calc(var(--portal-fab-right) + var(--portal-fab-step)); max-width: calc(100vw - var(--portal-fab-step) - 28px); max-height: calc(100dvh - 16px); }
-}
