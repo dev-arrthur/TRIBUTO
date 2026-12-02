@@ -53,7 +53,12 @@ export function mountFiscalDashboard(root, { request, clientDocumentLabel, clien
   let selected = '', page = 1, controller, timer, closed = false;
   const refresh = button('Atualizar', () => load());
   refresh.prepend(icon('arrow-clockwise'));
-  heading.append(refresh);
+  const actions = element('div', 'ft-tools');
+  actions.append(button('Consultar notas fiscais', () => {
+    goTo('carteira');
+    document.getElementById('fiscalDocumentTools')?.focus();
+  }), refresh);
+  heading.append(actions);
 
   const metrics = element('div', 'ft-metrics');
   metrics.setAttribute('role', 'group');

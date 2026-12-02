@@ -14,7 +14,7 @@ const profileNames = {
 const setupNotes = {
   desktop: 'No Windows, configure o acesso ao nWeb e os mapeamentos do Questor Desktop para as fontes selecionadas.',
   zen: 'No Windows, configure a origem da API do Novo ZEN e a credencial de acesso para consultar os cadastros.',
-  zen_legacy: 'Selecione a empresa e as fontes desta instalação. Para coletar notas, use o agente python-1.3 ou posterior e ative Questor e os horários dos modelos na ficha da empresa.',
+  zen_legacy: 'Selecione a empresa e as fontes desta instalação. Para coletar notas, use o pacote atual do agente e ative Questor e os horários dos modelos na ficha da empresa.',
 };
 export const eventResults = {
   ZEN_COMPANY_VERIFIED: 'Cadastro confirmado no ZEN',
@@ -486,7 +486,7 @@ export function mountTechnologyAgents(host, { page, request, canManage, canReadF
         const item = data.agents.find((a) => a.id === agent.id) || agent;
         stats.replaceChildren(metrics(data.summary));
         detail.replaceChildren();
-        if (item.profile === 'zen_legacy') detail.append(el('p', 'ta-form-note', 'A coleta de notas do Q-Drive exige python-1.3 ou posterior. Para atualizar uma instalação antiga, baixe o ZIP deste mesmo agente.'));
+        if (item.profile === 'zen_legacy') detail.append(el('p', 'ta-form-note', 'O pacote python-1.4.1 trata pendências por documento e confere o XML de NF-e de entrada quando falta o destinatário na listagem. Para atualizar, use o ZIP deste mesmo agente na instalação Windows.'));
         for (const [label, value] of Object.entries({
           'Tipo de agente': profileNames[item.profile] || 'Instalação anterior',
           Servidor: item.hostname || '—',

@@ -434,9 +434,14 @@
                 <button id="fiscalPortfolioNext" type="button" class="button button-quiet">Próxima</button>
               </div>
             </article>
-            <article id="fiscalDocumentTools" class="surface section-spaced" hidden>
+            <article id="fiscalDocumentTools" tabindex="-1" aria-label="Documentos fiscais recebidos" class="surface section-spaced" hidden>
               <div class="surface-header"><div><h2>Documentos fiscais recebidos</h2></div><label class="work-filter"><span class="sr-only">Filtrar documentos por empresa</span><select id="fiscalCompanyFilter" aria-label="Filtrar documentos por empresa"></select></label></div>
               <div id="fiscalDocumentsList" class="list-content" aria-live="polite"></div>
+              <nav id="fiscalDocPager" class="fiscal-pager" aria-label="Páginas de documentos recebidos" hidden>
+                <button id="fiscalDocPrev" type="button" class="button button-quiet">Anterior</button>
+                <span id="fiscalDocPage" role="status"></span>
+                <button id="fiscalDocNext" type="button" class="button button-quiet">Próxima</button>
+              </nav>
             </article>
           </div>
         </section>
