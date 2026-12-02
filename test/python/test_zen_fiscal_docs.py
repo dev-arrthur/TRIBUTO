@@ -186,6 +186,34 @@ class DocTests(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             normalize_qdrive_document("NFSE",CUSTOMER,original,Mock(side_effect=TimeoutError()))
 
+    def test_service_missing_list_fields_use_dated_individual_xml(self):
+        national = national_xml("8"*50).replace(b"<cLocEmi>", b"<dhProc>2026-05-10T11:11:11-03:00</dhProc><cLocEmi>").replace(
+            b"<infDPS>", b"<infDPS><dCompet>2026-04-10</dCompet>")
+        municipal = municipal_xml().replace(b"<Numero>", b"<DataEmissao>2026-05-10T11:11:11</DataEmissao>"
+            b"<DeclaracaoPrestacaoServico><InfDeclaracaoPrestacaoServico><Competencia>2026-04-10</Competencia>"
+            b"</InfDeclaracaoPrestacaoServico></DeclaracaoPrestacaoServico><Numero>")
+        row = dict(service_row(), Code=None, CompetenceDate=None)
+        for xml in (national, municipal):
+            doc, event = normalize_qdrive_document("NFSE", CUSTOMER, row, lambda _:xml)
+            self.assertEqual((doc["number"], doc["competence"]), ("17", "2026-04"))
+            self.assertFalse({"netAmount", "emissionDate", "competenceDate"}.intersection(doc))
+            verify_document_xml("NFSE", CUSTOMER, doc, xml)
+            for changes in ({"Code":"123"}, {"CompetenceDate":"2026-05-01"}, {"EmissionDate":"2026-05-09"},
+                            {"ProviderCPFCNPJ":OTHER}, {"ProviderCPFCNPJ":None,"TakerCPFCNPJ":None}):
+                with self.subTest(changes=changes), self.assertRaises(ZenFiscalDocumentError):
+                    normalize_qdrive_document("NFSE", CUSTOMER, {**row, **changes}, lambda _:xml)
+        with self.assertRaises(ZenFiscalDocumentError):
+            normalize_qdrive_document("NFSE", CUSTOMER, dict(service_row(), CompetenceDate=None), lambda _:municipal_xml())
+
+    def test_explicit_timezone_fractional_seconds_remain_on_local_day(self):
+        for suffix in ("Z", "-03:00"):
+            stamp = "2026-05-31T23:59:59.9999999" + suffix
+            doc, = normalize_qdrive_document("NFE", CUSTOMER, dict(listing(),DateEmission=stamp))
+            self.assertEqual((doc["issuedAt"], doc["competence"]), ("2026-05-31T23:59:59.999" + suffix, "2026-05"))
+        for stamp in ("2026-05-31T23:59:59.999999", "2026-05-31T23:59:59.999999-03:99"):
+            with self.assertRaises(ZenFiscalDocumentError):
+                normalize_qdrive_document("NFE", CUSTOMER, dict(listing(), DateEmission=stamp))
+
     def test_missing_original_xml_uses_verified_standard_copy_but_respects_provider_denials(self):
         from zen_legacy import ZenLegacyError
         for error_code in ["ZEN_LEGACY_UNAUTHORIZED", "ZEN_LEGACY_RATE_LIMIT", "ZEN_LEGACY_API_UNAVAILABLE"]:

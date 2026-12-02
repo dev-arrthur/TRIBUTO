@@ -530,7 +530,7 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         const status = query.get('status');
         check(role === null || ['issued', 'received', 'intermediary'].includes(role), 'role');
         check(status === null || ['active', 'cancelled', 'substituted', 'unknown'].includes(status), 'status');
-        const page = pageNumber(query, 'page', 1, 1000);
+        const page = pageNumber(query, 'page', 1, 1_000_000);
         const limit = pageNumber(query, 'limit', 50, 100);
         return send(res, 200, await store.listCompanyNfse(companyCnpj, { month: requestedMonth, role, status, page, limit }));
       }
@@ -540,15 +540,13 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         const companyCnpj = query.get('companyCnpj');
         if (companyCnpj && !visibleIdentity(user, companyCnpj)) fail(404, 'NOT_FOUND', 'Empresa não encontrada');
         if (companyCnpj && !canAccessCompany(user, companyCnpj)) fail(403, 'FORBIDDEN', 'Sem acesso à empresa');
-        const page = Number(query.get('page') || '1');
-        const limit = Number(query.get('limit') || '50');
-        check(Number.isSafeInteger(page) && page >= 1 && page <= 1000, 'page');
-        check(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'limit');
+        const page = pageNumber(query, 'page', 1, 1_000_000);
+        const limit = pageNumber(query, 'limit', 50, 100);
         const source = query.get('source');
         check(source === null || ['NFE', 'NFCE', 'CTE', 'NFSE'].includes(source), 'source');
         const search = (query.get('q') || '').trim();
         check(search.length <= 160, 'q');
-        return send(res, 200, await store.listFiscalDocuments(permittedCompanyScope(user), companyCnpj, page, limit, { source, search }));
+        return send(res, 200, await store.listFiscalDocuments(permittedCompanyScope(user), companyCnpj, page, limit, { source, search, includeEventOnly: true }));
       }
       if (req.method === 'GET' && route === '/companies') {
         const companies = await store.listCompanies(permittedCompanyScope(user));

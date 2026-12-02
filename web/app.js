@@ -544,6 +544,8 @@ function showAuth(setupRequired, message = '', preserveRoute = false) {
   state.companies = [];
   fiscalPortfolioPage = 1;
   $('fiscalCompanyLookup').value = '';
+  $('fiscalDocumentFilters').reset();
+  fiscalDocumentQuery = '';
   for (const id of ['fiscalCompanyQuickList', 'fiscalWorkCompany', 'fiscalCompanyFilter', 'fiscalDocumentsList', 'fiscalWorkList']) $(id).replaceChildren();
   state.selectedCompanyCnpj = null;
   state.selectedClientKey = null;
@@ -2436,6 +2438,7 @@ async function loadCompanyDetail() {
   if (failures.length && companyCnpj === state.selectedCompanyCnpj) displayError(failures[0].reason);
 }
 let fiscalDocumentRequest = 0;
+let fiscalDocumentQuery = '';
 async function loadFiscalDocuments(page = 1) {
   const serial = ++fiscalDocumentRequest;
   const session = state.session;
@@ -2443,8 +2446,11 @@ async function loadFiscalDocuments(page = 1) {
   $('fiscalDocPager').hidden = true;
   target.replaceChildren(node('p', 'pagination-note', 'Carregando documentos…'));
   const filter = $('fiscalCompanyFilter').value;
+  const source = $('fiscalDocumentModel').value;
   const qs = new URLSearchParams({ page: String(page), limit: '50' });
   if (filter) qs.set('companyCnpj', filter);
+  if (source) qs.set('source', source);
+  if (fiscalDocumentQuery) qs.set('q', fiscalDocumentQuery);
   const data = await request(`/fiscal/documents?${qs.toString()}`).catch(error => {
     if (serial === fiscalDocumentRequest && state.session === session) {
       appendEmpty(target, 'Não foi possível consultar os documentos', error.message);
@@ -2455,18 +2461,26 @@ async function loadFiscalDocuments(page = 1) {
   if (serial !== fiscalDocumentRequest || state.session !== session) return;
   target.replaceChildren();
   const documents = Array.isArray(data.documents) ? data.documents : [];
-  if (!documents.length && page > 1) return loadFiscalDocuments(page - 1);
-  if (!documents.length) return appendEmpty(target, 'Nenhum documento recebido', 'Quando um conector fiscal estiver ativo, as notas sincronizadas aparecerão aqui.', '▤');
+  if (!documents.length && page > 1) return loadFiscalDocuments(1);
+  if (!documents.length) {
+    if (filter || source || fiscalDocumentQuery) return appendEmpty(target, 'Nenhum documento encontrado', 'Confira a empresa, o modelo e o termo da busca.', '▤');
+    return appendEmpty(target, 'Nenhum documento recebido', 'Quando um conector fiscal estiver ativo, as notas sincronizadas aparecerão aqui.', '▤');
+  }
   for (const doc of documents) {
     const row = node('div', 'list-row');
     const main = node('div', 'list-row-main');
     const info = node('div');
-    info.append(node('strong', '', doc.documentKey || 'Documento fiscal'), node('small', '', `${companyName(doc.companyCnpj)} · ${doc.source || 'Documento'} · NSU ${doc.nsu || '—'}`));
+    const panelId = 'notas-' + String(doc.source).toLowerCase();
+    const model = fiscalNavigationPanel(panelId)?.label || doc.source || 'Documento fiscal';
+    info.append(node('strong', '', doc.number ? model + ' nº ' + doc.number : model));
+    info.append(node('small', '', [doc.companyName || companyName(doc.companyCnpj), doc.competence, doc.nsu && ('NSU ' + doc.nsu)].filter(Boolean).join(' · ')));
+    if (doc.documentKey) info.append(node('small', '', doc.documentKey));
+    if (doc.eventOnly) info.append(node('small', '', 'Somente evento recebido'));
     main.append(node('span', 'row-avatar', '▤'), info);
     const side = node('div', 'row-aside');
     side.append(node('small', '', doc.receivedAt ? dateLabel(doc.receivedAt) : 'Data indisponível'));
     if (doc.companyCnpj && canUse('fiscal', 'fiscalDocumentsRead')) {
-      const url = fiscalCompanyUrl(doc.companyCnpj, 'notas-' + String(doc.source).toLowerCase(), doc.documentKey || doc.localReference);
+      const url = fiscalCompanyUrl(doc.companyCnpj, panelId, doc.documentKey || doc.localReference);
       const open = node('a', 'text-button', url?.includes('?nota=') ? 'Ver nota' : 'Abrir Fiscal ↗');
       open.href = url || clientUrl(doc.companyCnpj, 'modulos', 'fiscal');
       side.append(open);
@@ -2533,7 +2547,14 @@ function setupEvents() {
   $('fiscalCompanyLookup').addEventListener('input', () => { fiscalPortfolioPage = 1; renderFiscalCompanyQuickList(); });
   $('fiscalPortfolioPrev').addEventListener('click', () => { fiscalPortfolioPage--; renderFiscalCompanyQuickList(); });
   $('fiscalPortfolioNext').addEventListener('click', () => { fiscalPortfolioPage++; renderFiscalCompanyQuickList(); });
-  $('fiscalCompanyFilter').addEventListener('change', () => void loadFiscalDocuments().catch(displayError));
+  $('fiscalDocumentFilters').addEventListener('submit', event => {
+    event.preventDefault();
+    fiscalDocumentQuery = $('fiscalDocumentSearch').value.trim();
+    void loadFiscalDocuments().catch(displayError);
+  });
+  for (const id of ['fiscalCompanyFilter', 'fiscalDocumentModel']) {
+    $(id).addEventListener('change', () => $('fiscalDocumentFilters').requestSubmit());
+  }
   $('backToCompanies').addEventListener('click', () => {
     if (isAdmin() && canResource('clients')) location.href = state.companyReturnUrl;
     else navigate('fiscal');

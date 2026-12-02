@@ -29,6 +29,7 @@ function invoiceRow(doc, panel) {
   info.append(element('strong', '', label),
     element('small', '', [doc.companyName, doc.companyCnpj, ...origins].filter(Boolean).join(' · ')));
   if (doc.documentKey) info.append(element('small', '', doc.documentKey));
+  if (doc.eventOnly) info.append(element('small', '', 'Somente evento recebido'));
   identity.append(info);
   const details = element('div', 'row-aside');
   const value = doc.amountCents != null ? money.format(Number(doc.amountCents) / 100) : '';

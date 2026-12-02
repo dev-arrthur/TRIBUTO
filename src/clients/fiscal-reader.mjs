@@ -151,7 +151,7 @@ async function readDocuments(store, cnpj, filters) {
   const offset = (filters.page - 1) * filters.limit;
   const [total, rows] = await Promise.all([
     store.count('SELECT COUNT(*) AS n' + where, params), store.rows('SELECT *' + where +
-      ' ORDER BY COALESCE(issued_at,updated_at) DESC,id DESC LIMIT ? OFFSET ?', [...params, filters.limit, offset]),
+      ' ORDER BY COALESCE(issued_at,updated_at) DESC,id DESC LIMIT ? OFFSET ?', [...params, String(filters.limit), String(offset)]),
   ]);
   const documents = rows.map(row => ({ ...store.mapFiscalDocument(row), eventOnly: !row.issued_at,
     role: filters.role || Object.keys(roles).find(role => row[roles[role]] === cnpj) || 'unknown' }));
@@ -178,7 +178,7 @@ async function readEvents(store, cnpj, source, documentKey, { page, limit }) {
   const offset = (page - 1) * limit;
   const [total, rows] = await Promise.all([
     store.count('SELECT COUNT(*) AS n' + where, params),
-    store.rows('SELECT ' + fields + where + ' ORDER BY nsu DESC,source LIMIT ? OFFSET ?', [...params, limit, offset]),
+    store.rows('SELECT ' + fields + where + ' ORDER BY nsu DESC,source LIMIT ? OFFSET ?', [...params, String(limit), String(offset)]),
   ]);
   const events = rows.map(row => ({ nsu: String(row.nsu), eventType: row.event_type, status: row.status,
     ...(row.review_reason ? { reviewReason: row.review_reason } : {}),

@@ -202,8 +202,8 @@ test('pacote contém somente instalador, conector e manifesto com ativação ef�
     await f.packages.handlePlatform({ req:{method:'POST'},res,user:actor,route:'/technology/agents/' + id + '/package' });
     const zenEntries = unpack(res.body);
     assert.deepEqual([...zenEntries.keys()].sort(), [...entries.keys()].sort());
-    assert.match(zenEntries.get('agente.py'), /^VERSION = "python-1\.4\.1"$/m);
-    assert.match(zenEntries.get('Guia-de-instalacao.html'), /python-1\.4\.1/);
+    assert.match(zenEntries.get('agente.py'), /^VERSION = "python-1\.4\.2"$/m);
+    assert.match(zenEntries.get('Guia-de-instalacao.html'), /python-1\.4\.2/);
     assert.equal(JSON.parse(zenEntries.get('agent-package.json')).profile, profile);
     assert.match(zenEntries.get('Guia-de-instalacao.html'), /href=["'](?:\.\/)?guia-agentes-questor\.css["']/);
     assert.ok(zenEntries.get('guia-agentes-questor.css').trim().length > 0);

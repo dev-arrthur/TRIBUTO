@@ -124,6 +124,41 @@ class CollectorTests(unittest.TestCase):
                 self.zen.read_page(job(source))
             self.assertEqual(self.norm.call_args.args[:3], (source,COMPANY,item))
 
+    def test_full_page_reported_as_last_still_reads_the_next_offset(self):
+        capped = listed([row(i) for i in range(q.PAGE)])
+        self.post.side_effect = [capped, capped, listed([row("extra")], offset=q.PAGE, total=q.PAGE + 1)]
+        first = self.zen.read_page(job())
+        self.assertEqual(position(first)["offset"], q.PAGE)
+        next_page = self.zen.read_page(job(cursor=first["cursorAfter"]))
+        self.assertEqual([doc["integrationRecordId"] for doc in next_page["documents"]], ["extra"])
+        self.assertEqual(position(next_page)["end"], "2025-12-31")
+        self.assertEqual([call.args[1]["search"]["Skip"] for call in self.post.call_args_list], [0, 0, q.PAGE])
+
+    def test_anchor_of_short_page_can_grow_without_restarting_or_reemitting_its_prefix(self):
+        self.post.side_effect = [listed([row(1)], total=2, last=False), listed([row(1), row(2)]),
+                                 listed([row(2)], offset=1, total=2)]
+        first = self.zen.read_page(job())
+        second = self.zen.read_page(job(cursor=first["cursorAfter"]))
+        self.assertEqual([d["integrationRecordId"] for d in second["documents"]], ["2"])
+        self.assertEqual(self.post.call_args.args[1]["search"]["Skip"], 1)
+
+    def test_repeated_full_page_splits_dates_and_stops_if_one_day_cannot_paginate(self):
+        scope_job = job()
+        latest = [row(i, emission="2026-02-01") for i in range(q.PAGE)]
+        capped = listed(latest)
+        self.post.side_effect = [capped, capped, capped, listed([latest[0]])]
+        first = self.zen.read_page(scope_job)
+        second = self.zen.read_page(job(cursor=first["cursorAfter"]))
+        self.assertEqual(self.post.call_args.args[1]["search"]["DateEmissionStart"], "19/01/2026")
+        self.assertEqual(position(second)["end"], "2026-01-18")
+        self.assertFalse(second["complete"])
+        # A resposta que repete a mesma página num único dia continua pendente.
+        cursor = position(first)
+        cursor.update(span=1, end="2026-02-01")
+        self.post.side_effect = [capped, capped]
+        with self.assertRaisesRegex(ZenLegacyError, "INCOMPLETE_PAGE"):
+            self.zen.read_page(job(cursor=q._encode(cursor)))
+
     def test_new_rows_at_the_end_do_not_starve_the_backfill(self):
         first = listed([row(1)], total=2, last=False)
         stable_anchor = listed([row(1)], total=3, last=False)

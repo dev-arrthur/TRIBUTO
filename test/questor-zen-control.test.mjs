@@ -28,8 +28,8 @@ class Storage {
     if (sql.startsWith('SELECT requested_at,prior_sequence')) return [this.request ? [this.request] : []];
     if (sql.startsWith('SELECT e.error_code')) return [this.errors[params[params.indexOf(cnpj)+1]] || []];
     if (sql.startsWith('INSERT INTO platform_questor_zen_sync_requests')) {
-      const [company_cnpj,client_id,source,requested_at,requested_by,prior_sequence] = params;
-      this.request = {company_cnpj,client_id,source,requested_at,requested_by,prior_sequence}; return [{affectedRows:1}];
+      const [company_cnpj,client_id,source,requested_at,requested_by,prior_sequence,window_minutes] = params;
+      this.request = {company_cnpj,client_id,source,requested_at,requested_by,prior_sequence,window_minutes}; return [{affectedRows:1}];
     }
     assert.fail(sql);
   }
@@ -68,6 +68,7 @@ test('a primeira consulta no 1.3 abre uma janela única de cinco minutos e mant�
   await assert.rejects(requestZenSync(db,client,'CTE',member),{code:'QUESTOR_NOT_ASSIGNED'});
   await assert.rejects(requestZenSync(db,client,'NFCE',member),{code:'QUESTOR_SCHEDULE_DISABLED'});
   assert.equal((await status()).canRequest,true);
+  assert.equal((await status()).manualUpdateRequired,false);
   const result = await requestZenSync(db,client,'NFSE',member);
   assert.equal(result.expiresAt,'2026-12-01T14:05:00.000Z');
   assert.deepEqual(await requestZenSync(db,client,'NFSE',member),result);
@@ -82,6 +83,7 @@ test('a primeira consulta no 1.3 abre uma janela única de cinco minutos e mant�
   db.time = new Date(result.expiresAt);
   db.install('python-1.3',['NFSE']);
   assert.equal((await status()).canRequest,false);
+  assert.equal((await status()).manualUpdateRequired,true);
   await assert.rejects(requestZenSync(db,client,'NFSE',member),{code:'QUESTOR_AGENT_UPDATE'});
   db.install('python-1.4',['NFSE']);
   assert.equal((await status()).canRequest,true);
@@ -112,4 +114,43 @@ test('solicitar sincronização exige acesso fiscal de edição e visibilidade d
   await assert.rejects(router({...arg,req:{method:'GET',url:route}}),{status:405});
   assert.equal(await router(arg),true);
   assert.equal(calls,1);
+});
+
+test('uma atualização preserva a expiração anterior e a nova consulta compatível continua por até uma hora', async () => {
+  const db = new Storage();
+  db.install('python-1.4.1', ['NFSE']);
+  const submit = () => requestZenSync(db, client, 'NFSE', member);
+  const status = async () => (await zenReadiness(db, client, [], db.time)).models.find(model => model.source === 'NFSE');
+  const short = await submit();
+  assert.equal(db.request.window_minutes, 5);
+  db.install('python-1.4.2', ['NFSE']);
+  assert.deepEqual(await submit(), short);
+  db.time = new Date(short.expiresAt);
+  db.install('python-1.4.2', ['NFSE']);
+  assert.equal((await status()).manual.state, 'expired');
+  const extended = await submit();
+  assert.equal(extended.expiresAt, '2026-12-01T15:05:00.000Z');
+  assert.equal(db.request.window_minutes, 60);
+  db.time = new Date('2026-12-01T14:25:00Z');
+  db.install('python-1.4.2', ['NFSE']);
+  db.sequence = 6;
+  assert.equal((await status()).manual.state, 'reading');
+  assert.deepEqual(await submit(), extended);
+  assert.equal(db.records.length, 2);
+  db.time = new Date(extended.expiresAt);
+  assert.equal((await status()).manual.state, 'expired');
+});
+
+test('consulta completa pode ser solicitada novamente após cinco minutos mesmo com prazo estendido', async () => {
+  const db = new Storage();
+  db.install('python-1.4.2', ['NFE']);
+  const submit = () => requestZenSync(db, client, 'NFE', member);
+  const extended = await submit();
+  db.sequence = 3;
+  db.finished = true;
+  assert.deepEqual(await submit(), extended);
+  db.time = new Date(now.getTime() + 300000);
+  db.install('python-1.4.2', ['NFE']);
+  assert.notEqual((await submit()).requestedAt, extended.requestedAt);
+  assert.equal(db.request.prior_sequence, '3');
 });

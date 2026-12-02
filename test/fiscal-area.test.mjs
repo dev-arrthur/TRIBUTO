@@ -89,7 +89,7 @@ test('cada modelo lista notas recebidas na carteira e abre o documento correspon
     const reference = model === 'NFSE' ? 'QNFSE_' + 'a'.repeat(64) : '1'.repeat(44);
     const doc = { companyCnpj: numeric.cnpj, companyName: numeric.name, source: model, number: '18',
       ...(model === 'NFSE' ? { localReference: reference } : { documentKey: reference }),
-      integrations: [{ provider: 'zen_legacy' }] };
+      eventOnly: model === 'NFE', integrations: [{ provider: 'zen_legacy' }] };
     const requests = [];
     const close = mountFiscalArea(root, { ...options(id), request: async path => {
       requests.push(path); return { documents: [doc], hasMore: true };
@@ -98,6 +98,7 @@ test('cada modelo lista notas recebidas na carteira e abre o documento correspon
     assert.deepEqual(requests, ['/fiscal/documents?page=1&limit=25&source=' + model]);
     const nodes = () => descendants(root);
     assert.ok(nodes().some(node => node.textContent.includes(numeric.name) && node.textContent.includes('Questor ZEN antigo')));
+    assert.equal(nodes().some(node => node.textContent === 'Somente evento recebido'), model === 'NFE');
     const route = fiscalCompanyRoute(nodes().find(node => node.textContent === 'Ver nota').href);
     assert.deepEqual([route.key, route.panel, route.noteKey], [numeric.cnpj, id, reference]);
     nodes().find(node => node.textContent === 'Próxima').dispatchEvent(new Event('click'));

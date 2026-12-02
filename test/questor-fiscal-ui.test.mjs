@@ -180,3 +180,26 @@ test('a ficha solicita nova consulta no ZEN por modelo e notifica a lista quando
   assert.ok(nodes().some(node=>node.textContent.includes?.('Janela avulsa até')));
   assert.deepEqual(receipts,[[stream],[stream]]);
 });
+
+test('solicitação conjunta identifica o resultado de cada modelo disponível da empresa', async t => {
+  const {root, restore} = setup();
+  const sent = [];
+  const close = mountQuestorStatus(root, {key:cnpj, request:async (path, init) => {
+    if (init.method === 'POST') {
+      sent.push(path);
+      if (path.endsWith('NFE')) throw new Error('Agente indisponível');
+      return {expiresAt:'2026-12-02T16:00:00Z'};
+    }
+    return {selected:true,canRequestSync:true,zen:{hasAssignment:true,models:[
+      {source:'NFE',canRequest:true},{source:'NFCE',canRequest:false},{source:'CTE',canRequest:true}
+    ]}};
+  }});
+  t.after(() => { try { close(); } finally { restore(); } });
+  await settled();
+  const group = [...root.walk()].find(node=>node.textContent==='Consultar modelos disponíveis');
+  group.dispatchEvent(new Event('click'));
+  group.dispatchEvent(new Event('click'));
+  await settled();
+  assert.deepEqual(sent, ['NFE','CTE'].map(model=>'/fiscal/questor/companies/'+cnpj+'/sync/'+model));
+  assert.ok([...root.walk()].some(node=>String(node.textContent).includes('NF-e — Agente indisponível') && node.textContent.includes('CT-e — consulta solicitada')));
+});

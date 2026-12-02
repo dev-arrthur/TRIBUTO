@@ -51,29 +51,40 @@ export function mountQuestorStatus(root, { key, request, onUnauthorized, onRecei
   state.setAttribute('role', 'status');
   const details = el('div');
   const feedback = el('p'); feedback.setAttribute('role', 'status'); feedback.hidden = true;
-  const pending = new Set();
+  let submitting = false;
   const life = new AbortController();
   heading.append(title, actions);
   card.append(heading, state, details, feedback);
   root.replaceChildren(card);
 
-  async function requestSync(source, button) {
-    if (pending.has(source) || closed) return;
-    pending.add(source); button.disabled = true;
-    feedback.hidden = true;
+  async function requestSync(sources, buttons) {
+    if (closed || submitting) return;
+    submitting = true;
+    for (const button of buttons) button.disabled = true;
+    feedback.hidden = false;
+    feedback.textContent = 'Registrando consulta…';
+    const messages = [];
     try {
-      const result = await request('/fiscal/questor/companies/' + encodeURIComponent(key) + '/sync/' + source,
-        { method: 'POST', body: {}, signal: life.signal });
-      if (closed) return;
-      feedback.textContent = 'Consulta avulsa de ' + modelNames[source] + ' registrada. Janela até ' + when(result.expiresAt) + ' (Brasília).';
-      feedback.hidden = false;
-      await load();
-    } catch (error) {
-      if (closed || life.signal.aborted) return;
-      if (error.status === 401) onUnauthorized?.(error);
-      feedback.textContent = error.message || 'Não foi possível solicitar a sincronização.';
-      feedback.hidden = false; button.disabled = false;
-    } finally { pending.delete(source); }
+      for (const source of sources) {
+        if (closed) return;
+        try {
+          const result = await request('/fiscal/questor/companies/' + encodeURIComponent(key) + '/sync/' + source,
+            { method: 'POST', body: {}, signal: life.signal });
+          messages.push(modelNames[source] + ' — consulta solicitada até ' + when(result.expiresAt) + ' (Brasília).');
+        } catch (error) {
+          if (closed || life.signal.aborted) return;
+          messages.push(modelNames[source] + ' — ' + (error.message || 'Falha ao solicitar a consulta.'));
+          if (error.status === 401) { onUnauthorized?.(error); break; }
+        }
+      }
+    } finally {
+      submitting = false;
+      if (!closed) {
+        feedback.textContent = messages.join(' ');
+        for (const button of buttons) button.disabled = false;
+        await load();
+      }
+    }
   }
 
   function showReadiness(data, streams) {
@@ -84,6 +95,19 @@ export function mountQuestorStatus(root, { key, request, onUnauthorized, onRecei
     if (zen.models.every(model => model.state === 'not_assigned')) {
       details.append(el('p', 'Vincule este CNPJ e os modelos de notas em Tecnologia → Agentes → Gerenciar → Editar. O vínculo “Cadastro de empresas” permite a consulta ao CRM.'));
       return;
+    }
+    const buttons = [];
+    const available = zen.models.filter(model => modelNames[model.source] && model.canRequest).map(model => model.source);
+    function syncButton(label, sources) {
+      const button = el('button', label, 'button button-quiet');
+      button.type = 'button';
+      button.disabled = submitting;
+      button.addEventListener('click', () => void requestSync(sources, buttons));
+      buttons.push(button);
+      return button;
+    }
+    if (data.canRequestSync && available.length > 1) {
+      details.append(syncButton('Consultar modelos disponíveis', available));
     }
     const wrap = el('div', null, 'fiscal-company-table-wrap');
     const table = el('table', null, 'fiscal-company-table');
@@ -103,10 +127,13 @@ export function mountQuestorStatus(root, { key, request, onUnauthorized, onRecei
         status.append(el('div', label + ' · ' + pages + (pages === 1 ? ' lote recebido.' : ' lotes recebidos.')));
       }
       if (model.lastError) status.append(el('div', (eventResults[model.lastError.code] || 'Ocorrência ' + model.lastError.code) + ' · ' + when(model.lastError.at)));
+      if (model.manualUpdateRequired) {
+        status.append(el('div', 'Para repetir a consulta avulsa, atualize o agente no Windows. A versão 1.3 aceita apenas a primeira carga do modelo.'));
+      }
       if (data.canRequestSync && model.canRequest) {
-        const button = el('button', 'Consultar agora', 'button button-quiet');
-        button.type = 'button'; button.setAttribute('aria-label', 'Consultar agora ' + modelNames[model.source]);
-        button.disabled = pending.has(model.source); button.addEventListener('click', () => void requestSync(model.source, button)); status.append(button);
+        const button = syncButton('Consultar agora', [model.source]);
+        button.setAttribute('aria-label', 'Consultar agora ' + modelNames[model.source]);
+        status.append(button);
       }
       if (model.lastSignalAt) {
         signal.append(el('span', when(model.lastSignalAt)));
@@ -118,7 +145,7 @@ export function mountQuestorStatus(root, { key, request, onUnauthorized, onRecei
   }
 
   async function load() {
-    if (closed || document.hidden) return;
+    if (closed || document.hidden || submitting) return;
     clearTimeout(timer); active?.abort();
     const controller = active = new AbortController();
     refresh.disabled = true;
