@@ -46,6 +46,19 @@ Para editar preços, descrição ou imagens da loja, consulte `src/maxhub/shop-c
 | Diversões | Contorno de foto | 600 | `frame-diversoes` |
 | Futebol | Contorno de foto | 400 | `frame-futebol` |
 | Futebol | Banner | 800 | `banner-futebol` |
+| Max Pirata | Banner | 1.800 | `banner-max-pirata` |
+| Max Samurai | Banner | 2.800 | `banner-max-samurai` |
+| Max Velho Oeste | Banner | 1.900 | `banner-max-velho-oeste` |
+| Max Intergaláctico | Banner | 3.200 | `banner-max-intergalactico` |
+| Max Cyberpunk | Banner | 3.000 | `banner-max-cyberpunk` |
+| Max Jurássico | Banner | 2.900 | `banner-max-jurassico` |
+| Max Feiticeiro | Banner | 3.500 | `banner-max-feiticeiro` |
+| Max Carioca | Banner | 1.400 | `banner-max-carioca` |
+| Max Acampamento | Banner | 1.200 | `banner-max-acampamento` |
+| Max Diversões | Banner | 1.500 | `banner-max-diversoes` |
+| Max Domador de Dragões | Banner | 5.000 | `banner-max-domador-de-dragoes` |
+| Max Olimpo | Banner | 4.500 | `banner-max-olimpo` |
+| Max Atlântida | Banner | 4.200 | `banner-max-atlantida` |
 
 Arquivos da coleção anterior:
 
@@ -53,7 +66,7 @@ Arquivos da coleção anterior:
 - `max-blueman.png`: 1122 × 1402 pixels, com transparência.
 - `banner-medieval.png`: 2048 × 682 pixels.
 
-As dez artes de avatares e contornos de 02/12 usam os PNGs originais com transparência. O servidor e o verificador de publicação usam o mesmo catálogo de 28 itens.
+As dez artes de avatares e contornos de 02/12 usam os PNGs originais com transparência. O servidor e o verificador de publicação usam o mesmo catálogo de 41 itens.
 
 ## MaxCoins, itens e presente 2026
 
