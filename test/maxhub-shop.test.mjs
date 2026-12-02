@@ -93,6 +93,14 @@ test('catalog fixes every price on the server and supplies all catalog assets', 
     'max-dinossauro': 3400, 'max-formatura': 2100, 'max-vaca': 2400,
     'frame-matriz': 500, 'frame-verao': 600, 'frame-formatura': 400,
     'frame-nave-vaca': 800,
+    'max-jiujitsu': 3000,
+    'max-corredor': 2500,
+    'max-ciclista': 1900,
+    'max-jogador': 2300,
+    'frame-rio-de-janeiro': 900,
+    'frame-diversoes': 600,
+    'frame-futebol': 400,
+    'banner-futebol': 800,
   });
   assert.ok(SHOP_CATALOG.every(item => item.imageUrl === `/assets/maximum-shop/${item.id}.png` && item.permanent));
 });

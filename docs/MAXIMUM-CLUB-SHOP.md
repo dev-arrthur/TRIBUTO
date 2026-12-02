@@ -38,6 +38,14 @@ Para editar preços, descrição ou imagens da loja, consulte `src/maxhub/shop-c
 | Verão | Contorno de foto | 600 | `frame-verao` |
 | Formatura | Contorno de foto | 400 | `frame-formatura` |
 | Nave puxando a vaca | Contorno de foto | 800 | `frame-nave-vaca` |
+| Jiujitsu | Roupa do Max | 3.000 | `max-jiujitsu` |
+| Corredor | Roupa do Max | 2.500 | `max-corredor` |
+| Ciclista | Roupa do Max | 1.900 | `max-ciclista` |
+| Jogador | Roupa do Max | 2.300 | `max-jogador` |
+| Rio de Janeiro | Contorno de foto | 900 | `frame-rio-de-janeiro` |
+| Diversões | Contorno de foto | 600 | `frame-diversoes` |
+| Futebol | Contorno de foto | 400 | `frame-futebol` |
+| Futebol | Banner | 800 | `banner-futebol` |
 
 Arquivos da coleção anterior:
 
@@ -45,7 +53,7 @@ Arquivos da coleção anterior:
 - `max-blueman.png`: 1122 × 1402 pixels, com transparência.
 - `banner-medieval.png`: 2048 × 682 pixels.
 
-As dez artes de avatares e contornos de 02/12 usam os PNGs originais com transparência. O servidor e o verificador de publicação usam o mesmo catálogo de 20 itens.
+As dez artes de avatares e contornos de 02/12 usam os PNGs originais com transparência. O servidor e o verificador de publicação usam o mesmo catálogo de 28 itens.
 
 ## MaxCoins, itens e presente 2026
 

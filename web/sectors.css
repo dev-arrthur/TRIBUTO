@@ -454,9 +454,9 @@
 @container (max-width: 525px) { .st-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }.st-filters > :first-child { grid-column: 1/-1; } }
 @media (max-width: 420px) { .st-grid { grid-template-columns: 1fr; }.st-actions { justify-content: flex-start; } }
 
-.rh-nav-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 32px; padding: 0; border: 0; color: inherit; background: transparent; text-transform: inherit; letter-spacing: inherit; font: inherit; cursor: pointer; }
-.rh-nav-toggle span { display: grid; place-items: center; min-width: 24px; height: 24px; border-radius: 6px; background: var(--portal-hover); font-size: 17px; }
-.rh-nav-links:not([hidden]) { display: grid; gap: 4px; }
+.nav-group-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 32px; padding: 0; border: 0; color: inherit; background: transparent; text-transform: inherit; letter-spacing: inherit; font: inherit; cursor: pointer; }
+.nav-group-toggle span { display: grid; place-items: center; min-width: 24px; height: 24px; border-radius: 6px; background: var(--portal-hover); font-size: 17px; }
+.sector-nav-links:not([hidden]) { display: grid; gap: 4px; }
 .st-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: .78rem; line-height: 1.5; }
 .st-card { gap: 9px; border-radius: 14px; box-shadow: 0 3px 12px var(--portal-aura); }
 .st-card strong { font-size: .98rem; line-height: 1.35; }
@@ -473,3 +473,24 @@
 .st-steps .button { height: auto; min-height: 42px; padding: 6px; white-space: normal; font-size: .8rem; }
 .st-steps [aria-current] { color: var(--blue); background: var(--portal-surface); box-shadow: 0 1px 6px var(--portal-aura); }
 @media (max-width: 600px) { .st-detail-layout { grid-template-columns: 1fr; } .st-detail-layout .st-facts { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+
+/* The header control stays outside both navigation panels. */
+.app-shell[data-navigation-hidden] :is(#sectorNavigation, #sidebar, #openMenu) { display: none; }
+.portal-sidebar-icon {
+  display: block;
+  width: 19px;
+  height: 16px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  position: relative;
+}
+.portal-sidebar-icon::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 5px;
+  border-right: 1px solid currentColor;
+  background: currentColor;
+  opacity: .6;
+}
+[aria-expanded="false"] > .portal-sidebar-icon::before { background: transparent; }
