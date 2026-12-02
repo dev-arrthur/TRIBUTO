@@ -2,9 +2,9 @@
 
 ## Rotas e navegação
 
-- `/clube/beneficios`: 16 benefícios internos fornecidos pela Maximum.
+- `/clube/beneficios`: 15 benefícios internos fornecidos pela Maximum.
 - `/clube/vantagens`: 38 vantagens vinculadas aos 38 parceiros, com busca, categorias, condições e mapa.
-- `/clube/parceiros`: contatos e localização da rede parceira.
+- `/clube/parceiros` abre Vantagens para preservar os links anteriores. Os contatos e as informações de localização ficam na própria oferta.
 - `/loja-maximum`: catálogo, inventário, resgates e seleção dos itens do perfil.
 - O menu de perfil contém Meu perfil e Loja Maximum. Empresas e Clientes e Dossiês ficam na navegação lateral; os cartões da página inicial exibem apenas os setores autorizados.
 

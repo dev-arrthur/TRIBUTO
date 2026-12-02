@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { completedTenureYears } from '../platform/employment.mjs';
 import { applyClubFields, CLUB_COLLECTIONS } from './catalog.mjs';
-import { MAXIMUM_CLUB_SEED_VERSION, planMaximumClubSeed } from './maximum-seed.mjs';
+import { MAXIMUM_CLUB_SEED_VERSION, maximumClubId, normalizeClubTitle, planMaximumClubSeed } from './maximum-seed.mjs';
 
 const SCHEMAS = [`CREATE TABLE IF NOT EXISTS platform_club_catalog (
   id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
@@ -117,16 +117,45 @@ export class ClubMySqlStore {
   async initialize() {
     for (const schema of SCHEMAS) await this.platformStore.pool.query(schema);
     await this.seedMaximumCatalog();
+    await this.applyCatalogRevision('beneficios-2026-12-02', async connection => {
+      const [rows] = await connection.execute(`SELECT * FROM platform_club_catalog
+        WHERE collection = 'benefits' AND partner_id IS NULL AND deleted_at IS NULL FOR UPDATE`);
+      for (const row of rows) {
+        const item = asRecord(row);
+        if (item.kind === 'advantage') continue;
+        const title = normalizeClubTitle(item.title);
+        if (row.id === maximumClubId('benefit:saida') || title === 'saida antecipada') {
+          await connection.execute('UPDATE platform_club_catalog SET deleted_at = NOW(3), updated_at = NOW(3) WHERE id = ?', [row.id]);
+        } else if (row.id === maximumClubId('benefit:alimentacao') || title === 'cartao alimentacao') {
+          const amount = text => (text || '').replace(/R\$\s*500(?:[,.]00)?(?!\d|[.,]\d)/g, 'R$ 600,00');
+          item.offer = /R\$/.test(item.offer || '') ? item.offer.replace(/R\$\s*[\d.]+(?:,\d{2})?/, 'R$ 600,00') : ['R$ 600,00', item.offer].filter(Boolean).join(' · ');
+          item.description = amount(item.description);
+          item.rules = amount(item.rules);
+          await connection.execute(`UPDATE platform_club_catalog SET description = ?, details_json = ?, updated_at = NOW(3) WHERE id = ?`,
+            [item.description, sqlValues(item)[5], row.id]);
+        }
+      }
+      return { updated: true };
+    });
   }
 
-  async seedMaximumCatalog() {
+  async applyCatalogRevision(revision, apply) {
     return this.platformStore.transaction(async connection => {
       // Lock the version row across the entire migration, including concurrent startups.
       await connection.execute(`INSERT INTO platform_club_seed_versions (seed_version, applied_at)
-        VALUES (?, NULL) ON DUPLICATE KEY UPDATE seed_version = VALUES(seed_version)`, [MAXIMUM_CLUB_SEED_VERSION]);
+        VALUES (?, NULL) ON DUPLICATE KEY UPDATE seed_version = VALUES(seed_version)`, [revision]);
       const [[version]] = await connection.execute(`SELECT applied_at FROM platform_club_seed_versions
-        WHERE seed_version = ? FOR UPDATE`, [MAXIMUM_CLUB_SEED_VERSION]);
+        WHERE seed_version = ? FOR UPDATE`, [revision]);
       if (version.applied_at) return { skipped: true };
+      const summary = await apply(connection);
+      await connection.execute(`UPDATE platform_club_seed_versions SET applied_at = ?, summary_json = ?
+        WHERE seed_version = ?`, [new Date(), JSON.stringify(summary), revision]);
+      return summary;
+    });
+  }
+
+  async seedMaximumCatalog() {
+    return this.applyCatalogRevision(MAXIMUM_CLUB_SEED_VERSION, async connection => {
       const [rows] = await connection.execute('SELECT * FROM platform_club_catalog FOR UPDATE');
       const existing = rows.map(row => ({ ...asRecord(row), collection: row.collection, deletedAt: utcIso(row.deleted_at) }));
       const actions = planMaximumClubSeed(existing);
@@ -144,8 +173,6 @@ export class ClubMySqlStore {
           summary.reconciled += 1;
         }
       }
-      await connection.execute(`UPDATE platform_club_seed_versions SET applied_at = ?, summary_json = ?
-        WHERE seed_version = ?`, [now, JSON.stringify(summary), MAXIMUM_CLUB_SEED_VERSION]);
       return summary;
     });
   }

@@ -427,3 +427,16 @@
 .team-profile-card::backdrop { background:rgb(30 14 20 / 45%); }
 .team-profile-card > button { float:right; cursor:pointer; }
 .team-profile-card img { width:72px; height:72px; object-fit:cover; border-radius:50%; }
+
+/* Keep native dialogs in the viewport center, including forms originally styled as side panels. */
+html body dialog:modal { position: fixed; inset: 0; margin: auto; }
+html body dialog:modal:is(.mt-dialog, .mm-dialog, .client-wizard, .dossier-dialog, .hub-profile-education-drawer, .maxpeople-plan-drawer, .maxpeople-feedback-drawer, .cs-drawer, .maximum-chat) {
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  height: min(86dvh, 860px);
+  border: 1px solid var(--portal-edge);
+  border-radius: 18px;
+  box-shadow: 0 24px 80px rgb(30 15 23 / 24%);
+  animation: none;
+}

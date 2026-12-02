@@ -453,3 +453,23 @@
 @container (max-width: 900px) { .st-filters { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 @container (max-width: 525px) { .st-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }.st-filters > :first-child { grid-column: 1/-1; } }
 @media (max-width: 420px) { .st-grid { grid-template-columns: 1fr; }.st-actions { justify-content: flex-start; } }
+
+.rh-nav-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 32px; padding: 0; border: 0; color: inherit; background: transparent; text-transform: inherit; letter-spacing: inherit; font: inherit; cursor: pointer; }
+.rh-nav-toggle span { display: grid; place-items: center; min-width: 24px; height: 24px; border-radius: 6px; background: var(--portal-hover); font-size: 17px; }
+.rh-nav-links:not([hidden]) { display: grid; gap: 4px; }
+.st-excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: .78rem; line-height: 1.5; }
+.st-card { gap: 9px; border-radius: 14px; box-shadow: 0 3px 12px var(--portal-aura); }
+.st-card strong { font-size: .98rem; line-height: 1.35; }
+.st-progress { display: grid; gap: 5px; color: var(--ink-soft); font-size: .76rem; }
+.st-progress progress { width: 100%; height: 6px; accent-color: var(--blue); }
+.st-dialog { width: min(860px, calc(100vw - 24px)); margin: auto; }
+.st-dialog-head { background: var(--portal-surface); position: sticky; top: 0; z-index: 1; }
+.st-detail-title { font-size: clamp(1.3rem, 3vw, 1.9rem); letter-spacing: -.03em; }
+.st-detail-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0,1fr); gap: clamp(16px,3vw,28px); align-items: start; }
+.st-detail-notes, .st-stage { display: grid; gap: 12px; }
+.st-detail-layout .st-facts { grid-template-columns: 1fr; gap: 0; background: var(--portal-hover); border-radius: 12px; padding: 5px; }
+.st-detail-actions, form.st-dialog-body > footer { justify-content: flex-end; border-top: 1px solid var(--portal-edge); padding-top: 12px; }
+.st-steps { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; padding: 4px; background: var(--portal-hover); border-radius: 12px; }
+.st-steps .button { height: auto; min-height: 42px; padding: 6px; white-space: normal; font-size: .8rem; }
+.st-steps [aria-current] { color: var(--blue); background: var(--portal-surface); box-shadow: 0 1px 6px var(--portal-aura); }
+@media (max-width: 600px) { .st-detail-layout { grid-template-columns: 1fr; } .st-detail-layout .st-facts { grid-template-columns: repeat(2,minmax(0,1fr)); } }

@@ -15,6 +15,16 @@ function action(label, run, primary = false) {
   button.addEventListener('click', run);
   return button;
 }
+function checklistProgress(entries) {
+  const done = entries.filter(entry => entry.done).length;
+  const meter = node('progress');
+  meter.max = entries.length;
+  meter.value = done;
+  meter.setAttribute('aria-label', 'Itens do checklist concluídos');
+  const block = node('span', 'st-progress');
+  block.append(node('span', '', 'Checklist · ' + done + '/' + entries.length), meter);
+  return block;
+}
 function field(label, control) {
   const wrapper = node('label', 'st-field');
   wrapper.append(node('span', '', label), control);
@@ -134,15 +144,16 @@ export function mountSectorTasks(root, { module, label, request, canCreate, canU
         card.className = 'st-card'; card.draggable = canUpdate;
         card.setAttribute('aria-label', 'Ver tarefa ' + item.title);
         card.ondragstart = e => { if (canUpdate) e.dataTransfer.setData('text/plain', item.id); };
-        card.append(node('strong', '', item.title), node('span', 'st-company', companyOf(item)));
+
         const info = node('span', 'st-meta');
         const urgency = node('span', 'st-priority', priorities[item.priority || 'normal']);
         urgency.dataset.priority = item.priority || 'normal';
         info.append(urgency, node('span', '', formatDate(item.dueAt)));
-        card.append(info);
+        card.append(info, node('strong', '', item.title), node('span', 'st-company', companyOf(item)));
+        if (item.description) card.append(node('span', 'st-excerpt', item.description));
+        if (item.checklist?.length) card.append(checklistProgress(item.checklist));
         const names = taskAssignees(item, team).map(p => p.name);
         card.append(node('span', 'st-people', names.length ? names.join(', ') : 'Sem responsável'));
-        if (item.checklist?.length) card.append(node('small', 'st-check-count', 'Checklist · ' + item.checklist.filter(c => c.done).length + '/' + item.checklist.length));
         column.append(card);
       }
       if (!tasks.length) column.append(node('p', 'st-empty', 'Nenhuma tarefa nesta etapa.'));
@@ -200,12 +211,15 @@ export function mountSectorTasks(root, { module, label, request, canCreate, canU
         cell.append(node('dt', '', term), node('dd', '', value));
         facts.append(cell);
       }
-      content.append(facts);
-      if (item.description) content.append(node('h4', '', 'Descrição e observações'), node('p', 'st-description', item.description));
+      const layout = node('div', 'st-detail-layout');
+      const notes = node('section', 'st-detail-notes');
+      layout.append(notes, facts);
+      content.append(layout);
+      notes.append(node('h4', '', 'Descrição e observações'), node('p', 'st-description', item.description || 'Sem descrição.'));
       if (item.checklist?.length) {
         const list = node('ul', 'st-read-checklist');
         for (const entry of item.checklist) list.append(node('li', '', (entry.done ? '✓ ' : '○ ') + entry.title));
-        content.append(node('h4', '', 'Checklist'), list);
+        notes.append(checklistProgress(item.checklist), list);
       }
       if (history?.length) {
         const events = node('details', 'st-history');
@@ -241,6 +255,7 @@ export function mountSectorTasks(root, { module, label, request, canCreate, canU
         }
       }));
       if (canUpdate) tools.append(action('Editar tarefa', () => openEditor(item), true));
+      tools.classList.add('st-detail-actions');
       content.append(tools, output, fallback);
     } catch (error) {
       if (panel === dialog) presentError(error, content);
@@ -273,7 +288,11 @@ export function mountSectorTasks(root, { module, label, request, canCreate, canU
     });
     const schedule = node('div', 'st-grid');
     schedule.append(field('Situação', status), field('Prioridade', urgency), field('Prazo', due));
-    group.append(field('Título *', title), schedule, field('Descrição e observações', noteField));
+    const details = node('section', 'st-stage');
+    const assignment = node('section', 'st-stage');
+    const planning = node('section', 'st-stage');
+    details.append(field('Título *', title), schedule, field('Descrição e observações', noteField));
+    group.append(details, assignment, planning);
     const companyPicker = select([['', 'Tarefa interna'], ...companyList.map(c => [c.cnpj, c.name]), ...(canProspect ? [['prospect', 'Empresa em cadastro']] : [])], item?.companyCnpj || (canProspect && item?.prospectName ? 'prospect' : ''));
     companyPicker.disabled = Boolean(item);
     const prospect = node('input');
@@ -282,7 +301,7 @@ export function mountSectorTasks(root, { module, label, request, canCreate, canU
       value: item?.prospectName || ''
     });
     const prospectField = field('Nome da empresa em cadastro', prospect);
-    group.append(field('Empresa', companyPicker), prospectField);
+    assignment.append(field('Empresa', companyPicker), prospectField);
     const original = new Map(taskAssignees(item || {}, team).map(person => [person.id, person.name]));
     const selected = new Set(original.keys());
     const members = node('fieldset', 'st-members');
@@ -299,7 +318,7 @@ export function mountSectorTasks(root, { module, label, request, canCreate, canU
     const retry = action('Carregar responsáveis', () => refreshPeople());
     retry.hidden = true;
     members.append(chips, find, options, peopleError, retry);
-    group.append(members);
+    assignment.append(members);
     let available = team,
       pickerVersion = 0,
       peopleReady = false;
@@ -397,7 +416,7 @@ export function mountSectorTasks(root, { module, label, request, canCreate, canU
     }
     (item?.checklist || []).forEach(addCheck);
     checklist.append(lines, add);
-    group.append(checklist);
+    planning.append(checklist);
     const message = node('p', 'st-notice');
     message.setAttribute('role', 'alert');
     const foot = node('footer', 'st-actions'),
@@ -406,19 +425,62 @@ export function mountSectorTasks(root, { module, label, request, canCreate, canU
     foot.append(action('Cancelar', () => {
       if (!panel.dataset.saving) panel.close();
     }), save);
-    form.append(group, message, foot);
+    const stages = [details, assignment, planning];
+    const labels = ['Dados da tarefa', 'Responsáveis', 'Checklist'];
+    const steps = node('div', 'st-steps');
+    steps.setAttribute('role', 'group');
+    steps.setAttribute('aria-label', 'Etapas da tarefa');
+    let activeStep = 0;
+    const back = action('Voltar', () => showStep(activeStep - 1));
+    const forward = action('Continuar', () => goTo(activeStep + 1), true);
+    foot.insertBefore(back, save);
+    foot.insertBefore(forward, save);
+    const tabs = labels.map((label, index) => action(label, () => goTo(index)));
+    steps.append(...tabs);
+    function showStep(index) {
+      activeStep = index;
+      stages.forEach((stage, i) => {
+        stage.hidden = i !== index;
+        if (i === index) tabs[i].setAttribute('aria-current', 'step');
+        else tabs[i].removeAttribute('aria-current');
+      });
+      back.hidden = index === 0;
+      forward.hidden = index === stages.length - 1;
+      save.hidden = !forward.hidden;
+      tabs[index].focus();
+    }
+    function goTo(index) {
+      if (panel.dataset.saving) return;
+      for (let i = 0; i < index; i++) {
+        const invalid = stages[i].querySelector(':is(input,select,textarea):invalid');
+        if (invalid) { showStep(i); invalid.reportValidity(); return; }
+      }
+      showStep(index);
+    }
+    form.noValidate = true;
+    showStep(0);
+    form.append(steps, group, message, foot);
     panel.append(form);
     void refreshPeople();
     title.focus();
     form.onsubmit = async e => {
       e.preventDefault();
-      if (panel.dataset.saving || !form.reportValidity()) return;
+      if (panel.dataset.saving) return;
+      if (activeStep < stages.length - 1) { goTo(activeStep + 1); return; }
+      const invalidControl = form.querySelector(':is(input,select,textarea):invalid');
+      if (invalidControl) {
+        showStep(stages.indexOf(invalidControl.closest('.st-stage')));
+        invalidControl.reportValidity();
+        return;
+      }
       if (!peopleReady) {
+        showStep(1);
         message.textContent = 'Aguarde a lista de responsáveis ou tente carregá-la novamente.';
         return;
       }
       const invalid = [...selected].find(id => !available.some(p => p.id === id) && !original.has(id));
       if (invalid) {
+        showStep(1);
         message.textContent = 'Remova os responsáveis sem acesso à empresa selecionada.';
         return;
       }
@@ -445,7 +507,7 @@ export function mountSectorTasks(root, { module, label, request, canCreate, canU
         companyCnpj: companyPicker.value === 'prospect' ? null : companyPicker.value || null
       });
       panel.dataset.saving = 'true';
-      group.disabled = save.disabled = true;
+      group.disabled = back.disabled = save.disabled = true;
       message.textContent = '';
       try {
         const {
@@ -463,7 +525,7 @@ export function mountSectorTasks(root, { module, label, request, canCreate, canU
         if (dialog === panel) presentError(error, message);
       } finally {
         delete panel.dataset.saving;
-        group.disabled = save.disabled = false;
+        group.disabled = back.disabled = save.disabled = false;
       }
     };
   }
