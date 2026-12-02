@@ -599,7 +599,7 @@
       <div class="dialog-header"><h2 id="userDialogTitle">Editar acesso</h2><button type="button" class="icon-button close-dialog" aria-label="Fechar">×</button></div>
       <p class="dialog-description">Conceda somente os módulos e empresas necessários para essa pessoa.</p>
       <div class="field"><label for="userName">Nome</label><input id="userName" name="name" required maxlength="120" placeholder="Nome da pessoa"></div>
-      <div class="field"><label for="userAdmissionDate">Data de admissão</label><input id="userAdmissionDate" type="date" min="1900-01-01" aria-describedby="userAdmissionDateHelp"><small id="userAdmissionDateHelp">Usada para calcular os emblemas por tempo de empresa.</small></div>
+      <div class="field"><label for="userAdmissionDate">Data de admissão</label><input id="userAdmissionDate" type="date" min="1900-01-01" aria-describedby="userAdmissionDateHelp"><small id="userAdmissionDateHelp">Usada para calcular o tempo de empresa exibido no perfil.</small></div>
       <div class="field"><label for="userEmail">E-mail de acesso</label><input id="userEmail" type="email" maxlength="254" autocomplete="off" readonly></div>
       <div id="userPendingCredentials" hidden>
         <p id="userPendingHint" class="muted"></p>
@@ -607,6 +607,14 @@
       </div>
       <div class="field"><label for="userRole">Perfil</label><select id="userRole" name="role"><option value="member">Membro da equipe</option><option value="admin">Administrador</option></select></div>
       <label class="check-row"><input id="userActive" type="checkbox" checked> Acesso ativo</label>
+      <details id="userBadgesPanel" class="user-badges" hidden>
+        <summary>Emblemas</summary>
+        <p class="user-coins-hint" data-badges-hint></p>
+        <ul class="user-badge-list" data-badges-list aria-label="Emblemas do usuário"></ul>
+        <p class="user-badge-status" role="status" data-badges-status></p>
+        <p class="form-message" role="alert" data-badges-error hidden></p>
+        <button type="button" class="text-button" data-badges-retry hidden>Recarregar emblemas</button>
+      </details>
       <fieldset id="userCoinsPanel" class="access-fieldset user-coins" hidden>
         <legend>MaxCoins</legend>
         <div class="user-coins-wallet">
@@ -677,7 +685,7 @@
             <div class="field"><label for="newUserBirthDate">Nascimento</label><input id="newUserBirthDate" type="date" autocomplete="bday"></div>
             <div class="field"><label for="newUserEmail">E-mail</label><input id="newUserEmail" type="email" autocomplete="email" maxlength="254"></div>
             <div class="field"><label for="newUserPhone">Telefone</label><input id="newUserPhone" type="tel" autocomplete="tel" maxlength="19" placeholder="(00) 00000-0000"></div>
-            <div class="field"><label for="newUserAdmissionDate">Data de admissão</label><input id="newUserAdmissionDate" type="date" min="1900-01-01" aria-describedby="newUserAdmissionDateHelp"><small id="newUserAdmissionDateHelp">Usada para calcular os emblemas por tempo de empresa.</small></div>
+            <div class="field"><label for="newUserAdmissionDate">Data de admissão</label><input id="newUserAdmissionDate" type="date" min="1900-01-01" aria-describedby="newUserAdmissionDateHelp"><small id="newUserAdmissionDateHelp">Usada para calcular o tempo de empresa exibido no perfil.</small></div>
             <div class="field"><label for="newUserHasChildren">Possui filhos?</label><select id="newUserHasChildren"><option value="" selected>Não informado</option><option value="no">Não</option><option value="yes">Sim</option></select></div>
             <div class="field" id="newUserChildrenRow" hidden><label for="newUserChildrenCount">Quantidade de filhos</label><input id="newUserChildrenCount" type="number" min="1" max="99" step="1" inputmode="numeric"></div>
           </div>

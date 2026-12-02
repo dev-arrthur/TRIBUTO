@@ -1,5 +1,5 @@
 import { mountMaxHubAssessments } from './maxhub-assessments.js';
-import { appendPersonName, tenureBadge } from './person-name.js';
+import { appendPersonName, grantedTenureBadge, tenureBadge } from './person-name.js';
 import { frameMaximumAvatar, maximumItem, maximumAppearance, SHOP_PATH, SHOP_EVENT } from './maximum-shop.js';
 
 const number = new Intl.NumberFormat('pt-BR');
@@ -105,17 +105,19 @@ const markup = `
         </section>
       </div>
 
-      <section class="hub-card hub-profile-badges" aria-labelledby="maxHubBadgesTitle">
-        <div class="hub-heading">
-          <span class="hub-heading-icon"><i class="bi bi-award" aria-hidden="true"></i></span>
-          <h4 id="maxHubBadgesTitle">Meus emblemas</h4>
-        </div>
-        <div class="hub-profile-tenure" data-profile="tenure" hidden>
-          <h5>Emblemas por tempo de empresa</h5>
-          <ul class="hub-profile-tenure-list" data-profile="tenureList"></ul>
-        </div>
-        <ul class="hub-profile-badge-list" data-profile="badges"></ul>
-      </section>
+    </section>
+
+    <section class="hub-card hub-profile-badges" aria-labelledby="maxHubBadgesTitle" data-profile="badgeSection" hidden>
+      <div class="hub-heading">
+        <span class="hub-heading-icon"><i class="bi bi-award" aria-hidden="true"></i></span>
+        <h3 id="maxHubBadgesTitle" data-profile="badgeTitle">Meus emblemas</h3>
+      </div>
+      <div class="hub-profile-tenure" data-profile="tenure" hidden>
+        <h4>Tempo de casa</h4>
+        <ul class="hub-profile-badge-list" data-profile="tenureList"></ul>
+        <ul class="hub-profile-tenure-list" data-profile="laterMilestones"></ul>
+      </div>
+      <ul class="hub-profile-badge-list" data-profile="badges"></ul>
     </section>
 
     <div data-profile="assessments" hidden></div>
@@ -250,16 +252,6 @@ function urlInput(value = '') {
   return input;
 }
 
-function employmentTenure(years, list) {
-  const rows = document.createDocumentFragment();
-  for (let year = 1; year <= years; year += 1) {
-    const item = el('li', 'hub-profile-tenure-entry');
-    item.append(tenureBadge(year), el('span', '', year === 1 ? '1 ano' : `${year} anos`));
-    rows.append(item);
-  }
-  list.replaceChildren(rows);
-}
-
 function educationDate(value) {
   const date = new Date(`${value}-01T12:00:00Z`);
   return Number.isNaN(date.getTime()) ? '' : month.format(date).replace('.', '');
@@ -324,19 +316,39 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
   }
 
   function renderBadges() {
-    const years = Number.isInteger(current.tenureYears) ? current.tenureYears : 0;
-    ui.tenure.hidden = years < 1;
-    employmentTenure(years, ui.tenureList);
+    const badges = current.badges || [];
+    ui.badgeTitle.textContent = viewingTeamProfile ? 'Emblemas' : 'Meus emblemas';
+    ui.tenureList.replaceChildren();
+    ui.laterMilestones.replaceChildren();
+    ui.badges.replaceChildren();
     const glyphs = ['check2', 'gift', 'graph-up', 'people', 'clock-history', 'broadcast', 'person-badge'];
-    ui.badges.replaceChildren(...(current.badges || []).map(badge => {
+    for (const badge of badges) {
       const item = el('li', 'hub-profile-badge');
-      const mark = el('span', 'hub-profile-badge-mark');
-      mark.append(icon(glyphs.includes(badge.icon) ? badge.icon : 'award'));
+      if (badge.years) {
+        item.append(grantedTenureBadge(badge));
+        ui.tenureList.append(item);
+      } else {
+        const mark = el('span', 'hub-profile-badge-mark');
+        mark.append(icon(glyphs.includes(badge.icon) ? badge.icon : 'award'));
+        item.append(mark);
+        ui.badges.append(item);
+      }
       const content = el('div');
       content.append(el('strong', '', badge.label), el('p', '', badge.description));
-      item.append(mark, content);
-      return item;
-    }));
+      item.append(content);
+    }
+    if (!viewingTeamProfile && Number.isInteger(current.tenureYears)) {
+      for (let year = 5; year <= current.tenureYears; year += 1) {
+        const entry = el('li', 'hub-profile-tenure-entry');
+        entry.append(tenureBadge(year), el('span', '', `${year} anos`));
+        ui.laterMilestones.append(entry);
+      }
+    }
+    ui.tenureList.hidden = !ui.tenureList.childElementCount;
+    ui.laterMilestones.hidden = !ui.laterMilestones.childElementCount;
+    ui.tenure.hidden = ui.tenureList.hidden && ui.laterMilestones.hidden;
+    ui.badges.hidden = !ui.badges.childElementCount;
+    ui.badgeSection.hidden = ui.tenure.hidden && ui.badges.hidden;
   }
 
   function renderSkills() {
@@ -473,6 +485,7 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
     try {
       current = await ctx.request('/maxhub/profile', { method: 'PUT', body });
       if (!ctx.active()) return;
+      renderBadges();
       focus = changed() || focus;
     } catch (error) {
       if (ctx.handle(error)) message(status, error.message || 'Não foi possível salvar a alteração.', true);
@@ -704,6 +717,7 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
         renderBehavioralBadge();
         ui.avatar.replaceWith(frameMaximumAvatar(avatar(current,{large:true}), current.appearance?.frame, 'hub-profile-avatar-frame'));
         renderAppearance();
+        renderBadges();
         root.querySelector('#maxHubProfileTitle').textContent = 'Perfil da equipe';
         appendPersonName(ui.name,current.name,current.tenureYears);
         ui.sector.textContent = current.sector || '';
@@ -711,6 +725,8 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
         ui.loadStatus.hidden = true;
         ui.content.hidden = false;
         ui.content.replaceChildren();
+        ui.content.removeAttribute('aria-labelledby');
+        ui.content.setAttribute('aria-label', 'Informações do perfil');
         for (const [title,values] of [
           ['Biografia',[current.bio]],['Habilidades',current.skills],
           ['Educação',current.education.map(e=>[e.title,e.institution,e.startMonth,e.ongoing?'Em andamento':e.endMonth,e.description].filter(Boolean).join(' · '))],

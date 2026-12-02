@@ -6,6 +6,7 @@ import { mountSupportTickets } from './support-tickets.js';
 import { mountPortal, setChatNotification } from './portal.js';
 import { crmSectionFromQuery, mountSectorNavigation } from './sectors.js';
 import { latestAdmissionDate, mountCompanyPortfolio, mountUserWizard, showRoleGrantOptions } from './user-wizard.js';
+import { mountUserBadges } from './user-badges.js';
 import { mountSuccessOverview } from './customer-success.js';
 import { mountSectorTasks } from './sector-tasks.js';
 import { MARKETING_TASK_STATUSES, mountMarketingTasks } from './marketing-tasks.js';
@@ -535,6 +536,7 @@ function showAuth(setupRequired, message = '', preserveRoute = false) {
   $('profilePortrait').classList.remove('has-frame');
   $('profileWallet').textContent = '';
   closeUserCoinsEditor(true);
+  userBadges.close();
   destroyChat();
   closeTechClientApp();
   sectorNavigation.leave();
@@ -2077,6 +2079,7 @@ function openUserDialog(user) {
   updateGrantEditorRole();
   $('userDialog').showModal();
   openUserCoinsEditor(user);
+  userBadges.open(user);
 }
 function readUserGrants(target) {
   const grants = {};
@@ -2611,7 +2614,12 @@ function setupEvents() {
     formError('userCoinsError', '');
     if (userCoinsEditor) renderUserCoinsControls(userCoinsEditor);
   });
-  $('userDialog').addEventListener('close', () => { $('userPendingPassword').value = ''; closeUserCoinsEditor(); });
+  $('userDialog').addEventListener('close', () => {
+    if ($('userDialog').open) return;
+    $('userPendingPassword').value = '';
+    closeUserCoinsEditor();
+    userBadges.close();
+  });
   $('userRole').addEventListener('change', updateGrantEditorRole);
   $('agentForm').addEventListener('submit', createAgent);
   $('workItemForm').addEventListener('submit', createWorkItem);
@@ -2683,6 +2691,10 @@ const companyDirectory = mountCompanyDirectory({
   },
 });
 const editPortfolio = mountCompanyPortfolio('user', () => state.companies, cnpjLabel);
+const userBadges = mountUserBadges($('userBadgesPanel'), {
+  request, onSessionExpired: displayError,
+  canManage: id => isAdmin() && $('userDialog').open && $('userForm').dataset.editId === id,
+});
 const newPortfolio = mountCompanyPortfolio('newUser', () => state.companies, cnpjLabel);
 setupEvents();
 const sectorNavigation = mountSectorNavigation();

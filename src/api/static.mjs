@@ -1,4 +1,5 @@
 import { SHOP_CATALOG } from '../maxhub/shop-catalog.mjs';
+import { BADGE_CATALOG } from '../maxhub/badges.mjs';
 import { readFile } from 'node:fs/promises';
 import { MODULES } from '../platform/policy.mjs';
 import { clubPageFromPath } from '../../web/club-routes.js';
@@ -17,6 +18,7 @@ const ALLOWED = new Map([
   ['/maximum-shop.css', ['maximum-shop.css', 'text/css; charset=utf-8']],
   ['/maximum-header.css', ['maximum-header.css', 'text/css; charset=utf-8']],
   ...SHOP_CATALOG.map(({ id }) => [`/assets/maximum-shop/${id}.png`, [`assets/maximum-shop/${id}.png`, 'image/png']]),
+  ...BADGE_CATALOG.filter(badge => badge.imageUrl).map(({ imageUrl }) => [imageUrl, [imageUrl.slice(1), 'image/webp']]),
   ['/clube/check-in', ['index.html', 'text/html; charset=utf-8']],
   ['/clube/check-in/', ['index.html', 'text/html; charset=utf-8']],
   ['/painel', ['index.html', 'text/html; charset=utf-8']],
@@ -54,6 +56,7 @@ const ALLOWED = new Map([
   ['/customer-success.js', ['customer-success.js', 'text/javascript; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/user-wizard.js', ['user-wizard.js', 'text/javascript; charset=utf-8']],
+  ['/user-badges.js', ['user-badges.js', 'text/javascript; charset=utf-8']],
   ['/user-wizard.css', ['user-wizard.css', 'text/css; charset=utf-8']],
   ['/marketing-task-detail.js', ['marketing-task-detail.js', 'text/javascript; charset=utf-8']],
   ['/marketing-task-people.css', ['marketing-task-people.css', 'text/css; charset=utf-8']],
@@ -146,7 +149,7 @@ export async function serveStatic(req, res, pathname) {
     const images = pathname === '/setor/marketing' ? "'self' data: https:" : "'self' data:";
     res.writeHead(200, {
       'content-type': asset[1],
-      'cache-control': pathname.startsWith('/assets/maximum-shop/') ? 'public, max-age=86400' : 'no-store',
+      'cache-control': pathname.startsWith('/assets/') ? 'public, max-age=86400' : 'no-store',
       'x-content-type-options': 'nosniff',
       'x-frame-options': 'DENY',
       'referrer-policy': asset[0] === 'dossier-public.html' ? 'no-referrer' : 'same-origin',

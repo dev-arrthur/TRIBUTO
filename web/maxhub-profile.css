@@ -94,7 +94,7 @@
   align-items: start;
   gap: clamp(12px, 2cqi, 21px);
 }
-.hub-profile .hub-heading h4 { margin: 0; font-size: clamp(16px, 2cqi, 21px); line-height: 1.2; }
+.hub-profile .hub-heading :is(h3, h4) { margin: 0; font-size: clamp(16px, 2cqi, 21px); line-height: 1.2; }
 .hub-profile-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .hub-profile-field-stack { display: grid; gap: 6px; min-width: 0; }
 .hub-profile-inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; min-width: 0; }
@@ -184,7 +184,8 @@
 .hub-profile-education-description { color: var(--ink-soft); font-size: 12px; line-height: 1.5; white-space: pre-wrap; }
 .hub-profile-credential { display: inline-flex; align-items: center; gap: 5px; justify-self: start; color: var(--hub-accent); font-size: 12px; font-weight: 650; }
 .hub-profile-tenure { display: grid; gap: 8px; min-width: 0; }
-.hub-profile-tenure h5 { margin: 0; color: var(--ink); font-size: 13px; font-weight: 650; }
+.hub-profile-tenure h4 { margin: 0; color: var(--ink); font-size: 13px; font-weight: 650; }
+.hub-profile-tenure .hub-profile-badge { align-items: center; }
 .hub-profile-tenure-entry {
   display: grid;
   justify-items: center;
