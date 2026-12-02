@@ -46,6 +46,22 @@ const items = [
     description: 'Um contorno azul e dourado com capelo e diploma.' },
   { id: 'frame-nave-vaca', name: 'Nave puxando a vaca', category: 'frame', price: 800,
     description: 'Uma nave puxa a vaquinha para o alto em um feixe de luz verde.' },
+  { id: 'max-jiujitsu', name: 'Jiujitsu', category: 'pet', price: 3000,
+    description: 'O Max de quimono branco e faixa vermelha no tatame.' },
+  { id: 'max-corredor', name: 'Corredor', category: 'pet', price: 2500,
+    description: 'O Max de viseira e colete de hidratação para a corrida.' },
+  { id: 'max-ciclista', name: 'Ciclista', category: 'pet', price: 1900,
+    description: 'Capacete, luvas e bicicleta de estrada para o Max.' },
+  { id: 'max-jogador', name: 'Jogador', category: 'pet', price: 2300,
+    description: 'O Max com a camisa 10 e a bola no pé.' },
+  { id: 'frame-rio-de-janeiro', name: 'Rio de Janeiro', category: 'frame', price: 900,
+    description: 'O Cristo Redentor e o Pão de Açúcar emolduram a sua foto.' },
+  { id: 'frame-diversoes', name: 'Diversões', category: 'frame', price: 600,
+    description: 'Um parque com roda-gigante e montanha-russa ao redor da sua foto.' },
+  { id: 'frame-futebol', name: 'Futebol', category: 'frame', price: 400,
+    description: 'Um contorno de estádio com taça, bandeiras e torcida.' },
+  { id: 'banner-futebol', name: 'Futebol', category: 'banner', price: 800,
+    description: 'Vista panorâmica de uma partida em um estádio iluminado.' },
 ];
 
 export const SHOP_CATALOG = Object.freeze(items.map(item => Object.freeze({

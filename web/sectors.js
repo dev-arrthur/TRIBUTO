@@ -80,6 +80,29 @@ function notification(button, dot, base, value) {
   button.setAttribute('aria-label', count > 0 ? `${base}, ${count} ${count === 1 ? 'mensagem não lida' : 'mensagens não lidas'}` : base);
 }
 
+function navigationGroup(caption, group, preference) {
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'nav-group-toggle';
+  toggle.setAttribute('aria-controls', group.id);
+  const sign = document.createElement('span');
+  sign.setAttribute('aria-hidden', 'true');
+  toggle.append(document.createTextNode(caption.textContent), sign);
+  caption.replaceChildren(toggle);
+  function setCollapsed(collapsed) {
+    group.hidden = collapsed;
+    sign.textContent = collapsed ? '+' : '−';
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+  }
+  let collapsed = false;
+  try { collapsed = localStorage.getItem(preference) === 'collapsed'; } catch {}
+  setCollapsed(collapsed);
+  toggle.addEventListener('click', () => {
+    setCollapsed(!group.hidden);
+    try { localStorage.setItem(preference, group.hidden ? 'collapsed' : 'expanded'); } catch {}
+  });
+}
+
 export function mountSectorNavigation() {
   const app = get('appView');
   const nav = get('sectorNavigation');
@@ -101,6 +124,29 @@ export function mountSectorNavigation() {
 
   const rail = get('globalRail');
   const railToggle = get('railToggle');
+  const visibilityToggle = get('toggleSideNavigation');
+  const visibilityPreference = 'maximum:side-navigation-hidden';
+  function setSideNavigationHidden(hidden) {
+    app.toggleAttribute('data-navigation-hidden', hidden);
+    visibilityToggle.setAttribute('aria-expanded', String(!hidden));
+    visibilityToggle.title = hidden ? 'Mostrar menus laterais' : 'Ocultar menus laterais';
+    visibilityToggle.setAttribute('aria-label', visibilityToggle.title);
+  }
+  let initiallyHidden = false;
+  try { initiallyHidden = localStorage.getItem(visibilityPreference) === 'true'; } catch {}
+  setSideNavigationHidden(initiallyHidden);
+  visibilityToggle.addEventListener('click', () => {
+    const hide = !app.hasAttribute('data-navigation-hidden');
+    if (hide && get('sidebar').classList.contains('open')) get('closeMenu').click();
+    setSideNavigationHidden(hide);
+    try { localStorage.setItem(visibilityPreference, String(hide)); } catch {}
+  });
+
+  for (const caption of get('navigation').querySelectorAll('[data-navigation-group]')) {
+    const group = get(caption.dataset.navigationGroup);
+    navigationGroup(caption, group, 'maximum.navigation.' + group.id);
+  }
+
   const railPreference = 'maximum:rail-expanded';
   function savedRailWidth() {
     try { return localStorage.getItem(railPreference) === 'true'; }
@@ -276,35 +322,13 @@ export function mountSectorNavigation() {
         caption.className = 'sector-nav-heading';
         caption.textContent = label;
         list.append(caption);
-        if (context.id === 'rh') {
-          const group = document.createElement('div');
-          group.id = 'rh-links-' + (label === 'MaxHUB' ? 'maxhub' : 'avaliacoes');
-          group.className = 'rh-nav-links';
-          const key = 'maximum.rh.' + group.id;
-          let collapsed = false;
-          try { collapsed = localStorage.getItem(key) === 'collapsed'; } catch {}
-          const toggle = document.createElement('button');
-          toggle.type = 'button';
-          toggle.className = 'rh-nav-toggle';
-          toggle.setAttribute('aria-controls', group.id);
-          const sign = document.createElement('span');
-          sign.setAttribute('aria-hidden', 'true');
-          toggle.append(document.createTextNode(label), sign);
-          function update() {
-            group.hidden = collapsed;
-            sign.textContent = collapsed ? '+' : '−';
-            toggle.setAttribute('aria-expanded', String(!collapsed));
-          }
-          toggle.onclick = () => {
-            collapsed = !collapsed;
-            update();
-            try { localStorage.setItem(key, collapsed ? 'collapsed' : 'expanded'); } catch {}
-          };
-          update();
-          caption.replaceChildren(toggle);
-          list.append(group);
-          target = group;
-        }
+        const group = document.createElement('div');
+        const slug = label.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+        group.id = context.id + '-links-' + slug;
+        group.className = 'sector-nav-links';
+        navigationGroup(caption, group, 'maximum.' + context.id + '.' + group.id);
+        list.append(group);
+        target = group;
         continue;
       }
       const control = document.createElement(href ? 'a' : 'button');

@@ -111,6 +111,7 @@
     <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
     <header class="portal-header" aria-label="Cabeçalho da Central">
       <div class="portal-brand">
+        <button id="toggleSideNavigation" class="portal-icon" type="button" aria-label="Ocultar menus laterais" title="Ocultar menus laterais" aria-controls="sectorNavigation sidebar" aria-expanded="true"><span class="portal-sidebar-icon" aria-hidden="true"></span></button>
         <button id="openMenu" class="portal-icon portal-menu" type="button" aria-label="Abrir menu de setores" aria-controls="sidebar" aria-expanded="false"><i class="bi bi-grid" aria-hidden="true"></i></button>
         <a class="portal-brand-link" href="/home" aria-label="Página inicial da Central Maximum"><img class="portal-logo" src="/maximum-logo.png" width="512" height="107" alt="Maximum Assessoria Contábil"></a>
         <span class="portal-header-divider" aria-hidden="true"></span>
@@ -210,23 +211,27 @@
       <nav id="companyModuleSidebar" class="company-context-menu" aria-label="Navegação de Empresas e Clientes" hidden></nav>
       <nav id="navigation" class="navigation" aria-label="Seções">
         <a class="nav-link" data-view="overview" href="/home"><span class="nav-icon" aria-hidden="true">⌂</span> Início</a>
-        <p id="moduleNavigationLabel" class="nav-caption">MÓDULOS</p>
-        <a class="nav-link" data-view="dp" href="/setor/dp"><span class="nav-icon" aria-hidden="true">◫</span> Departamento Pessoal</a>
-        <a class="nav-link" data-view="rh" href="/setor/rh"><span class="nav-icon" aria-hidden="true">♙</span> Recursos Humanos</a>
-        <a class="nav-link" data-view="tecnologia" href="/setor/tecnologia"><span class="nav-icon" aria-hidden="true">⌘</span> Tecnologia</a>
-        <a class="nav-link" data-view="marketing" href="/setor/marketing"><span class="nav-icon" aria-hidden="true">◉</span> Marketing</a>
-        <a class="nav-link" data-view="sucesso-do-cliente" href="/setor/sucesso-do-cliente"><span class="nav-icon" aria-hidden="true"><i class="bi bi-person-badge"></i></span> Sucesso do Cliente</a>
-        <a class="nav-link" data-view="societario" href="/setor/societario"><span class="nav-icon" aria-hidden="true">⬡</span> Societário</a>
-        <a class="nav-link" data-view="contabil" href="/setor/contabil"><span class="nav-icon" aria-hidden="true">◈</span> Contábil</a>
-        <a class="nav-link" data-view="fiscal" href="/setor/fiscal"><span class="nav-icon" aria-hidden="true">▤</span> Fiscal</a>
-        <a class="nav-link" data-view="diretoria" href="/setor/diretoria"><span class="nav-icon" aria-hidden="true">▧</span> Diretoria</a>
-        <p class="nav-caption">ORGANIZAÇÃO</p>
-        <a class="nav-link" data-view="dossies" href="/home#dossies" hidden><span class="nav-icon" aria-hidden="true"><i class="bi bi-folder2-open"></i></span> Dossiês</a>
-        <a class="nav-link" data-view="companies" href="/home#companies" hidden><span class="nav-icon" aria-hidden="true"><i class="bi bi-buildings"></i></span> Empresas e Clientes</a>
-        <button class="nav-link" data-view="users" type="button"><span class="nav-icon" aria-hidden="true">⊙</span> Equipe e acessos</button>
-        <button class="nav-link" data-view="agents" type="button"><span class="nav-icon" aria-hidden="true">⌁</span> Agentes de coleta</button>
-        <a class="nav-link" data-view="financeiro" href="/setor/financeiro" hidden><span class="nav-icon" aria-hidden="true">◉</span> Financeiro</a>
-        <a class="nav-link" data-view="gestao" href="/setor/gestao" hidden><span class="nav-icon" aria-hidden="true">▧</span> Gestão</a>
+        <p id="moduleNavigationLabel" class="nav-caption" data-navigation-group="moduleLinks">MÓDULOS</p>
+        <div id="moduleLinks">
+          <a class="nav-link" data-view="dp" href="/setor/dp"><span class="nav-icon" aria-hidden="true">◫</span> Departamento Pessoal</a>
+          <a class="nav-link" data-view="rh" href="/setor/rh"><span class="nav-icon" aria-hidden="true">♙</span> Recursos Humanos</a>
+          <a class="nav-link" data-view="tecnologia" href="/setor/tecnologia"><span class="nav-icon" aria-hidden="true">⌘</span> Tecnologia</a>
+          <a class="nav-link" data-view="marketing" href="/setor/marketing"><span class="nav-icon" aria-hidden="true">◉</span> Marketing</a>
+          <a class="nav-link" data-view="sucesso-do-cliente" href="/setor/sucesso-do-cliente"><span class="nav-icon" aria-hidden="true"><i class="bi bi-person-badge"></i></span> Sucesso do Cliente</a>
+          <a class="nav-link" data-view="societario" href="/setor/societario"><span class="nav-icon" aria-hidden="true">⬡</span> Societário</a>
+          <a class="nav-link" data-view="contabil" href="/setor/contabil"><span class="nav-icon" aria-hidden="true">◈</span> Contábil</a>
+          <a class="nav-link" data-view="fiscal" href="/setor/fiscal"><span class="nav-icon" aria-hidden="true">▤</span> Fiscal</a>
+          <a class="nav-link" data-view="diretoria" href="/setor/diretoria"><span class="nav-icon" aria-hidden="true">▧</span> Diretoria</a>
+        </div>
+        <p class="nav-caption" data-navigation-group="organizationLinks">ORGANIZAÇÃO</p>
+        <div id="organizationLinks">
+          <a class="nav-link" data-view="dossies" href="/home#dossies" hidden><span class="nav-icon" aria-hidden="true"><i class="bi bi-folder2-open"></i></span> Dossiês</a>
+          <a class="nav-link" data-view="companies" href="/home#companies" hidden><span class="nav-icon" aria-hidden="true"><i class="bi bi-buildings"></i></span> Empresas e Clientes</a>
+          <button class="nav-link" data-view="users" type="button"><span class="nav-icon" aria-hidden="true">⊙</span> Equipe e acessos</button>
+          <button class="nav-link" data-view="agents" type="button"><span class="nav-icon" aria-hidden="true">⌁</span> Agentes de coleta</button>
+          <a class="nav-link" data-view="financeiro" href="/setor/financeiro" hidden><span class="nav-icon" aria-hidden="true">◉</span> Financeiro</a>
+          <a class="nav-link" data-view="gestao" href="/setor/gestao" hidden><span class="nav-icon" aria-hidden="true">▧</span> Gestão</a>
+        </div>
       </nav>
     </aside>
 
