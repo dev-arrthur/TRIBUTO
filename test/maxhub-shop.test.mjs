@@ -114,6 +114,11 @@ test('catalog fixes every price on the server and supplies all catalog assets', 
     'banner-max-domador-de-dragoes': 5000,
     'banner-max-olimpo': 4500,
     'banner-max-atlantida': 4200,
+    'max-pirata': 2200,
+    'max-explorador': 4000,
+    'max-formula-1': 3200,
+    'max-samurai': 3800,
+    'max-cavaleiro-real': 5000,
   });
   assert.ok(SHOP_CATALOG.every(item => item.imageUrl === `/assets/maximum-shop/${item.id}.png` && item.permanent));
 });

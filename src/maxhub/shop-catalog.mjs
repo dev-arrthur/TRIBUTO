@@ -88,6 +88,16 @@ const items = [
     description: 'Escadarias de mármore levam aos templos dourados do Olimpo acima das nuvens.' },
   { id: 'banner-max-atlantida', name: 'Max Atlântida', category: 'banner', price: 4200,
     description: 'Um palácio submerso surge entre colunas antigas, corais e cardumes.' },
+  { id: 'max-pirata', name: 'Max Pirata', category: 'pet', price: 2200,
+    description: 'Chapéu de capitão, tapa-olho e camisa listrada para o Max embarcar na aventura.' },
+  { id: 'max-explorador', name: 'Max Explorador', category: 'pet', price: 4000,
+    description: 'Com mochila, binóculos e bússola, o Max está pronto para a trilha.' },
+  { id: 'max-formula-1', name: 'Max Fórmula 1', category: 'pet', price: 3200,
+    description: 'Macacão de corrida preto e vermelho com capacete de viseira quadriculada.' },
+  { id: 'max-samurai', name: 'Max Samurai', category: 'pet', price: 3800,
+    description: 'Armadura vermelha e dourada com um elmo de samurai.' },
+  { id: 'max-cavaleiro-real', name: 'Max Cavaleiro Real', category: 'pet', price: 5000,
+    description: 'Armadura prateada com flores de lis, capa vermelha e elmo com penacho.' },
 ];
 
 export const SHOP_CATALOG = Object.freeze(items.map(item => Object.freeze({
