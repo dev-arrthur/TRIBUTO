@@ -49,6 +49,20 @@ export function tenureBadge(years) {
   return badge;
 }
 
+export function grantedTenureBadge(badge) {
+  const mark = document.createElement('span');
+  mark.className = 'granted-tenure-badge';
+  mark.setAttribute('aria-hidden', 'true');
+  const image = document.createElement('img');
+  image.alt = '';
+  image.width = 64;
+  image.height = 64;
+  image.addEventListener('error', () => mark.replaceChildren(tenureBadge(badge.years)), { once: true });
+  image.src = badge.imageUrl;
+  mark.append(image);
+  return mark;
+}
+
 export function profileTrigger(content, person) {
   if (!person?.id) return content;
   const button = document.createElement('button');

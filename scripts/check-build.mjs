@@ -1,4 +1,5 @@
 import { SHOP_CATALOG } from '../src/maxhub/shop-catalog.mjs';
+import { BADGE_CATALOG } from '../src/maxhub/badges.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { access, readdir } from 'node:fs/promises';
@@ -20,9 +21,10 @@ for (const file of ['../web/index.html', '../web/styles.css', '../web/app.js', '
   '../web/maxhub-profile.js', '../web/maxhub-profile.css',
   '../web/maximum-shop.js', '../web/maximum-shop.css', '../web/maximum-header.css',
   ...SHOP_CATALOG.map(({ id }) => `../web/assets/maximum-shop/${id}.png`),
+  ...BADGE_CATALOG.filter(badge => badge.imageUrl).map(({ imageUrl }) => `../web${imageUrl}`),
   '../web/sector-tasks.js', '../web/marketing-task-detail.js', '../web/marketing-task-detail.css', '../web/marketing-task-people.css', '../web/marketing-tasks.js', '../web/marketing-tasks-collaboration.js', '../web/marketing-tasks-agenda.js', '../web/marketing-tasks.css', '../web/marketing-metrics.js', '../web/marketing-metrics.css',
   '../web/marketing-crm.js', '../web/marketing-crm.css', '../web/crm-page-builder.js', '../web/crm-page-builder.css',
-  '../web/person-name.js', '../web/crm-page-tracking.js', '../web/marketing.css', '../src/api/main.mjs']) {
+  '../web/person-name.js', '../web/user-badges.js', '../web/crm-page-tracking.js', '../web/marketing.css', '../src/api/main.mjs']) {
   await access(new URL(file, import.meta.url));
 }
 const web = new URL('../web/', import.meta.url);

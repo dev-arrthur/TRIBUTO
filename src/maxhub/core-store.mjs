@@ -3,8 +3,10 @@ import { completedTenureYears } from '../platform/employment.mjs';
 import { awardMaxcoin, MAXCOIN_RULES, maxcoinLabel } from './points.mjs';
 import { MaxHubShopStore } from './shop-store.mjs';
 import { MaxHubAdminCoinStore } from './admin-coins.mjs';
+import { badgeSchema, manageBadges, profileBadges } from './badges.mjs';
 
 const SCHEMAS = [
+  badgeSchema,
   `CREATE TABLE IF NOT EXISTS platform_maxhub_behavioral_profiles (
     user_id CHAR(36) NOT NULL PRIMARY KEY,
     label VARCHAR(100) NOT NULL,
@@ -32,11 +34,6 @@ const SCHEMAS = [
 ];
 
 const sectors = MODULES.filter(({ legacy }) => !legacy).map(({ id, label }) => ({ id, label }));
-const badges = [
-  { minimum: 0, label: 'Boas-vindas', description: 'Você faz parte do MaxHub.', icon: 'person-badge' },
-  { minimum: 1_000, label: 'Participação ativa', description: 'Você acumulou 1.000 Maxcoin.', icon: 'graph-up' },
-  { minimum: 5_000, label: 'Presença que soma', description: 'Você acumulou 5.000 Maxcoin.', icon: 'gift' },
-];
 
 function userSector(grants) {
   if (typeof grants === 'string') {
@@ -62,9 +59,10 @@ function storedList(value) {
 }
 
 export class MaxHubCoreStore {
-  constructor(platformStore, { clock } = {}) {
+  constructor(platformStore, { clock = () => new Date() } = {}) {
     this.platformStore = platformStore;
     this.pool = platformStore.pool;
+    this.clock = clock;
     this.shop = new MaxHubShopStore(platformStore, { clock });
     this.adminCoins = new MaxHubAdminCoinStore(platformStore, { wallet: this.shop.wallet.bind(this.shop), clock });
   }
@@ -82,6 +80,10 @@ export class MaxHubCoreStore {
 
   visit(userId, day) {
     return awardMaxcoin(this.pool, userId, 'visit', day);
+  }
+
+  manageBadges(userId, actor, change) {
+    return manageBadges(this.platformStore, userId, actor, change, this.clock());
   }
 
   async leaderboard(userId) {
@@ -130,21 +132,21 @@ export class MaxHubCoreStore {
 
   async profile(user) {
     const [[row]] = await this.pool.execute(`SELECT profile.bio, profile.photo_mime IS NOT NULL AS has_avatar,
-      behavior.label AS behavioral_profile, details.skills_json, details.links_json, details.education_json, employment.admission_date,
-      (SELECT COALESCE(SUM(points), 0) FROM platform_maxhub_points WHERE user_id = ?) AS points
+      behavior.label AS behavioral_profile, details.skills_json, details.links_json, details.education_json, employment.admission_date
       FROM platform_users person LEFT JOIN platform_maxhub_profiles profile ON profile.user_id = person.id
       LEFT JOIN platform_maxhub_behavioral_profiles behavior ON behavior.user_id = person.id
       LEFT JOIN platform_maxhub_profile_details details ON details.user_id = person.id
       LEFT JOIN platform_user_employment employment ON employment.user_id = person.id
-      WHERE person.id = ?`, [user._id, user._id]);
+      WHERE person.id = ?`, [user._id]);
     const shop = await this.shop.snapshot(user._id);
     const lifetimePoints = shop.wallet.earned;
+    const tenureYears = completedTenureYears(row?.admission_date, this.clock());
     return {
       id: user._id, name: user.name, bio: row?.bio ?? '', hasAvatar: Number(row?.has_avatar) === 1,
-      admissionDate: row?.admission_date ?? null, tenureYears: completedTenureYears(row?.admission_date),
+      admissionDate: row?.admission_date ?? null, tenureYears,
       behavioralProfile: row?.behavioral_profile ?? null,
       skills: storedList(row?.skills_json), personalLinks: storedList(row?.links_json), education: storedList(row?.education_json),
-      badges: badges.filter(({ minimum }) => lifetimePoints >= minimum).map(({ label, description, icon }) => ({ label, description, icon })),
+      badges: await profileBadges(this.pool, user._id, lifetimePoints, tenureYears),
       points: shop.wallet.balance, lifetimePoints, wallet: shop.wallet,
       appearance: shop.appearance, equipped: shop.equipped, eligibility2026: shop.eligibility2026,
       sector: userSector(user.moduleGrants),
@@ -202,14 +204,17 @@ export class MaxHubCoreStore {
 
   async teamProfile(id) {
     const [[row]] = await this.pool.execute(`SELECT u.name, u.module_grants, p.bio, behavior.label AS behavioral_profile,
-      p.photo_mime IS NOT NULL AS has_avatar, d.skills_json, d.links_json, d.education_json, e.admission_date
+      p.photo_mime IS NOT NULL AS has_avatar, d.skills_json, d.links_json, d.education_json, e.admission_date,
+      (SELECT COALESCE(SUM(points),0) FROM platform_maxhub_points WHERE user_id=u.id) AS earned
       FROM platform_users u LEFT JOIN platform_maxhub_profiles p ON p.user_id=u.id
       LEFT JOIN platform_maxhub_behavioral_profiles behavior ON behavior.user_id=u.id
       LEFT JOIN platform_maxhub_profile_details d ON d.user_id=u.id
       LEFT JOIN platform_user_employment e ON e.user_id=u.id WHERE u.id=? AND u.active=1`, [id]);
     if (!row) return null;
+    const tenureYears = completedTenureYears(row.admission_date, this.clock());
     return {id, appearance: await this.shop.publicAppearance(id), behavioralProfile:row.behavioral_profile ?? null, education:storedList(row.education_json), personalLinks:storedList(row.links_json), name:row.name, bio:row.bio, hasAvatar:Boolean(Number(row.has_avatar)), skills:storedList(row.skills_json),
-      sector:sectors.find(s=>s.id===userSector(row.module_grants))?.label, tenureYears:completedTenureYears(row.admission_date)};
+      sector:sectors.find(s=>s.id===userSector(row.module_grants))?.label, tenureYears,
+      badges:await profileBadges(this.pool,id,Number(row.earned),tenureYears)};
   }
 
   async directory(query) {

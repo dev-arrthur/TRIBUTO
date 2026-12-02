@@ -67,6 +67,18 @@ export function createMaxHubCoreRouter(store, { clock = () => new Date() } = {})
   return {
     async handleHttp({ req, res, route, user, send, readBody }) {
       const { method } = req;
+      const badge = /^\/maxhub\/users\/([^/]+)\/badges(?:\/([^/]+))?$/.exec(route);
+      if (badge) {
+        if (user?.role !== 'admin' || user.active === false) throw new ApiError(403, 'FORBIDDEN', 'Acesso restrito a administradores.');
+        if (!badge[2] && method === 'GET') return send(res, 200, await store.manageBadges(badge[1], user));
+        if (badge[2] && (method === 'PUT' || method === 'DELETE')) {
+          if (req.headers?.['transfer-encoding'] || Number(req.headers?.['content-length']) > 0) {
+            if (Object.keys(await readBody(req, 1024)).length) throw new ApiError(400, 'MAXHUB_BADGE_INPUT', 'Selecione um emblema e um colaborador.');
+          }
+          return send(res, 200, await store.manageBadges(badge[1], user, { id: badge[2], assigned: method === 'PUT' }));
+        }
+        throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Método indisponível para emblemas.');
+      }
       if (adminCoins && route.startsWith('/maxhub/users/')) {
         return adminCoins.handleHttp({ req, res, route, user, send, readBody });
       }

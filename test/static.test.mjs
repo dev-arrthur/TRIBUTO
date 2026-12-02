@@ -70,6 +70,12 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
       assert.equal(guide.headers.get('content-type'), mime + '; charset=utf-8');
     }
     assert.equal((await fetch(`${origin}/healthz`)).status, 200);
+    for (const year of [1, 2, 3, 4]) {
+      const result = await fetch(`${origin}/assets/badges/tenure-${year}.webp`);
+      assert.equal(result.status, 200);
+      assert.equal(result.headers.get('content-type'), 'image/webp');
+      assert.equal(Buffer.from(await result.arrayBuffer()).toString('ascii', 8, 12), 'WEBP');
+    }
     for (const { id } of SHOP_CATALOG) {
       const result = await fetch(`${origin}/assets/maximum-shop/${id}.png`);
       assert.equal(result.status, 200, id);
