@@ -59,6 +59,11 @@ Para editar preços, descrição ou imagens da loja, consulte `src/maxhub/shop-c
 | Max Domador de Dragões | Banner | 5.000 | `banner-max-domador-de-dragoes` |
 | Max Olimpo | Banner | 4.500 | `banner-max-olimpo` |
 | Max Atlântida | Banner | 4.200 | `banner-max-atlantida` |
+| Max Pirata | Roupa do Max | 2.200 | `max-pirata` |
+| Max Explorador | Roupa do Max | 4.000 | `max-explorador` |
+| Max Fórmula 1 | Roupa do Max | 3.200 | `max-formula-1` |
+| Max Samurai | Roupa do Max | 3.800 | `max-samurai` |
+| Max Cavaleiro Real | Roupa do Max | 5.000 | `max-cavaleiro-real` |
 
 Arquivos da coleção anterior:
 
@@ -66,7 +71,7 @@ Arquivos da coleção anterior:
 - `max-blueman.png`: 1122 × 1402 pixels, com transparência.
 - `banner-medieval.png`: 2048 × 682 pixels.
 
-As dez artes de avatares e contornos de 02/12 usam os PNGs originais com transparência. O servidor e o verificador de publicação usam o mesmo catálogo de 41 itens.
+As dez artes de avatares e contornos de 02/12 usam os PNGs originais com transparência. O servidor e o verificador de publicação usam o mesmo catálogo de 46 itens.
 
 ## MaxCoins, itens e presente 2026
 
