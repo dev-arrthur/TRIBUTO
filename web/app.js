@@ -777,6 +777,7 @@ function navigate(view, { replace = false } = {}) {
   if (previousView === 'client-fiscal') closeFiscalWorkspace();
   if (previousView === 'dossies' && state.view !== 'dossies') closeStandaloneDossiers();
   if (previousView === 'maximum-shop' && state.view !== 'maximum-shop') closeMaximumShop();
+  if (previousView === 'client-detail' && (state.view !== 'client-detail' || clientRoute?.key !== state.selectedClientKey)) companyDirectory.fiscalSync.close();
   if (previousView === 'companies' && state.view !== 'companies') { companyDirectory.close(); companyImport.close(); }
   const clubPage = state.view === 'club' ? clubPageFromPath(location.pathname) : undefined;
   document.title = clubPage ? clubTitles[clubPage]
@@ -1624,6 +1625,7 @@ function renderClientHeading(client) {
   $('clientRecordSince').textContent = client.createdAt ? dateLabel(client.createdAt) : 'Não informada';
   $('clientDetailStatus').className = `status-pill ${client.active === false ? 'status-warning' : 'status-ok'}`;
   $('clientDetailStatus').textContent = client.active === false ? 'Inativo' : 'Ativo';
+  $('clientFiscalSyncButton').hidden = !isAdmin() || !fiscal || client.active === false;
   $('clientEditButton').hidden = !canResource('clients', 'edit');
   $('clientFiscalLink').hidden = !isAdmin() && !canUse('fiscal', 'fiscalDocumentsRead');
   $('clientStaffPortfolio').hidden = !fiscal || !isAdmin();
@@ -2581,6 +2583,9 @@ function setupEvents() {
   });
   $('newCompanyButton').addEventListener('click', () => { if (canResource('clients', 'create')) clientWizard.open(); });
   $('clientEditButton').addEventListener('click', () => { if (activeClient && canResource('clients', 'edit')) clientWizard.open(activeClient.client); });
+  $('clientFiscalSyncButton').addEventListener('click', () => {
+    if (activeClient && clientIsVisible(activeClient.key)) void companyDirectory.fiscalSync.open(activeClient.client);
+  });
   $('clientAccessSearch').addEventListener('input', renderClientAccess);
   $('clientLinkButton').addEventListener('click', showClientLink);
   $('clientCopyLink').addEventListener('click', () => void copyClientLink());

@@ -2,7 +2,7 @@ import { CTE_PARTIES } from '../api/cte-parties.mjs';
 import { ApiError } from '../api/validation.mjs';
 import { lockedAgentProfile } from '../api/agent-scope.mjs';
 import { acceptsFiscalProvider } from './agent-profiles.mjs';
-import { zenSyncSchema, zenReadiness, requestZenSync, zenRequests } from './questor-zen-control.mjs';
+import { manualSyncSchemas, zenReadiness, requestZenSync, manualRequests } from './questor-zen-control.mjs';
 import { scheduleAgentJob } from '../clients/agent-schedule.mjs';
 import { QUESTOR_MODELS, QUESTOR_PROVIDERS, questorDigest, questorDocumentKey, questorDocumentPresentation, validateQuestorBatch } from './questor-validation.mjs';
 
@@ -12,7 +12,7 @@ const eligible = client => client && client.active !== false && client.notesProv
 const fail = (status, code, message) => { throw new ApiError(status, code, message); };
 
 const schemas = [
-  zenSyncSchema,
+  ...manualSyncSchemas,
   `CREATE TABLE IF NOT EXISTS platform_questor_cursors (
     company_cnpj CHAR(14) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     provider VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -93,7 +93,8 @@ export class QuestorStore {
     if (!QUESTOR_PROVIDERS.has(provider)) fail(400, 'INVALID_QUESTOR_PROVIDER', 'Escolha a origem Questor Desktop ou ZEN.');
     if (!acceptsFiscalProvider(agent.installationProfile, provider)) fail(403, 'QUESTOR_PROFILE', 'A origem da consulta fiscal não corresponde à instalação.');
     let candidates = (assignedJobs || []).filter(job => job.enabled && QUESTOR_MODELS.has(job.source) && /^\d{14}$/.test(job.companyCnpj));
-    if (provider === 'zen_legacy') {
+    const manualProfile = agent.installationProfile === provider && ['desktop', 'zen_legacy'].includes(provider);
+    if (manualProfile) {
       const live = await this.platform.transaction(connection => lockedAgentProfile(connection, agent.id));
       if (live.profile !== provider) fail(403, 'QUESTOR_PROFILE', 'O perfil da instalação mudou.');
       const current = new Set(live.assignments.filter(job => job.enabled !== false).map(job => job.companyCnpj + ':' + job.source));
@@ -120,7 +121,7 @@ export class QuestorStore {
       WHERE provider=? AND company_cnpj IN (${permittedCnpjs.map(() => '?').join(',')})`, [provider, ...permittedCnpjs]);
     const cursors = new Map(cursorRows.map(row => [`${row.company_cnpj}:${row.source}:${row.client_id}`, row]));
     const now = this.clock();
-    const requests = provider === 'zen_legacy' ? await zenRequests(this.pool, permittedCnpjs, now, agent.id) : [];
+    const requests = manualProfile ? await manualRequests(this.pool, permittedCnpjs, now, agent.id, provider) : [];
     const requested = new Map(requests.filter(row => row.eligibleAgent && ['waiting','reading'].includes(row.state))
       .map(row => [row.cnpj + ':' + row.clientId + ':' + row.source, row]));
     const jobs = [];
@@ -272,7 +273,7 @@ export class QuestorStore {
         : 'Aguardando a configuração e a primeira sincronização do agente local Questor.' };
   }
 
-  requestSync(client, source, user) { return requestZenSync(this, client, source, user); }
+  requestSync(client, source, user, options) { return requestZenSync(this, client, source, user, options); }
 
   async decorateDocuments(companyCnpj, documents) {
     if (!documents.length) return [];

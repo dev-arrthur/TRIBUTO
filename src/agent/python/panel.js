@@ -33,6 +33,7 @@ function requireLauncher() {
   access = '';
   try { sessionStorage.removeItem(accessKey); } catch {}
   config = undefined;
+  clearXmlSearch();
   byId('workspace').hidden = true;
   byId('centralLink').hidden = true;
   byId('token').value = '';
@@ -40,7 +41,7 @@ function requireLauncher() {
   connectionNotice('Abra Iniciar.cmd na pasta deste agente para acessar o painel desta instalação.');
 }
 
-async function request(path, body, signal) {
+async function request(path, body, signal, asXml = false) {
   let response;
   try {
     response = await fetch('/api/' + path, {
@@ -55,6 +56,12 @@ async function request(path, body, signal) {
   if (response.status === 401) {
     requireLauncher();
     throw new Error('O acesso ao painel expirou. Abra Iniciar.cmd novamente.');
+  }
+  if (asXml && response.ok) {
+    if (!/^application\/xml(?:;|$)/i.test(response.headers.get('Content-Type') || '')) {
+      throw new Error('O arquivo recebido tem um formato inesperado.');
+    }
+    return response.blob();
   }
   const data = await response.json().catch(() => null);
   if (!response.ok || !data || typeof data !== 'object') {
@@ -176,6 +183,8 @@ function updateMonitor(data) {
   const legacy = data.profile === 'zen_legacy';
   byId('fiscalLastMetric').hidden = byId('fiscalJobs').hidden = !legacy;
   byId('xmlArchive').hidden = !legacy || !data.xmlArchivePath;
+  byId('xmlBrowser').hidden = byId('xmlArchive').hidden || terminal;
+  if (byId('xmlBrowser').hidden && xmlOperation) clearXmlSearch();
   byId('fiscalJobsHelp').hidden = !legacy || data.authorizedFiscalJobs !== 0;
   if (legacy) {
     const fiscal = data.authorizedFiscalJobs;
@@ -298,6 +307,7 @@ async function perform(test) {
       if (config.profile === 'desktop') showCatalog(result);
     } else {
       byId('token').value = '';
+      clearXmlSearch();
       config.origin = body.origin;
       config.hasToken = body.tokenRequired !== false;
       updateTokenField();
@@ -321,6 +331,130 @@ async function perform(test) {
     byId('configForm').removeAttribute('aria-busy');
   }
 }
+
+let xmlOperation;
+let xmlScope;
+let xmlPage = 1;
+
+function clearXmlSearch() {
+  xmlOperation?.abort();
+  xmlOperation = undefined;
+  xmlScope = undefined;
+  byId('xmlFiles').textContent = '';
+  byId('xmlStatus').textContent = '';
+  byId('xmlPager').hidden = true;
+  if (byId('xmlView').open) byId('xmlView').close();
+  byId('xmlText').textContent = '';
+}
+
+function archiveRow(item, scope) {
+  const row = document.createElement('li');
+  const info = document.createElement('div');
+  info.className = 'xml-identity';
+  info.textContent = item.number ? 'Nota nº ' + item.number : 'Arquivo XML';
+  const detail = document.createElement('small');
+  detail.textContent = item.documentKey || item.fileName;
+  info.append(detail);
+  row.append(info);
+  for (const preview of [true, false]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = preview ? 'Ver XML' : 'Baixar XML';
+    button.addEventListener('click', () => void openXml(scope, item, preview, button));
+    row.append(button);
+  }
+  return row;
+}
+
+async function searchXml(scope, page) {
+  clearXmlSearch();
+  const controller = xmlOperation = new AbortController();
+  const status = byId('xmlStatus');
+  status.textContent = 'Consultando o acervo…';
+  try {
+    const result = await request('xml/list', { ...scope, page }, controller.signal);
+    if (controller.signal.aborted) return;
+    const rows = result.documents;
+    xmlScope = scope;
+    xmlPage = page;
+    for (const item of rows) byId('xmlFiles').append(archiveRow(item, scope));
+    status.textContent = rows.length ? (rows.length === 1 ? '1 arquivo disponível.' : rows.length + ' arquivos nesta página.')
+      : 'Nenhum XML disponível nesta página para os filtros escolhidos.';
+    if (result.unavailable > 0) status.textContent += ' O agente não conseguiu conferir ' + result.unavailable + (result.unavailable === 1 ? ' arquivo.' : ' arquivos.');
+    byId('xmlPager').hidden = page === 1 && !result.hasMore;
+    byId('xmlPage').textContent = 'Página ' + page;
+    byId('xmlPrevious').disabled = page === 1;
+    byId('xmlNext').disabled = !result.hasMore;
+  } catch (error) {
+    if (!controller.signal.aborted) status.textContent = error.message;
+  }
+}
+
+async function xmlSnippet(blob) {
+  const limit = 128 * 1024;
+  const bytes = new Uint8Array(await blob.slice(0, limit).arrayBuffer());
+  const prefix = new TextDecoder('latin1').decode(bytes.subarray(0, 256));
+  let encoding = /^<\?xml\s[^?]*encoding=["']([a-z0-9._-]+)["']/i.exec(prefix)?.[1] || 'utf-8';
+  if ((bytes[0] === 255 && bytes[1] === 254) || (bytes[0] === 60 && bytes[1] === 0)) encoding = 'utf-16le';
+  if ((bytes[0] === 254 && bytes[1] === 255) || (bytes[0] === 0 && bytes[1] === 60)) encoding = 'utf-16be';
+  let text;
+  try { text = new TextDecoder(encoding).decode(bytes, { stream: blob.size > limit }); }
+  catch { throw new Error('Codificação indisponível para visualização. Use Baixar XML para obter o original.'); }
+  return blob.size > limit ? text + '\n\nPrévia parcial. Use Baixar XML para obter o arquivo completo.' : text;
+}
+
+async function openXml(scope, item, preview, button) {
+  xmlOperation?.abort();
+  const controller = xmlOperation = new AbortController();
+  button.disabled = true;
+  const status = byId('xmlStatus');
+  status.textContent = 'Lendo o arquivo…';
+  try {
+    const blob = await request('xml/download', { ...scope, id: item.id }, controller.signal, true);
+    if (controller.signal.aborted) return;
+    if (preview) {
+      const text = await xmlSnippet(blob);
+      if (controller.signal.aborted) return;
+      byId('xmlText').textContent = text;
+      byId('xmlViewTitle').textContent = item.number ? 'XML da nota nº ' + item.number : 'XML da nota';
+      byId('xmlView').showModal();
+      status.textContent = '';
+    } else {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = item.fileName || 'nota-fiscal.xml';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      status.textContent = 'Download do XML iniciado.';
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+byId('xmlSearch').addEventListener('input', () => {
+  byId('xmlCompany').setCustomValidity('');
+  clearXmlSearch();
+});
+byId('xmlSearch').addEventListener('submit', event => {
+  event.preventDefault();
+  const field = byId('xmlCompany');
+  if (!/^(?:\d{14}|\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})$/.test(field.value.trim())) {
+    field.setCustomValidity('Informe um CNPJ com 14 dígitos.');
+    field.reportValidity();
+    return;
+  }
+  void searchXml({companyCnpj: field.value.replace(/\D/g, ''), source: byId('xmlSource').value, competence: byId('xmlMonth').value}, 1);
+});
+byId('xmlPrevious').addEventListener('click', () => { if (xmlScope && xmlPage > 1) void searchXml(xmlScope, xmlPage - 1); });
+byId('xmlNext').addEventListener('click', () => { if (xmlScope) void searchXml(xmlScope, xmlPage + 1); });
+byId('xmlClose').addEventListener('click', () => byId('xmlView').close());
+byId('xmlView').addEventListener('close', () => { byId('xmlText').textContent = ''; });
+const currentMonth = new Date();
+byId('xmlMonth').value = currentMonth.getFullYear() + '-' + String(currentMonth.getMonth() + 1).padStart(2, '0');
 
 byId('origin').addEventListener('input', () => {
   byId('origin').setCustomValidity('');

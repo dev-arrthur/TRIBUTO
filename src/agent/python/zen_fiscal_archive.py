@@ -7,7 +7,7 @@ from pathlib import Path
 
 from questor_desktop import QuestorError
 from windows_agent import atomic_file
-from zen_fiscal_docs import verify_document_xml
+from zen_fiscal_docs import MAX_XML_BYTES, ZenFiscalDocumentError, archived_identity, verify_document_xml
 
 
 class XmlArchive:
@@ -50,6 +50,60 @@ class XmlArchive:
             return raw if hashlib.sha256(raw).hexdigest() == sha else None
         except (sqlite3.Error, OSError, ValueError):
             return None
+
+    def _panel_rows(self, company, model, competence, *, page=1, digest=None):
+        if not self.origin or not self.index.is_file():
+            return []
+        # Prefixo local construído com segmentos validados pelo controlador.
+        folder = Path(company, model, competence)
+        query = """SELECT DISTINCT relative_path, sha, size FROM files
+                   WHERE origin=? AND company=? AND model=? AND relative_path LIKE ?"""
+        values = [self.origin, company, model, str(folder / "%")]
+        if digest:
+            query += " AND sha=?"
+            values.append(digest)
+        query += " ORDER BY relative_path LIMIT ? OFFSET ?"
+        with self._connect() as db:
+            return db.execute(query, [*values, 1 if digest else 11, (page - 1) * 10]).fetchall()
+
+    def _panel_file(self, company, model, competence, row):
+        rel, digest, size = row
+        path = Path(rel)
+        if (path.parent != Path(company, model, competence) or not re.fullmatch(
+                r"(?:[0-9]{44}|[0-9]{50}|municipal-[a-f0-9]{24})-[a-f0-9]{24}\.xml", path.name)
+                or not 0 < size <= MAX_XML_BYTES):
+            raise ValueError
+        target = self.path / path
+        expected = self.path.parent.resolve() / self.path.name / path
+        if target.resolve() != expected or not target.is_file() or target.stat().st_size != size:
+            raise ValueError
+        with target.open("rb") as stream:
+            raw = stream.read(size + 1)
+        if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError
+        identity = archived_identity(model, company, raw)
+        key = identity["documentKey"]
+        name = (key or model + "-" + identity["number"] + "-" + digest[:12]) + ".xml"
+        return {"id": digest, "number": identity["number"], "documentKey": key, "fileName": name}, raw
+
+    def list_verified(self, company, model, competence, page):
+        rows = self._panel_rows(company, model, competence, page=page)
+        documents = []
+        unavailable = 0
+        for row in rows[:10]:
+            try:
+                item, _ = self._panel_file(company, model, competence, row)
+                documents.append(item)
+            except (OSError, ValueError, ZenFiscalDocumentError):
+                unavailable += 1
+        return {"documents": documents, "hasMore": len(rows) > 10, "unavailable": unavailable}
+
+    def download_verified(self, company, model, competence, digest):
+        rows = self._panel_rows(company, model, competence, digest=digest)
+        if rows:
+            item, content = self._panel_file(company, model, competence, rows[0])
+            return item["fileName"], content
+        raise ValueError
 
     def save(self, company, source, document, raw_bytes, row=None):
         """Registra o original já descompactado, sem reserializar o XML."""

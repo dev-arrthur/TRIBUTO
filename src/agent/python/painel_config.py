@@ -114,7 +114,7 @@ class _Prepared:
 
 
 class PanelController:
-    def __init__(self, package, directory, store, config_path, runtime_status, on_saved):
+    def __init__(self, package, directory, store, config_path, runtime_status, on_saved, central_call=None):
         self.package = package
         self.profile = package.get("profile", "desktop")
         if self.profile not in ("desktop", "zen", "zen_legacy"):
@@ -122,6 +122,7 @@ class PanelController:
         self.directory = Path(directory)
         self.config_path = config_path
         self.store = store
+        self.central_call = central_call
         self.runtime_status = runtime_status
         self.on_saved = on_saved
         self.lock = RLock()
@@ -179,6 +180,37 @@ class PanelController:
                 for key in ("authorizedFiscalJobs", "authorizedRegistrationJobs", "lastFiscalQuery", "lastFiscalQueryStatus"):
                     state[key] = runtime.get(key)
             return state
+
+    def archived_xml(self, payload, download=False):
+        from zen_fiscal_archive import XmlArchive
+        from zen_fiscal_docs import ZenFiscalDocumentError
+
+        if self.profile != "zen_legacy" or not self.central_call:
+            raise PanelInputError("A consulta de XML está disponível no agente ZEN antigo conectado.")
+        company, source, competence = (payload.get(key) for key in ("companyCnpj", "source", "competence"))
+        if (not isinstance(company, str) or not re.fullmatch(r"[0-9]{14}", company)
+                or source not in ("NFE", "NFCE", "CTE", "NFSE") or not isinstance(competence, str)
+                or not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", competence)):
+            raise PanelInputError("Informe CNPJ, modelo e competência válidos.")
+        page, digest = payload.get("page", 1), payload.get("id")
+        if type(page) is not int or not 1 <= page <= 1_000_000 or (
+                download and (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest))):
+            raise PanelInputError("Página ou arquivo inválido.")
+        try:
+            result = self.central_call("/v1/agent/questor/jobs?provider=zen_legacy&companyCnpj=" + company + "&source=" + source)
+        except Exception:
+            raise PanelInputError("A Central precisa estar acessível para confirmar o vínculo desta empresa.") from None
+        if not any(job.get("companyCnpj") == company and job.get("source") == source
+                   and job.get("provider") == "zen_legacy" and job.get("enabled") is True for job in result["jobs"]):
+            raise PanelInputError("A Central não confirmou o vínculo deste CNPJ e modelo com este agente.")
+        with self.lock:
+            archive = XmlArchive(self.directory, self._settings().origin)
+        try:
+            if download:
+                return archive.download_verified(company, source, competence, digest)
+            return archive.list_verified(company, source, competence, page)
+        except (OSError, ValueError, ZenFiscalDocumentError):
+            raise PanelInputError("O XML não está disponível ou não passou na conferência do arquivo local.") from None
 
     def _prepare(self, payload):
         if not isinstance(payload, dict):

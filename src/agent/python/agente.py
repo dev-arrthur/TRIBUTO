@@ -23,7 +23,7 @@ from uuid import UUID, uuid4
 
 from windows_agent import AlreadyRunning, SecretStore, SetupError, scheduled_task, secret_key, single_instance, state_directory, write_json
 
-VERSION = "python-1.4.2"
+VERSION = "python-1.4.3"
 BASE = Path(__file__).resolve().parent
 HEARTBEAT = "/v1/agent/heartbeat"
 ACTIVATE = "/v1/agent/activate"
@@ -545,7 +545,7 @@ def run_agent(package, directory, store, config_path, open_browser):
             central = Central(package["apiBaseUrl"])
             supervisor = Supervisor(central, directory, store, config_path, profile)
             controller = PanelController(package, directory, store, config_path,
-                                         supervisor.runtime_status, supervisor.settings_saved)
+                                         supervisor.runtime_status, supervisor.settings_saved, central.call)
             # A panel save can update both the credentials and the config file.
             supervisor.config_lock = controller.lock
             panel = start_panel(controller, panel_directory, open_browser=open_browser)

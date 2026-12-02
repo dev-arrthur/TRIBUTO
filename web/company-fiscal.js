@@ -125,6 +125,29 @@ function listPager(host, result, page, go) {
   host.append(controls);
 }
 
+function downloadNoteSheet(sheet, doc, company) {
+  // sheet contains only application-created elements and textContent from this document.
+  const html = `<!doctype html><html lang="pt-BR"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Ficha de conferência fiscal · Central Maximum</title>
+<style>
+body{max-width:48rem;margin:2rem auto;padding:0 1.25rem;font:1rem/1.5 system-ui,sans-serif;color:#192939}
+header{border-bottom:3px solid #175687}h1,h2,h3,p{margin:.35rem 0}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.75rem 1.25rem}
+dl div{border-top:1px solid #c7d3df;padding:.55rem 0;break-inside:avoid}
+dt{color:#465967;font-size:.85rem}dd{margin:0;font-weight:600}article{overflow-wrap:anywhere}
+@media print{body{max-width:none;margin:0;padding:0}}
+</style><body>${sheet.outerHTML}</body></html>`;
+  const filename = ['Ficha', doc.source, company.cnpj || company.document, doc.number || doc.documentKey || doc.id]
+    .filter(Boolean).join('-').replace(/[^A-Za-z0-9_-]/g, '_') + '.html';
+  const url = URL.createObjectURL(new Blob([html], {type: 'text/html;charset=utf-8'}));
+  const anchor = link('Baixar ficha', url);
+  anchor.download = filename;
+  document.body.append(anchor);
+  try { anchor.click(); } finally { anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+
 export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, noteKey, initialSnapshot, onDocumentsReady, request, tabUrl, changeUrl, profileUrl, admin = false, onSessionExpired, embedded = false }) {
   const controller = new AbortController();
   const api = '/fiscal/companies/' + encodeURIComponent(key);
@@ -157,6 +180,18 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, not
   let serial = 0;
   let snapshot;
   let accessController;
+  let currentNoteSheet, printCopy;
+  function finishPrinting() { printCopy?.remove(); printCopy = null; }
+  const view = document.defaultView;
+  view?.addEventListener('beforeprint', () => {
+    if (!dialog.open || !currentNoteSheet) return;
+    finishPrinting();
+    printCopy = currentNoteSheet.cloneNode(true);
+    printCopy.classList.add('fiscal-note-print');
+    document.body.append(printCopy);
+  }, {signal: controller.signal});
+  view?.addEventListener('afterprint', finishPrinting, {signal: controller.signal});
+  controller.signal.addEventListener('abort', finishPrinting, {once: true});
   controller.signal.addEventListener('abort', () => accessController?.abort(), { once: true });
 
   function showError(target, error, retry) {
@@ -253,10 +288,16 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, not
   }
 
   function showDocument(doc) {
+    const sheet = currentNoteSheet = el('article', null, 'fiscal-note-sheet');
     const head = el('header');
-    head.append(el('h2', sourceNames[doc.source] + (doc.number ? ' nº ' + doc.number : '')), button('Fechar', () => dialog.close()));
+    head.append(el('p', 'Central Maximum · Ficha de conferência'), el('h2', sourceNames[doc.source] + (doc.number ? ' nº ' + doc.number : '')));
+    const toolbar = el('div', null, 'fiscal-company-actions fiscal-note-actions');
+    toolbar.append(button('Imprimir / salvar PDF', () => view.print()), button('Baixar ficha (HTML)', () => downloadNoteSheet(sheet, doc, snapshot.company)),
+      button('Fechar', () => dialog.close()));
     const info = el('dl', null, 'fiscal-company-details');
     pair(info, 'Empresa consultada', snapshot.company.name);
+    const registration = snapshot.company.cnpj || snapshot.company.document;
+    if (registration) pair(info, 'Inscrição da empresa', documentLabel(registration));
     if (doc.eventOnly) pair(info, 'Dados disponíveis', 'Somente evento recebido');
     pair(info, 'Papel da empresa', roleNames[doc.role] || 'Sem informação');
     pair(info, 'Situação', noteStatuses[doc.status] || 'Sem informação');
@@ -288,11 +329,15 @@ export function mountCompanyFiscal(root, { key, tab, period: startingPeriod, not
       catch { notice.textContent = 'Selecione e copie a chave exibida acima.'; }
     }));
     if (doc.source === 'NFSE' && /^\d{50}$/.test(doc.documentKey || '')) actions.append(external('Consulta pública de NFS-e ↗', publicLookup));
-    keyBox.append(actions, notice);
+    sheet.append(head, info, keyBox);
+    const xmlInfo = el('p', null, 'fiscal-note-xml');
+    if (doc.integrations?.some(item => item.provider === 'zen_legacy')) {
+      xmlInfo.textContent = 'Para baixar um XML arquivado no servidor, abra “XMLs das notas fiscais” no painel local do agente ZEN antigo e procure pelo CNPJ, modelo e competência.';
+    }
     const events = el('section', null, 'fiscal-company-events');
     const eventRows = el('div', null, 'fiscal-company-results');
     events.append(el('h3', 'Histórico do documento'), eventRows);
-    dialog.replaceChildren(head, info, keyBox, events);
+    dialog.replaceChildren(toolbar, sheet, actions, notice, ...(xmlInfo.textContent ? [xmlInfo] : []), events);
     dialog.showModal();
     const labels = { issued: 'Emissão', cancelled: 'Cancelamento', substituted: 'Substituição', unverified: 'Evento a conferir' };
     let eventSerial = 0;

@@ -135,6 +135,25 @@ class PythonQuestor(unittest.TestCase):
         self.assertEqual(self.run_sync()["added"],2)
         self.assertEqual(len(self.central.receipts),4)
 
+    def test_manual_desktop_sync_rechecks_scope_then_repolls_after_recent_receipt(self):
+        self.assertEqual(self.run_sync()["delivered"], 2)
+        self.assertEqual(self.run_sync()["added"], 0)
+        self.central.job.update(syncRequested=True, manualWindowUntil="2026-12-02T18:00:00.000Z")
+        original = self.central.request
+        seen = []
+        def revoked(path, method="GET", body=None):
+            seen.append(path)
+            if "companyCnpj=" in path:
+                return {"jobs":[]}
+            return original(path, method, body)
+        self.central.request = revoked
+        self.assertEqual(self.run_sync()["added"], 0)
+        self.assertTrue(any("companyCnpj=" in path for path in seen))
+        self.central.request = original
+        self.assertEqual(self.run_sync()["delivered"], 2)
+        self.central.job.pop("syncRequested")
+        self.assertEqual(self.run_sync()["added"], 0)
+
     def test_scope_changed_anchor_and_source_schema(self):
         adapter = Desktop(self.fixture.config["desktop"],self.fixture.env)
         first = adapter.read_page(BASE_JOB)

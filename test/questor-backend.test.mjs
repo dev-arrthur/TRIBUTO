@@ -369,3 +369,26 @@ test('CT-e exige vínculo fiscal identificado e mantém os papéis para a ficha 
     assert.equal(db.events.size,2);
   }
 });
+
+test('Desktop abre a janela avulsa somente para a instalação compatível, empresa e modelo vinculados', async () => {
+  const db = new Database(), provider = 'desktop';
+  db.agent.profile = db.agent.installationProfile = provider;
+  db.client.invoiceSchedule = db.client.serviceInvoiceSchedule = {period:'night',time:'19:00'};
+  const assignedJobs = db.agent.assignments.map(job => ({...job,enabled:true}));
+  const poll = async () => Object.fromEntries((await db.store.jobs(db.agent,{assignedJobs,provider})).map(job => [job.source,job]));
+  const row = {company_cnpj:cnpj,client_id:company.id,source:'NFE',requested_at:db.now,prior_sequence:'1',
+    window_minutes:60,pages:0,finished:0,agent_version:'python-1.4.2'};
+  db.manualRequests = [row];
+  assert.equal((await poll()).NFE.inCollectionWindow,false);
+  row.agent_version = 'python-1.4.3';
+  const jobs = await poll();
+  assert.equal(jobs.NFE.syncRequested,true);
+  assert.equal(jobs.NFSE.inCollectionWindow,false);
+  row.pages = 1;
+  assert.equal((await poll()).NFE.syncRequested,false);
+  row.finished = 1;
+  assert.equal((await poll()).NFE.inCollectionWindow,false);
+  row.finished = 0;
+  db.agent.assignments = db.agent.assignments.filter(job => job.source !== 'NFE');
+  assert.equal((await poll()).NFE,undefined);
+});

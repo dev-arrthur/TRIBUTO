@@ -89,7 +89,7 @@ const questor = new QuestorStore({ platformStore, clients });
 await questor.initialize();
 const secureCookies = process.env.COOKIE_SECURE !== 'false';
 const accessAdmin = createClientAccessAdminRouter({ accessStore, clientStore: clients });
-const clientAdmin = createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore });
+const clientAdmin = createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore, questor, adnCollection, gobCollection });
 const clientPortal = createClientPortalRouter({ accessStore, clientStore: clients, secureCookies, workspaceStore });
 const smtpStore = new SmtpMySqlStore(platformStore);
 await smtpStore.initialize();

@@ -44,6 +44,12 @@ Na versão **python-1.4.2**, o coletor consulta a posição seguinte a cada pág
 
 Uma página inteira com divergências de escopo só pode ser ultrapassada quando todos os registros identificam explicitamente o CNPJ consultado e estão no período solicitado. O cursor mantém referências por hash e o intervalo de revisão. Uma segunda página assim exige a conferência do filtro na origem se ainda não houve uma nota válida entre elas. Quando a resposta não comprova a seleção da empresa, a paginação permanece no ponto anterior. Nos modelos que podem identificar o tomador ou intermediário só pelo XML, uma divergência interrompe a abertura de outros arquivos igualmente sem vínculo comprovado na mesma página.
 
+### Consultar pela aba Empresas e conferir uma nota
+
+Na lista **Empresas & Clientes**, o administrador pode abrir **Consulta fiscal** na empresa e selecionar **Consultar todos agora**. Confira o resultado de cada item e acompanhe os recebimentos na ficha do Fiscal. Para um modelo vinculado ao Questor Desktop/nWeb, a consulta avulsa exige o agente Python 1.4.3 ou superior conectado e a programação do modelo habilitada. Se o mesmo CNPJ e modelo também estiverem vinculados ao ZEN antigo, o pedido segue pelo ZEN.
+
+Em **Fiscal → Notas Fiscais**, abra uma nota para visualizar a ficha com os dados recebidos. A ficha pode ser baixada para consulta offline ou impressa em PDF pelo navegador. Para baixar o XML arquivado pelo ZEN antigo, abra **Iniciar.cmd → XMLs das notas fiscais** no servidor do agente 1.4.3 ou superior, com conexão à Central. Pesquise pelo CNPJ, modelo e competência. O painel verifica o vínculo do agente antes de liberar o arquivo.
+
 ## 1. Descobrir a instalação real do Desktop
 
 A primeira coleta depende da homologação das rotinas fiscais do nWeb no servidor do escritório. A cobertura de notas depende dos modelos, filtros e períodos disponíveis nessas rotinas. O agente envia metadados por HTTPS à Central e preserva os arquivos fiscais no sistema de origem.

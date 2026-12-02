@@ -117,6 +117,26 @@
         </div>
         <footer class="monitor-footer"><span id="updatedAt"></span><button id="refresh" type="button" class="text-button">Atualizar</button></footer>
       </aside>
+      <section id="xmlBrowser" class="card xml-browser" aria-labelledby="xmlTitle" hidden>
+        <header class="card-head"><h2 id="xmlTitle">XMLs das notas fiscais</h2><p>Consulte os arquivos originais arquivados neste servidor.</p></header>
+        <form id="xmlSearch" autocomplete="off">
+          <div class="field"><label for="xmlCompany">CNPJ da empresa</label><input id="xmlCompany" required inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00" spellcheck="false"></div>
+          <div class="field"><label for="xmlSource">Modelo</label><select id="xmlSource" required><option value="NFE">NF-e</option><option value="NFCE">NFC-e</option><option value="CTE">CT-e</option><option value="NFSE">NFS-e</option></select></div>
+          <div class="field"><label for="xmlMonth">Competência</label><input id="xmlMonth" type="month" required></div>
+          <button id="xmlSubmit" type="submit" class="primary">Buscar XMLs</button>
+        </form>
+        <div class="xml-results">
+          <p id="xmlStatus" role="status" aria-live="polite"></p>
+          <ul id="xmlFiles" aria-label="Arquivos encontrados"></ul>
+          <nav id="xmlPager" aria-label="Páginas de arquivos XML" hidden>
+            <button id="xmlPrevious" type="button">Anterior</button><span id="xmlPage"></span><button id="xmlNext" type="button">Próxima</button>
+          </nav>
+        </div>
+        <dialog id="xmlView" aria-labelledby="xmlViewTitle">
+          <header class="head-line"><h3 id="xmlViewTitle">XML da nota</h3><button id="xmlClose" type="button" autofocus>Fechar</button></header>
+          <pre id="xmlText" tabindex="0" aria-label="Conteúdo original em XML"></pre>
+        </dialog>
+      </section>
     </div>
   </main>
 </body>

@@ -94,20 +94,25 @@ export class AdnCollectionService {
     };
   }
 
-  async request(client, actorId) {
+  async request(client, actorId, { requireSchedule = false } = {}) {
     if (!this.certificates.configured) throw new ApiError(503, 'CLIENT_CERTIFICATE_UNAVAILABLE', 'Configure a chave do cofre no servidor.');
-    await this.platform.transaction(async connection => {
-      const [[company]] = await connection.execute('SELECT c.id ' + eligible + ' WHERE c.id=? AND c.cnpj=? AND ' + active + ' FOR UPDATE', [client.id, client.cnpj ?? '']);
+    return this.platform.transaction(async connection => {
+      const [[company]] = await connection.execute(`SELECT c.id, JSON_UNQUOTE(JSON_EXTRACT(qp.detail_json,'$.serviceInvoiceSchedule.period')) AS service_period
+        ${eligible} WHERE c.id=? AND c.cnpj=? AND ${active} FOR UPDATE`, [client.id, client.cnpj ?? '']);
       if (!company) throw new ApiError(409, 'ADN_NOT_CONFIGURED', 'A coleta exige empresa ativa com CNPJ e certificado A1 vigente.');
       await assertVisibilityMember(connection, client.id, actorId);
+      if (requireSchedule && !['day', 'night'].includes(company.service_period)) {
+        throw new ApiError(409, 'ADN_SCHEDULE_DISABLED', 'Ative a programação de NFS-e no cadastro da empresa.');
+      }
       await connection.execute(`INSERT INTO platform_adn_collections (client_id,state,available_at)
         VALUES (?,'idle',UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE client_id=VALUES(client_id)`, [client.id]);
       const [[job]] = await connection.execute(`SELECT state,available_at>UTC_TIMESTAMP(3) AS cooling
         FROM platform_adn_collections WHERE client_id=? FOR UPDATE`, [client.id]);
-      if (['queued', 'running'].includes(job.state)) return;
+      if (['queued', 'running'].includes(job.state)) return { queued: false };
       if (job.cooling) throw new ApiError(429, 'ADN_COOLDOWN', 'Aguarde o intervalo entre consultas exibido no painel.');
       await connection.execute(`UPDATE platform_adn_collections SET state='queued',available_at=UTC_TIMESTAMP(3),last_error=NULL WHERE client_id=?`, [client.id]);
       await this.platform.insertAudit(connection, 'fiscal.adn.request', actorId, client.id);
+      return { queued: true };
     });
   }
 

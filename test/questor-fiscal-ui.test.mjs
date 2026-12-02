@@ -90,6 +90,15 @@ test('NFS-e municipal mostra a origem e o histórico sem converter a referência
   assert.ok(dialogNodes.some(n => n.tag === 'span' && n.textContent === 'Questor ZEN antigo'));
   assert.ok(dialogNodes.some(n => n.textContent === 'Chave nacional não disponibilizada pela origem'));
   assert.ok(!dialogNodes.some(n => n.textContent === reference || n.textContent === 'Copiar chave'));
+  const sheet = dialogNodes.find(n => n.tag === 'article' && n.className === 'fiscal-note-sheet');
+  const fields = [...sheet.walk()];
+  assert.ok(fields.some(n => n.textContent === 'NFS-e nº 18'));
+  assert.ok(fields.some(n => n.textContent === 'Central Maximum · Ficha de conferência'));
+  assert.ok(fields.some(n => n.textContent === '12.345.678/0001-20'));
+  assert.ok(!fields.some(n => n.tag === 'a' || n.tag === 'button'));
+  assert.ok(dialogNodes.some(n => n.textContent === 'Baixar ficha (HTML)'));
+  assert.ok(dialogNodes.some(n => n.textContent === 'Imprimir / salvar PDF'));
+  assert.ok(dialogNodes.some(n => n.textContent.includes?.('XMLs das notas fiscais')));
 });
 
 test('CT-e exibe os participantes documentados e filtra pelo tomador do frete', async t => {

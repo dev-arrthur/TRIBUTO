@@ -2,6 +2,8 @@ import { visibleIdentity, listVisibility, readVisibility, saveVisibility } from 
 import { handleTechClientApp, requireClientAppManager } from './tech-admin.mjs';
 import { assignmentOptions, directoryPermissions, listDirectory, requireDirectoryClient, requireDirectoryPermission, responsibleSelection, saveAssignments } from './directory-admin.mjs';
 import { certificateRequests } from './certificate-requests.mjs';
+import { canReadFiscalClient } from './fiscal-reader.mjs';
+import { requestCompanyFiscalSync } from './fiscal-sync.mjs';
 import { handleClientConsultations } from './followups.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
@@ -23,7 +25,7 @@ function requireProfileFieldAccess(user, input) {
   }
 }
 
-export function createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore }) {
+export function createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore, questor, adnCollection, gobCollection }) {
   const a1 = certificateRequests(clients, certificates);
   async function withCertificate(client) {
     return { ...client, certificate: await certificates.status(client.id) };
@@ -62,6 +64,22 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
       requireDirectoryPermission(user, 'read');
       const { method } = req;
       try {
+        const fiscalSync = /^\/clients\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\/fiscal-sync$/i.exec(route);
+        if (fiscalSync) {
+          requireAdmin(user);
+          if (method !== 'POST') throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Use POST para solicitar uma consulta fiscal.');
+          const input = await readBody(req, 1024);
+          if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length || new URL(req.url, 'http://localhost').search) {
+            throw new ApiError(400, 'FISCAL_SYNC_INPUT', 'A solicitação utiliza a empresa selecionada.');
+          }
+          const client = await requireDirectoryClient(clients, user, await clients.get(fiscalSync[1].toLowerCase()));
+          if (!canReadFiscalClient(user, client)) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
+          if (client.type !== 'pj' || !client.active || !/^\d{14}$/.test(client.cnpj || '')) {
+            throw new ApiError(409, 'FISCAL_SYNC_INELIGIBLE', 'Escolha uma empresa ativa com CNPJ numérico.');
+          }
+          const result = await requestCompanyFiscalSync(client, user, { questor, adnCollection, gobCollection }, logger);
+          return send(res, 200, result);
+        }
         if (route === '/clients/imports/s3d' && method === 'POST') {
           requireAdmin(user);
           requireDirectoryPermission(user, 'create');

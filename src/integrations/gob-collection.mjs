@@ -143,7 +143,7 @@ export class GobCollectionService {
       collection: { status: status.status, lastAttemptAt: status.lastAttemptAt || null,
         lastCompletedAt: status.lastCompletedAt, lastError: status.lastError || status.errorCode || null } };
   }
-  async request(client, { reason = 'manual', actorId } = {}) {
+  async request(client, { reason = 'manual', actorId, requireSchedule = false } = {}) {
     validateCompany(this.configured, client);
     const config = normalizeGobSchedule(client.gobSchedule);
     if (reason === 'open' && (!config.enabled || !config.onOpen)) return { queued: false };
@@ -153,7 +153,7 @@ export class GobCollectionService {
     const elapsed = this.clock().getTime() - lastAttempt;
     if (reason === 'open' && Number.isFinite(lastAttempt) && elapsed < HOUR) return { queued: false };
     if (reason === 'manual' && Number.isFinite(lastAttempt) && elapsed < 60_000) throw new ApiError(429, 'GOB_COLLECTION_COOLDOWN', 'Aguarde um minuto entre solicitações de coleta.');
-    return this.store.enqueue(client, { reason, actorId, force: true });
+    return this.store.enqueue(client, { reason, actorId, force: true, requireSchedule });
   }
   async schedule() {
     if (!this.configured || this.stopped) return;
