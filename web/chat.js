@@ -230,7 +230,8 @@ async function refreshSummary(state) {
     state.roomLookup.set(id, {
       ...(known || { id, name: person.name, kind: 'direct', unread: 0 }),
       online: person.online,
-      tenureYears: person.tenureYears ?? known?.tenureYears
+      tenureYears: person.tenureYears ?? known?.tenureYears,
+      nameBadges: person.nameBadges ?? known?.nameBadges
     });
   }
   if (state.room) {
@@ -238,9 +239,7 @@ async function refreshSummary(state) {
     const room = state.roomLookup.get(previous.id);
     if (room) {
       state.room = room;
-      if (previous.name !== room.name || previous.tenureYears !== room.tenureYears) {
-        renderRoomName(state.refs.title, room);
-      }
+      renderRoomName(state.refs.title, room);
       if (canReviseRoom(previous) !== canReviseRoom(room)) {
         if (!canReviseRoom(room)) closeMutation(state, false);
         if (state.historyReady) renderMessages(state);
@@ -280,7 +279,7 @@ function conversationVisible(state) {
 
 function renderRoomName(label, room) {
   label.replaceChildren();
-  appendPersonName(label, room.name, room.kind === 'direct' ? room.tenureYears : undefined);
+  appendPersonName(label, room.name, room.kind === 'direct' ? room.tenureYears : undefined, undefined, room.nameBadges);
 }
 
 function renderRoomList(state) {
@@ -461,7 +460,8 @@ function messageElement(state, message) {
   time.dateTime = message.createdAt;
   const name = el('strong');
   const tenureYears = message.sender.tenureYears ?? (sentByMe ? state.session.user.tenureYears : undefined);
-  appendPersonName(name, sentByMe ? 'Você' : message.sender.name, tenureYears, message.sender.id);
+  const nameBadges = message.sender.nameBadges ?? (sentByMe ? state.session.user.nameBadges : undefined);
+  appendPersonName(name, sentByMe ? 'Você' : message.sender.name, tenureYears, message.sender.id, nameBadges);
   meta.append(name, time);
   const body = el('div', 'chat-bubble');
   if (message.deletedAt) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import { sha256 } from '../src/api/validation.mjs';
-import { manageBadges, profileBadges } from '../src/maxhub/badges.mjs';
+import { attachNameBadges, manageBadges, profileBadges } from '../src/maxhub/badges.mjs';
 import { createMaxHubCoreRouter } from '../src/maxhub/core-routes.mjs';
 import { MaxHubCoreStore } from '../src/maxhub/core-store.mjs';
 import { createPlatformRouter } from '../src/platform/routes.mjs';
@@ -14,7 +14,7 @@ const member = {_id:userId, role:'member', active:true};
 function fixture() {
   const db = { points:1000, overrides:new Map(), audit:[] };
   db.connection = {execute:async (sql, [id, badge, decision]) => {
-    if (sql.startsWith('SELECT u.id, e.admission_date')) return [id === userId ? [{id, admission_date:db.admission}] : []];
+    if (sql.startsWith('SELECT u.id, e.admission_date')) return [id === userId ? [{id, admission_date:db.admission, birth_month_day:db.birthday}] : []];
     assert.equal(id, userId);
     if (sql.startsWith('SELECT COALESCE(SUM(points)')) return [[{earned:db.points}]];
     if (sql.startsWith('SELECT badge_id')) return [[...db.overrides].map(([badge_id, decision]) => ({badge_id, decision}))];
@@ -41,7 +41,7 @@ test('emblemas de tempo são independentes e podem ser atribuídos manualmente a
   const change = (id, assigned) => manageBadges(db, userId, admin, {id, assigned});
   const profile = () => profileBadges(db.connection, userId, db.points);
   const initial = await manageBadges(db, userId, admin);
-  const years = Array.from({length:16}, (_, i) => i + 1);
+  const years = Array.from({length:20}, (_, i) => i + 1);
   assert.deepEqual(initial.badges.filter(badge=>badge.years).map(badge=>badge.years),years);
   for (const badge of initial.badges.filter(badge=>badge.years)) {
     assert.equal(badge.id, `tenure-${badge.years}`);
@@ -58,7 +58,7 @@ test('emblemas de tempo são independentes e podem ser atribuídos manualmente a
   assert.ok(visible.every(badge=>!('override' in badge)));
   assert.deepEqual(db.audit.map(([action])=>action),['maxhub.badge.grant','maxhub.badge.grant','maxhub.badge.revoke']);
   await assert.rejects(manageBadges(db,userId,admin,{id:'unknown',assigned:true}),{status:400});
-  await assert.rejects(manageBadges(db,userId,admin,{id:'tenure-17',assigned:true}),{status:400});
+  await assert.rejects(manageBadges(db,userId,admin,{id:'tenure-21',assigned:true}),{status:400});
   await assert.rejects(manageBadges(db,admin._id,admin),{status:404});
 });
 
@@ -105,8 +105,8 @@ test('rotas de emblemas exigem administrador e CSRF para PUT e DELETE', async t 
   for (const [method,assigned] of [['PUT',true],['DELETE',false]]) {
     assert.equal((await request(method,sessions[1])).status,403);
     assert.equal((await request(method,sessions[0],'')).status,403);
-    for (let year = 1; year <= 16; year++) {
-      const badgeId = `tenure-${year}`;
+    const tenureIds = Array.from({length:20}, (_, i) => 'tenure-' + (i + 1));
+    for (const badgeId of [...tenureIds, 'birthday']) {
       const result = await request(method,sessions[0],sessions[0].csrfToken,badgeId);
       assert.equal(result.status,200);
       assert.equal((await result.json()).badges.find(badge=>badge.id===badgeId).assigned,assigned);
@@ -142,13 +142,14 @@ test('emblemas de tempo surgem no aniversário em São Paulo e a remoção de um
 test('perfil próprio, perfil da equipe e administrador exibem os mesmos marcos e exceções', async () => {
   const db = fixture();
   db.admission = '2024-12-01';
+  db.birthday = '12-02';
   const clock = () => new Date('2026-12-02T12:00:00Z');
   db.pool = {execute:(sql, args) => {
-    if (sql.includes('FROM platform_users')) return [[{name:'Pessoa', admission_date:db.admission, earned:db.points}]];
+    if (sql.includes('FROM platform_users')) return [[{name:'Pessoa', admission_date:db.admission, birth_month_day:db.birthday, earned:db.points}]];
     return db.connection.execute(sql, args);
   }};
   const core = new MaxHubCoreStore(db, {clock});
-  await core.manageBadges(userId, admin, {id:'tenure-15',assigned:true});
+  await core.manageBadges(userId, admin, {id:'tenure-20',assigned:true});
   await core.manageBadges(userId, admin, {id:'tenure-2',assigned:false});
   await core.manageBadges(userId, admin, {id:'welcome',assigned:false});
   core.shop.snapshot = async () => ({wallet:{earned:db.points,balance:0}});
@@ -158,8 +159,59 @@ test('perfil próprio, perfil da equipe e administrador exibem os mesmos marcos 
   const managed = await core.manageBadges(userId,admin);
   assert.deepEqual(mine.badges,team.badges);
   assert.deepEqual(mine.badges.map(badge=>badge.id),managed.badges.filter(badge=>badge.assigned).map(badge=>badge.id));
-  assert.deepEqual(mine.badges.map(badge=>badge.id),['active-participant','tenure-1','tenure-15']);
+  assert.deepEqual(mine.badges.map(badge=>badge.id),['active-participant','tenure-1','tenure-20','birthday']);
+  assert.deepEqual(mine.nameBadges, [
+    {id:'tenure-20', label:'20 Anos', imageUrl:'/assets/badges/tenure-20.webp?v=2', years:20},
+    {id:'birthday', label:'Aniversariante', imageUrl:'/assets/badges/birthday.webp'},
+  ]);
+  assert.deepEqual(team.nameBadges, mine.nameBadges);
+  assert.deepEqual(managed.nameBadges, mine.nameBadges);
+  const changed = await core.manageBadges(userId, admin, {id:'tenure-20',assigned:false});
+  assert.deepEqual(changed.nameBadges.map(badge=>badge.id),['tenure-1','birthday']);
+  assert.equal('birth_month_day' in team, false);
   assert.equal(mine.tenureYears,2);
-  assert.equal(mine.managedTenureThrough,16);
+  assert.equal(mine.managedTenureThrough,20);
   assert.equal(team.managedTenureThrough,mine.managedTenureThrough);
+});
+
+test('Aniversariante segue o dia em São Paulo e respeita as decisões manuais do administrador', async () => {
+  const db = fixture();
+  db.birthday = '12-02';
+  const read = async (iso, assigned) => {
+    const change = assigned === undefined ? null : {id:'birthday', assigned};
+    const {badges} = await manageBadges(db, userId, admin, change, new Date(iso));
+    return badges.find(item => item.id === 'birthday');
+  };
+  assert.equal((await read('2026-12-02T02:59:59Z')).assigned,false);
+  assert.equal((await read('2026-12-02T03:00:00Z')).automatic,true);
+  assert.equal((await read('2026-12-03T02:59:59Z')).assigned,true);
+  assert.equal((await read('2026-12-03T03:00:00Z')).assigned,false);
+  assert.equal((await read('2026-12-02T04:00:00Z',false)).override,'revoked');
+  assert.equal((await read('2026-12-02T05:00:00Z')).assigned,false);
+  assert.equal((await read('2026-12-02T06:00:00Z',true)).override,null);
+  db.birthday = null;
+  assert.equal((await read('2026-12-02T06:00:00Z',true)).override,'granted');
+  assert.equal((await read('2026-12-05T06:00:00Z',false)).assigned,false);
+});
+
+test('nomes em lote usam só o maior marco concedido e o aniversário vigente de cada pessoa', async () => {
+  let calls = 0;
+  const connection = { execute:async (sql, ids) => {
+    calls++;
+    assert.match(sql,/LEFT JOIN platform_maxhub_badge_overrides/);
+    assert.deepEqual(ids,['first','second','missing']);
+    return [[
+      {id:'first', admission_date:'2006-12-02', birth_month_day:'12-02', badge_id:'tenure-20', decision:'revoked'},
+      {id:'first', admission_date:'2006-12-02', birth_month_day:'12-02', badge_id:'birthday', decision:'revoked'},
+      {id:'second', admission_date:null, birth_month_day:null, badge_id:'birthday', decision:'granted'},
+      {id:'second', admission_date:null, birth_month_day:null, badge_id:'tenure-17', decision:'granted'},
+    ]];
+  }};
+  const people = [{id:'first'},{_id:'second'},{id:'first'},{id:'missing'},null,{}];
+  await attachNameBadges(connection, people, new Date('2026-12-02T12:00:00Z'));
+  assert.deepEqual(people.map(person=>person?.nameBadges.map(item=>item.id)),[
+    ['tenure-19'],['tenure-17','birthday'],['tenure-19'],[],undefined,[],
+  ]);
+  await attachNameBadges(connection, []);
+  assert.equal(calls,1);
 });

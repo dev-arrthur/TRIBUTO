@@ -1,3 +1,5 @@
+import { appendPersonName, personOptionLabel } from './person-name.js';
+
 const frequencies = { none: 'Sem recorrência', weekly: 'Semanal', fortnightly: 'Quinzenal', monthly: 'Mensal' };
 const statuses = { scheduled: 'Agendada', completed: 'Concluída', cancelled: 'Cancelada' };
 const api = '/people/meetings';
@@ -106,6 +108,14 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
   const personal = !oversight;
   const otherPerson = item => item.organizer.id === userId ? item.participant : item.organizer;
   const caption = item => personal ? otherPerson(item).name : item.organizer.name + ' e ' + item.participant.name;
+  function meetingNames(target, item, both = !personal) {
+    const participants = both ? [item.organizer, item.participant] : [otherPerson(item)];
+    for (const [index, participant] of participants.entries()) {
+      if (index) target.append(' e ');
+      appendPersonName(target, participant.name, participant.tenureYears, undefined, participant.nameBadges);
+    }
+    return target;
+  }
   const pending = message => {
     const notice = ui('[data-notice]');
     notice.textContent = message; notice.hidden = !message;
@@ -140,7 +150,7 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
   function updateOptions() {
     const names = new Map();
     for (const item of items) {
-      for (const entry of personal ? [otherPerson(item)] : [item.organizer, item.participant]) names.set(entry.id, entry.name);
+      for (const entry of personal ? [otherPerson(item)] : [item.organizer, item.participant]) names.set(entry.id, personOptionLabel(entry));
     }
     selectOptions(person.input, [['', 'Todos os colaboradores'], ...[...names].sort((a,b) => a[1].localeCompare(b[1], 'pt-BR'))], person.input.value);
     const categories = [...new Set(items.map(item => item.category).filter(Boolean))].sort((a,b) => a.localeCompare(b, 'pt-BR'));
@@ -165,7 +175,7 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
       const month = new Intl.DateTimeFormat('pt-BR', { month: 'short', timeZone: 'UTC' }).format(new Date(item.date + 'T12:00:00Z')).replace('.', '');
       calendar.append(el('small','', month), el('b','', item.date.slice(-2)));
       const name = el('span','meet-stack');
-      name.append(el('strong','',caption(item)), el('small','',timeRange(item)));
+      name.append(meetingNames(el('strong'), item), el('small','',timeRange(item)));
       button.append(calendar, name); next.append(button);
     }
     if (!upcomingItems.length) {
@@ -188,9 +198,9 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
     for (const title of personal ? ['Colaborador', 'Última reunião', 'Próxima reunião', 'Frequência'] : ['Participantes', 'Data e horário', 'Categoria', 'Situação']) header.append(el('th', '', title));
     const head = el('thead'); head.append(header); table.append(head);
     const body = el('tbody');
-    function row(label, open, cells) {
+    function row(item, open, cells) {
       const tr = el('tr');
-      const first = el('td'); const btn = action(label, open);
+      const first = el('td'); const btn = meetingNames(action('', open), item);
       btn.className = 'meet-link'; first.append(btn); tr.append(first);
       for (const cell of cells) tr.append(el('td', '', cell));
       body.append(tr);
@@ -206,9 +216,9 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
         group.sort(sortTime);
         const last = group.filter(item => item.status === 'completed').at(-1);
         const future = group.find(item => upcoming(item, now));
-        row(caption(group[0]), () => viewHistory(otherPerson(group[0])), [last ? dateTime(last) : '—', future ? dateTime(future) : '—', frequencies[(future || group.at(-1)).frequency]]);
+        row(group[0], () => viewHistory(otherPerson(group[0])), [last ? dateTime(last) : '—', future ? dateTime(future) : '—', frequencies[(future || group.at(-1)).frequency]]);
       }
-    } else for (const item of [...visible].sort(sortTime).reverse()) row(caption(item), () => viewMeeting(item), [dateTime(item), item.category || '—', statuses[item.status]]);
+    } else for (const item of [...visible].sort(sortTime).reverse()) row(item, () => viewMeeting(item), [dateTime(item), item.category || '—', statuses[item.status]]);
     table.append(body); const wrap = el('div','meet-table-wrap'); wrap.append(table); list.append(wrap);
   }
   function manageModule() {
@@ -249,7 +259,7 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
       const query = search.input.value.trim().toLocaleLowerCase('pt-BR');
       const matches = people.filter(who => [who.name, who.email, who.username].some(value => value?.toLocaleLowerCase('pt-BR').includes(query)));
       const options = matches.map(who => {
-        const label = [who.name, who.email || who.username, who.id === userId && 'Você', !who.active && 'Inativo'].filter(Boolean);
+        const label = [personOptionLabel(who), who.email || who.username, who.id === userId && 'Você', !who.active && 'Inativo'].filter(Boolean);
         return [who.id, label.join(' · ')];
       });
       selectOptions(owner.input, [['', options.length ? 'Selecione um colaborador' : 'Nenhum colaborador encontrado'], ...options], selected);
@@ -352,7 +362,7 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
   }
   function viewMeeting(item, who) {
     const content = openDialog('Detalhes da reunião');
-    content.append(el('strong','meet-subject', item.organizer.name + ' e ' + item.participant.name),
+    content.append(meetingNames(el('strong', 'meet-subject'), item, true),
       el('p','', dateTime(item)), el('p','meet-muted',[statuses[item.status], item.category, frequencies[item.frequency]].filter(Boolean).join(' · ')));
     if (personal) {
       const topics = el('ol','meet-topics'); for (const text of item.topics) topics.append(el('li','',text));
@@ -370,7 +380,9 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
   function confirmStatus(item, status, who) {
     const cancel = status === 'cancelled';
     const content = openDialog(cancel ? 'Cancelar reunião' : 'Finalizar reunião');
-    content.append(el('p','',caption(item) + ' · ' + dateTime(item)));
+    const summary = meetingNames(el('p'), item);
+    summary.append(' · ' + dateTime(item));
+    content.append(summary);
     if (item.seriesId) content.append(el('p','meet-muted', 'Esta alteração se aplica apenas ao encontro selecionado.'));
     const err = el('p','people-error'); err.setAttribute('role', 'alert');
     const footer = el('div','meet-actions');
@@ -436,7 +448,7 @@ export function mountMaxHubMeetings(root, { request, onAuthError, session, overs
     form.append(collaborator.wrap,empty,when,category.wrap,topics,frequency.wrap,count.wrap,errorBox,footer);
     refreshFormParticipants = () => {
       const available = colleagues.length > 0;
-      const choices = colleagues.map(who => [who.id, who.name + ' · ' + who.modules.join(', ')]);
+      const choices = colleagues.map(who => [who.id, personOptionLabel(who) + ' · ' + who.modules.join(', ')]);
       selectOptions(collaborator.input, [['', available ? 'Selecione um colaborador' : 'Nenhum colaborador disponível'], ...choices], collaborator.input.value);
       collaborator.input.disabled = !available;
       empty.hidden = available;

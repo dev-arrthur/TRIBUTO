@@ -170,9 +170,6 @@ export function matchesPlatformCsrf(session, value) {
 function requireCsrf(req, session) {
   if (!matchesPlatformCsrf(session, req.headers['x-csrf-token'])) fail(403, 'CSRF', 'Token de proteção inválido');
 }
-function sessionView(user, session, setupRequired = false) {
-  return { user: publicUser(user), permissions: permissionsFor(user), capabilities: capabilitiesFor(user), resourcePermissions: resourcePermissionsFor(user), csrfToken: session?.csrfToken ?? null, setupRequired };
-}
 function managedUser(user, viewer) {
   const profile = publicUser(user);
   return { ...profile, companyCnpjs: profile.companyCnpjs.filter(cnpj => canAccessCompany(viewer, cnpj)), admissionDate: user.admissionDate ?? null };
@@ -369,6 +366,11 @@ async function validateTaskAssignee(store, assigneeId, module, companyCnpj) {
 }
 
 export function createPlatformRouter({ store, agentPackages, agentManagement, agentMonitoring, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, maxhubObjectives, maxhubAssessments, clientAdmin, fiscalReader, gob, questor, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
+  async function sessionView(user, session, setupRequired = false) {
+    const person = publicUser(user);
+    if (person) await store.attachNameBadges?.([person]);
+    return { user: person, permissions: permissionsFor(user), capabilities: capabilitiesFor(user), resourcePermissions: resourcePermissionsFor(user), csrfToken: session?.csrfToken ?? null, setupRequired };
+  }
   function loginKey(req, address) { return sha256(`${req.socket.remoteAddress || 'unknown'}:${address}`); }
   async function startSession(res, user, rememberMe = false) {
     const token = newSecret();
@@ -385,7 +387,8 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
       const route = pathname.slice('/v1/platform'.length);
       if (req.method === 'GET' && route === '/session') {
         const auth = await authenticatePlatformRequest(store, req);
-        return send(res, 200, auth ? sessionView(auth.user, auth.session) : sessionView(null, null, Boolean(bootstrapTokenSha256 && await store.countUsers() === 0)));
+        const setupRequired = !auth && Boolean(bootstrapTokenSha256 && await store.countUsers() === 0);
+        return send(res, 200, await sessionView(auth?.user, auth?.session, setupRequired));
       }
       if (req.method === 'POST' && route === '/setup') {
         if (!bootstrapTokenSha256 || await store.countUsers() !== 0) fail(409, 'SETUP_COMPLETE', 'Configuração inicial indisponível');
@@ -570,8 +573,9 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         if (req.method === 'GET') {
           const company = await store.getCompany(key);
           if (!company) fail(404, 'NOT_FOUND', 'Empresa não cadastrada');
-          const members = (await store.listUsers({ companyCnpj: key })).filter(person => person.role === 'member').map(person => ({
+          const members = (await store.listUsers({ companyCnpj: key, includeNameBadges: true })).filter(person => person.role === 'member').map(person => ({
             id: person._id, name: person.name, email: person.email, active: person.active, tenureYears: person.tenureYears ?? 0,
+            nameBadges: person.nameBadges ?? [],
             hasAccess: canAccessCompany(person, key), hasExplicitAccess: person.companyCnpjs?.includes(key) ?? false,
             companyAccessMode: person.companyAccessMode ?? 'selected',
           }));
@@ -615,7 +619,7 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
       }
       if (req.method === 'GET' && route === '/users') {
         requireAdmin(user);
-        return send(res, 200, { users: (await store.listUsers()).map(person => managedUser(person, user)) });
+        return send(res, 200, { users: (await store.listUsers({ includeNameBadges: true })).map(person => managedUser(person, user)) });
       }
       if (req.method === 'POST' && route === '/users') {
         requireAdmin(user);
@@ -636,13 +640,16 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         const member = { _id: randomUUID(), name, email: address, username, profile, moduleGrants, resourceGrants, companyCnpjs, companyAccessMode,
           passwordHash, role, active: hasLoginCredentials({ email: address, username, passwordHash }), createdAt: new Date() };
         const savedUsername = await store.createUser(member, user._id);
-        return send(res, 201, { user: managedUser({ ...member, username: savedUsername, admissionDate: profile?.admissionDate }, user) });
+        const created = managedUser({ ...member, username: savedUsername, admissionDate: profile?.admissionDate }, user);
+        await store.attachNameBadges?.([created]);
+        return send(res, 201, { user: created });
       }
       const userMatch = /^\/users\/([a-f0-9-]{36})$/.exec(route);
       if (req.method === 'GET' && userMatch) {
         requireAdmin(user);
         const target = await store.findUserById(userMatch[1]);
         if (!target) fail(404, 'NOT_FOUND', 'Usuário não encontrado');
+        await store.attachNameBadges?.([target]);
         return send(res, 200, { user: managedUser(target, user), profile: await store.getUserProfile(target._id) });
       }
       if (req.method === 'PATCH' && userMatch) {
@@ -676,6 +683,7 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         const updated = await store.updateUser(target._id, changes, user, { expectedCompanyAccess: expected });
         if (!updated) fail(404, 'NOT_FOUND', 'Usuário não encontrado');
         await store.audit('user.update', user._id, target._id, { fields: Object.keys(changes) });
+        await store.attachNameBadges?.([updated]);
         return send(res, 200, {
           user: managedUser(updated, user),
           ...(target._id === user._id ? { permissions: permissionsFor(updated), capabilities: capabilitiesFor(updated), resourcePermissions: resourcePermissionsFor(updated) } : {}),
@@ -766,11 +774,11 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
           const page = pageNumber(url.searchParams, 'page', 1, 10_000);
           const [items, people] = await Promise.all([
             store.listWorkItems({ ...scope, limit: TASK_BOARD_PAGE_SIZE + 1, offset: (page - 1) * TASK_BOARD_PAGE_SIZE }),
-            page === 1 ? store.listUsers({ includeAvatars: module === 'marketing', companyCnpj }) : [],
+            page === 1 ? store.listUsers({ includeAvatars: module === 'marketing', includeNameBadges: true, companyCnpj }) : [],
           ]);
           const assignees = people.filter(person => canPerform(person, module, 'workItemRead')
-            && (!companyCnpj || canAccessCompany(person, companyCnpj))).map(({ _id: id, name, tenureYears = 0, hasAvatar }) =>
-              ({ id, name, tenureYears, ...(module === 'marketing' && hasAvatar ? { avatarUrl: `/v1/platform/maxhub/avatar/${id}` } : {}) }));
+            && (!companyCnpj || canAccessCompany(person, companyCnpj))).map(({ _id: id, name, tenureYears = 0, nameBadges, hasAvatar }) =>
+              ({ id, name, tenureYears, nameBadges: nameBadges ?? [], ...(module === 'marketing' && hasAvatar ? { avatarUrl: `/v1/platform/maxhub/avatar/${id}` } : {}) }));
           return send(res, 200, { items: await publicWorkItems(store, items.slice(0, TASK_BOARD_PAGE_SIZE)),
             ...(page === 1 ? { assignees } : {}), page, hasMore: items.length > TASK_BOARD_PAGE_SIZE });
         }

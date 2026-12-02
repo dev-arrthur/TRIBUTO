@@ -226,6 +226,7 @@ textarea.hub-input { resize: vertical; }
 .hub-feed-filter { width: auto; max-width: 100%; font-size: 12px; }
 .hub-post {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 13px;
   padding: clamp(14px, 2.2cqi, 24px);
   box-shadow: 0 4px 17px var(--portal-aura, #64203910);
@@ -238,17 +239,19 @@ textarea.hub-input { resize: vertical; }
 .hub-post-identity { display: flex; flex: 1 1 170px; gap: 10px; min-width: 0; align-items: center; }
 .hub-post-identity .hub-avatar { --hub-avatar-size: 40px; }
 .hub-post-name, .hub-comment-content, .hub-history-event { display: grid; min-width: 0; gap: 4px; }
-.hub-post-name strong, .hub-comment-identity strong { font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.hub-post-name, .hub-comment-content { grid-template-columns: minmax(0, 1fr); }
+.hub-post-name strong, .hub-comment-identity strong { min-width: 0; max-width: 100%; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
 .hub-post-name strong { font-size: 14px; }
 .hub-post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; min-width: 0; line-height: 1.4; }
 .hub-post time, .hub-history-event time, .hub-post-visibility { color: var(--muted); font-size: 11px; }
 .hub-post-kind, .hub-post-visibility, .hub-repost-info { display: inline-flex; width: fit-content; max-width: 100%; align-items: center; gap: 5px; overflow-wrap: anywhere; }
+.hub-repost-info > span { min-width: 0; }
 .hub-repost-info { color: var(--muted); font-size: 11px; font-weight: 650; }
 .hub-post-kind { padding: 5px 8px; border-radius: 999px; background: var(--hub-hover); color: var(--hub-accent); font-size: 11px; font-weight: 700; }
 .hub-post[data-kind="celebration"] .hub-post-kind { background: var(--hub-gold-soft); color: var(--hub-gold); }
 .hub-post-text, .hub-comment-content p { font-size: 13px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .hub-post-text { font-size: 14px; }
-.hub-post-mention { color: var(--hub-accent); font-weight: 700; }
+.hub-post-mention { display: inline-block; max-width: 100%; vertical-align: middle; color: var(--hub-accent); font-weight: 700; }
 .hub-post-media { display: grid; justify-items: center; min-width: 0; margin: 0; overflow: hidden; border: 1px solid var(--hub-edge); border-radius: 13px; background: var(--hub-floor); }
 .hub-post-image { display: block; max-width: 100%; max-height: min(510px, 65vh); object-fit: contain; }
 .hub-image-fallback { padding: 12px; color: var(--muted); font-size: 12px; }
@@ -280,10 +283,10 @@ textarea.hub-input { resize: vertical; }
 .hub-post-remove .bi { font-size: 14px; }
 .hub-post-confirm { padding: 8px; border: 1px solid var(--hub-edge); border-radius: 10px; background: var(--hub-floor); }
 .hub-post-confirm p { width: 100%; color: var(--hub-error); font-size: 12px; }
-.hub-comments, .hub-comments-panel, .hub-comments-body, .hub-comment-form, .hub-comment-list { display: grid; min-width: 0; gap: 9px; }
+.hub-comments, .hub-comments-panel, .hub-comments-body, .hub-comment-form, .hub-comment-list { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 9px; }
 .hub-comments { gap: 6px; }
 .hub-comments > .hub-status { margin-top: 2px; }
-.hub-comment { display: grid; gap: 7px; min-width: 0; }
+.hub-comment { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; min-width: 0; }
 .hub-comment-main { display: flex; align-items: start; gap: 8px; min-width: 0; }
 .hub-comment .hub-avatar { --hub-avatar-size: 30px; }
 .hub-comment-content { flex: 1 1 auto; gap: 2px; padding: 8px 10px 3px; border-radius: 12px; background: var(--hub-floor); }

@@ -3,6 +3,7 @@ import { ApiError } from '../api/validation.mjs';
 import { completedTenureYears } from '../platform/employment.mjs';
 import { grantLevel, LEVELS, MODULES } from '../platform/policy.mjs';
 import { revokeMaxcoin } from './points.mjs';
+import { attachNameBadges } from './badges.mjs';
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS platform_maxhub_feed (
@@ -151,6 +152,12 @@ function postView(row, mentions, firstComment, viewer) {
   };
 }
 
+function attachPostBadges(connection, posts) {
+  return attachNameBadges(connection, posts.flatMap(post => [
+    post.author, post.repostedBy, post.firstComment?.author, ...post.mentions,
+  ]));
+}
+
 async function includedMentions(connection, viewer, ids) {
   if (!ids.length) return new Map();
   const scope = accessScope(viewer);
@@ -182,7 +189,9 @@ async function createdPost(connection, viewer, id) {
   if (!row) return null;
   const mentions = await includedMentions(connection, viewer, [id]);
   const first = await firstComments(connection, viewer, [id]);
-  return postView(row, mentions.get(id) || [], first.get(id) ?? null, viewer);
+  const post = postView(row, mentions.get(id) || [], first.get(id) ?? null, viewer);
+  await attachPostBadges(connection, [post]);
+  return post;
 }
 
 const COMMENT_SELECT = `SELECT comment.id, comment.post_id, comment.body, comment.author_id, comment.created_at,
@@ -230,9 +239,12 @@ async function commentsFor(connection, viewer, id, savedOnly = false) {
     ${savedJoin} ${COMMENT_JOINS} WHERE post.id = ? AND ${scope.where} ORDER BY comment.created_at, comment.id`,
   [viewer._id, viewer._id, ...(savedOnly ? [viewer._id] : []), id, ...scope.values]);
   const comments = rows.map(commentView);
-  if (!savedOnly) return { comments, commentCount: comments.length,
-    firstComment: comments.find(comment => comment.parentId === null) ?? null };
+  if (!savedOnly) {
+    await attachNameBadges(connection, comments.map(comment => comment.author));
+    return { comments, commentCount: comments.length, firstComment: comments.find(comment => comment.parentId === null) ?? null };
+  }
   const first = await firstComments(connection, viewer, [id]);
+  await attachNameBadges(connection, [...comments.map(comment => comment.author), first.get(id)?.author]);
   const [[{ total }]] = await connection.execute(`SELECT COUNT(*) AS total FROM platform_maxhub_feed_comments comment
     INNER JOIN platform_maxhub_feed post ON post.id = comment.post_id WHERE post.id = ? AND ${scope.where}`,
   [id, ...scope.values]);
@@ -289,6 +301,7 @@ export class MaxHubFeedStore {
     const ids = page.map(post => post.id);
     const [mentions, first] = await Promise.all([includedMentions(connection, viewer, ids), firstComments(connection, viewer, ids)]);
     const posts = page.map(row => postView(row, mentions.get(row.id) || [], first.get(row.id) ?? null, viewer));
+    await attachPostBadges(connection, posts);
     const last = page.at(-1);
     return { posts, nextCursor: more ? Buffer.from(`${dateLabel(last.activity_at)}/${last.id}`).toString('base64url') : null };
   }

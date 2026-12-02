@@ -87,6 +87,34 @@ test('Indicadores contam feedbacks por mês local e preservam a privacidade dos 
   assert.deepEqual(queries[1].args, []);
 });
 
+test('Emblemas de feedback usam apenas os participantes identificados para o leitor', async () => {
+  const recipient = randomUUID();
+  const sender = randomUUID();
+  const hiddenSender = randomUUID();
+  const badgeLookups = [];
+  const common = {recipient_id:recipient, recipient_name:'Pessoa', created_at:new Date('2026-11-01T15:00:00Z')};
+  const store = new PeopleMySqlStore({
+    one:async () => ({secret_key:Buffer.alloc(32, 1)}),
+    rows:async sql => sql.includes('FROM platform_people_anonymous_feedback')
+      ? [{...common, id:'anon', sender_id:hiddenSender, sent_by_me:0}]
+      : [{...common, id:'public', sender_id:sender, sender_name:'Colega'}],
+    pool:{
+      query:async () => {},
+      execute:async (sql, ids) => {
+        if (!sql.startsWith('SELECT')) return [{}];
+        badgeLookups.push(ids);
+        return [[{id:sender, badge_id:'tenure-17', decision:'granted'}, {id:recipient, badge_id:'birthday', decision:'granted'}]];
+      },
+    },
+  });
+  await store.initialize();
+  const notes = await store.listNotes('feedback', recipient);
+  assert.deepEqual(badgeLookups, [[recipient, sender]]);
+  assert.equal(notes.find(note => note.id === 'anon').sender, null);
+  assert.deepEqual(notes.find(note => note.id === 'public').sender.nameBadges.map(badge => badge.id), ['tenure-17']);
+  for (const note of notes) assert.deepEqual(note.recipient.nameBadges.map(badge => badge.id), ['birthday']);
+});
+
 test('Pessoas usa a sessão e o CSRF da Central, preserva o titular e protege a publicação de pesquisas', async () => {
   const [person, admin, rh, rhViewer] = [
     { role: 'member' }, { role: 'admin' }, { role: 'member', moduleGrants: { rh: 'edit' } },

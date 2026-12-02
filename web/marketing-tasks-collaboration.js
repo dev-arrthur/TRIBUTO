@@ -1,3 +1,5 @@
+import { appendPersonName, personOptionLabel } from './person-name.js';
+
 const MIB = 1024 * 1024;
 const FILE_LIMIT = 5;
 const FILE_TYPES = {
@@ -88,7 +90,7 @@ export function mountTaskCollaboration({ host, description, suggestions, people,
       const person = selectedPerson(id);
       const name = person?.name || 'Participante indisponível';
       const chip = element('span', 'mt-member-chip');
-      chip.append(taskAvatar(person), element('span', '', name));
+      chip.append(taskAvatar(person), appendPersonName(element('span'), name, person?.tenureYears, undefined, person?.nameBadges));
       if (editable) {
         const remove = element('button', '', '×');
         remove.type = 'button';
@@ -109,9 +111,9 @@ export function mountTaskCollaboration({ host, description, suggestions, people,
     for (const person of options) {
       const option = element('button', 'mt-person-option');
       option.type = 'button';
-      option.setAttribute('aria-label', person.name);
+      option.setAttribute('aria-label', personOptionLabel(person));
       option.setAttribute('aria-pressed', String(selected.has(person.id)));
-      option.append(taskAvatar(person), element('span', '', person.name));
+      option.append(taskAvatar(person), appendPersonName(element('span'), person.name, person.tenureYears, undefined, person.nameBadges));
       option.addEventListener('click', () => {
         if (selected.has(person.id)) selected.delete(person.id);
         else {
@@ -146,7 +148,7 @@ export function mountTaskCollaboration({ host, description, suggestions, people,
     for (const id of ids) {
       const person = selectedPerson(id);
       const chip = element('span', 'mt-member-chip');
-      chip.append(element('span', '', person?.name || 'Pessoa indisponível'));
+      chip.append(appendPersonName(element('span'), person?.name || 'Pessoa indisponível', person?.tenureYears, undefined, person?.nameBadges));
       if (editable) {
         const remove = element('button', '', '×');
         remove.type = 'button';
@@ -263,7 +265,7 @@ export function mountTaskCollaboration({ host, description, suggestions, people,
       const option = element('div', 'mt-person-option');
       option.id = 'marketingMentionOption' + i;
       option.setAttribute('role', 'option');
-      option.append(taskAvatar(person), element('span', '', person.name));
+      option.append(taskAvatar(person), appendPersonName(element('span'), person.name, person.tenureYears, undefined, person.nameBadges));
       option.addEventListener('pointerdown', event => event.preventDefault());
       option.addEventListener('click', () => choose(person));
       suggestions.append(option);

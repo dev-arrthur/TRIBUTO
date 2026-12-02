@@ -405,7 +405,7 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
           matches = people.filter(person => person.id !== userId).slice(0, 8);
           status.textContent = matches.length ? '' : 'Nenhuma pessoa encontrada.';
           for (const [index, person] of matches.entries()) {
-            const option = appendPersonName(node('li'), person.name, person.tenureYears);
+            const option = appendPersonName(node('li'), person.name, person.tenureYears, undefined, person.nameBadges);
             option.id = `maxpeople-directory-option-${index}`;
             option.setAttribute('role', 'option');
             option.setAttribute('aria-selected', 'false');
@@ -480,7 +480,7 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
   function createFeedback(recipient, requestId = null) {
     dialog({
       title: 'Enviar feedback', drawer: true, fields: [
-        appendPersonName(node('p', 'people-meta', 'Para '),recipient.name,recipient.tenureYears,recipient.id),
+        appendPersonName(node('p', 'people-meta', 'Para '),recipient.name, recipient.tenureYears, recipient.id, recipient.nameBadges),
         field('Feedback', 'text', 'textarea', { required: true, rows: 5, maxLength: 4000 }),
         feedbackRatings(), feedbackPrivacy()],
       submit: 'Enviar feedback', success: '', afterSuccess: celebrateFeedback,
@@ -615,7 +615,7 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
   function renderFeedback(item) {
     const outgoing = feedbackDirection(item, userId) === 'sent';
     const counterpart = outgoing ? item.recipient : item.sender;
-    const title = counterpart ? appendPersonName(node('span', '', outgoing ? 'Para ' : 'De '), counterpart.name, counterpart.tenureYears, counterpart.id) : 'Feedback anônimo';
+    const title = counterpart ? appendPersonName(node('span', '', outgoing ? 'Para ' : 'De '), counterpart.name, counterpart.tenureYears, counterpart.id, counterpart.nameBadges) : 'Feedback anônimo';
     const contents = [meta('clock-history', day(item.createdAt)), description(item.text)];
     if (item.anonymous && outgoing) contents.unshift(meta('shield-lock', 'Enviado anonimamente'));
     if (item.description) contents.push(description(item.description));
@@ -647,8 +647,8 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
       const summary = node('dl', 'pdi-facts');
       const duration = structure?.duration;
       const unit = duration === 1 ? { dias: 'dia', semanas: 'semana', meses: 'mês' }[structure.unit] : structure?.unit;
-      const owner = appendPersonName(node('span'), item.ownerName || 'Não informado', null, item.ownerId);
-      const lead = appendPersonName(node('span'), item.leaderName || 'Não informada', null, item.leaderId);
+      const owner = appendPersonName(node('span'), item.ownerName || 'Não informado', null, item.ownerId, item.ownerNameBadges);
+      const lead = appendPersonName(node('span'), item.leaderName || 'Não informada', null, item.leaderId, item.leaderNameBadges);
       for (const [label, value] of [
         ['Status', statusBadge(item.status)], ['Tipo de desenvolvimento', structure?.type || 'Não informado'],
         ['Início', start || 'Não informado'], ['Término previsto', deadline],
@@ -817,7 +817,7 @@ export function mountMaxHubPeople(root, { area, request, onAuthError, session })
         const person=counterpart(item);
         const account=feedbackDirection(item,userId)==='sent'?item.recipient:item.sender;
         const identity=node('span','fb-identity');
-        identity.append(node('span','fb-avatar',person.split(/\s+/).slice(0,2).map(word=>word[0]).join('')),node('strong','',person));
+        identity.append(node('span','fb-avatar',person.split(/\s+/).slice(0,2).map(word=>word[0]).join('')),appendPersonName(node('strong'), person, account?.tenureYears, undefined, account?.nameBadges));
         row.append(profileTrigger(identity,account),node('small','',day(item.createdAt)),button('Abrir',()=>{selectedId=item.id;drawFeedback();showDetails(item);}));
         list.append(row);
       });

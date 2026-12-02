@@ -1,4 +1,4 @@
-import { grantedTenureBadge } from './person-name.js';
+import { badgeArtwork } from './person-name.js';
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -14,7 +14,7 @@ function assignment(badge) {
   return badge.assigned ? 'Concedido' : 'Disponível para conceder';
 }
 
-export function mountUserBadges(panel, { request, canManage, onSessionExpired }) {
+export function mountUserBadges(panel, { request, canManage, onSessionExpired, onChanged }) {
   const hint = panel.querySelector('[data-badges-hint]');
   const list = panel.querySelector('[data-badges-list]');
   const status = panel.querySelector('[data-badges-status]');
@@ -28,7 +28,7 @@ export function mountUserBadges(panel, { request, canManage, onSessionExpired })
     list.replaceChildren();
     for (const badge of badges) {
       const row = element('li', 'user-badge');
-      const mark = badge.years ? grantedTenureBadge(badge) : element('i', 'bi bi-' + badge.icon);
+      const mark = badge.imageUrl ? badgeArtwork(badge) : element('i', 'bi bi-' + badge.icon);
       mark.setAttribute('aria-hidden', 'true');
       const details = element('div', 'user-badge-details');
       details.append(element('strong', '', badge.label), element('span', '', badge.description),
@@ -81,7 +81,8 @@ export function mountUserBadges(panel, { request, canManage, onSessionExpired })
     const write = request(path, badge.assigned ? {method: 'DELETE'} : {method: 'PUT', body: {}});
     pending.set(editor.user.id, write);
     try {
-      const { badges } = await write;
+      const { badges, nameBadges } = await write;
+      if (Array.isArray(nameBadges)) onChanged?.(editor.user.id, nameBadges);
       if (!current(editor)) return;
       render(editor, badges, badge.id);
       status.textContent = 'Emblema “' + badge.label + (badge.assigned ? '” removido de ' : '” concedido a ') + editor.user.name + '.';

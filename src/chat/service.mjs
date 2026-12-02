@@ -176,7 +176,7 @@ export function createChat({ store, chatStore, supportStore, clients, logger = c
     const reference = !restricted && message.reference ? await resolveReference(user, message.reference) : null;
     return {
       id: message.id, clientId: message.clientId, room: roomForViewer(message.roomKey, user._id),
-      sender: { id: message.senderId, name: message.senderName, tenureYears: message.tenureYears ?? 0 },
+      sender: { id: message.senderId, name: message.senderName, tenureYears: message.tenureYears ?? 0, nameBadges: message.nameBadges ?? [] },
       text: restricted ? '' : message.text, createdAt: message.createdAt, attachments: restricted ? [] : message.attachments,
       editedAt: message.editedAt ?? null, deletedAt: message.deletedAt ?? null,
       reference, ...(message.reference && !reference ? { referenceUnavailable: true } : {})
@@ -185,7 +185,9 @@ export function createChat({ store, chatStore, supportStore, clients, logger = c
 
   async function summary(user) {
     const online = new Set([...(io?.of('/').sockets.values() || [])].map(socket => socket.data.userId));
-    const contacts = (await store.listUsers()).filter(person => person._id !== user._id);
+    const users = await store.listUsers({ includeNameBadges: true });
+    const badgesByUser = new Map(users.map(person => [person._id, person.nameBadges ?? []]));
+    const contacts = users.filter(person => person._id !== user._id);
     const modules = modulesFor(user);
     const rooms = [
       ...modules.filter(({ id }) => canPerform(user, id, 'sectorTalkRead')).map(({ id, label }) => ({
@@ -193,16 +195,18 @@ export function createChat({ store, chatStore, supportStore, clients, logger = c
       })),
       ...contacts.map(person => ({
         id: `direct:${person._id}`, key: directKey(user._id, person._id), kind: 'direct', name: person.name,
-        tenureYears: person.tenureYears ?? 0, readOnly: !person.active,
+        tenureYears: person.tenureYears ?? 0, nameBadges: person.nameBadges ?? [], readOnly: !person.active,
       }))
     ];
     const result = new Map((await chatStore.listRoomActivity(user._id, rooms.map(room => room.key))).map(entry => [entry.roomKey, entry]));
     const populated = await Promise.all(rooms.map(async ({ key, ...room }) => {
       const current = result.get(key);
-      return { ...room, unread: current?.unread || 0, lastMessage: current?.lastMessage ? await publicMessage(current.lastMessage, user) : null };
+      const last = current?.lastMessage;
+      return { ...room, unread: current?.unread || 0, lastMessage: last
+        ? await publicMessage({ ...last, nameBadges: badgesByUser.get(last.senderId) }, user) : null };
     }));
     return {
-      people: contacts.filter(person => person.active).map(({ _id: id, name, tenureYears = 0 }) => ({ id, name, tenureYears, online: online.has(id) })),
+      people: contacts.filter(person => person.active).map(({ _id: id, name, tenureYears = 0, nameBadges = [] }) => ({ id, name, tenureYears, nameBadges, online: online.has(id) })),
       modules: modules.map(publicModule), rooms: populated.filter(room => room.kind === 'sector' || room.lastMessage),
       unread: populated.reduce((total, room) => total + room.unread, 0)
     };

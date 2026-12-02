@@ -611,7 +611,7 @@ function renderSessionNames(user) {
   ]) {
     const label = $(id);
     label.replaceChildren();
-    appendPersonName(label, name, user.tenureYears);
+    appendPersonName(label, name, user.tenureYears, undefined, user.nameBadges);
   }
   $('profileInitials').textContent = initials(user.name);
 }
@@ -1657,7 +1657,7 @@ function renderClientAccess() {
     const row = node('li', 'list-row client-access-row');
     const main = node('div', 'list-row-main');
     const info = node('div', 'client-access-info');
-    info.append(appendPersonName(node('strong'), member.name, member.tenureYears, member.id));
+    info.append(appendPersonName(node('strong'), member.name, member.tenureYears, member.id, member.nameBadges));
     if (member.email) info.append(node('small', '', member.email));
     if (!member.active) info.append(node('small', '', 'Usuário inativo'));
     const inherited = member.companyAccessMode === 'all';
@@ -1798,6 +1798,17 @@ async function copyClientLink() {
     notice('Use o comando de copiar para salvar o link selecionado.', 'error');
   }
 }
+function renderUserIdentity(user) {
+  const main = node('div', 'list-row-main');
+  const avatar = node('span', 'row-avatar teal', initials(user.name));
+  const info = node('div');
+  info.append(appendPersonName(node('strong'), user.name, user.tenureYears, user.id, user.nameBadges));
+  if (user.email) info.append(node('small', '', user.email));
+  if (user.username) info.append(node('small', '', user.username));
+  if (user.accessPending && !user.email && !user.username) info.append(node('small', '', `Cadastro ${user.id.slice(0, 8)}`));
+  main.append(profileTrigger(avatar,user), info);
+  return main;
+}
 async function loadUsers() {
   const data = await request('/users');
   state.users = Array.isArray(data.users) ? data.users : [];
@@ -1807,14 +1818,8 @@ async function loadUsers() {
   if (!state.users.length) return appendEmpty(target, 'Nenhum usuário cadastrado', 'Crie o primeiro acesso da equipe.', '♙');
   for (const user of state.users) {
     const row = node('div', 'list-row');
-    const main = node('div', 'list-row-main');
-    const avatar = node('span', 'row-avatar teal', initials(user.name));
-    const info = node('div');
-    info.append(appendPersonName(node('strong'), user.name, user.tenureYears, user.id));
-    if (user.email) info.append(node('small', '', user.email));
-    if (user.username) info.append(node('small', '', user.username));
-    if (user.accessPending && !user.email && !user.username) info.append(node('small', '', `Cadastro ${user.id.slice(0, 8)}`));
-    main.append(profileTrigger(avatar,user), info);
+    row.dataset.userId = user.id;
+    const main = renderUserIdentity(user);
     const side = node('div', 'row-aside');
     side.append(node('strong', '', user.role === 'admin' ? 'Administrador' : 'Membro'));
     if (user.accessPending) side.append(node('span', 'status-pill status-warning', 'Acesso pendente'));
@@ -2694,6 +2699,17 @@ const editPortfolio = mountCompanyPortfolio('user', () => state.companies, cnpjL
 const userBadges = mountUserBadges($('userBadgesPanel'), {
   request, onSessionExpired: displayError,
   canManage: id => isAdmin() && $('userDialog').open && $('userForm').dataset.editId === id,
+  onChanged(userId, nameBadges) {
+    if (state.session?.user.id === userId) {
+      state.session.user.nameBadges = nameBadges;
+      renderSessionNames(state.session.user);
+    }
+    const user = state.users.find(person => person.id === userId);
+    if (!user) return;
+    user.nameBadges = nameBadges;
+    const row = Array.from($('usersList').children).find(item => item.dataset.userId === userId);
+    row?.querySelector('.list-row-main')?.replaceWith(renderUserIdentity(user));
+  },
 });
 const newPortfolio = mountCompanyPortfolio('newUser', () => state.companies, cnpjLabel);
 setupEvents();

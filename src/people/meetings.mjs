@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
+import { attachNameBadges } from '../maxhub/badges.mjs';
 import { MODULES, LEVELS, grantLevel } from '../platform/policy.mjs';
 import { completedTenureYears } from '../platform/employment.mjs';
 import { awardMaxcoin } from '../maxhub/points.mjs';
@@ -88,10 +89,11 @@ export async function listMeetingColleagues(platformStore, userId) {
     FROM platform_users u LEFT JOIN platform_people_meeting_modules mm ON mm.user_id = u.id
     WHERE u.active = 1 ORDER BY u.name, u.id`);
   const mine = rows.find(row => row.id === userId);
-  return rows.filter(row => row.id !== userId).flatMap(row => {
+  const colleagues = rows.filter(row => row.id !== userId).flatMap(row => {
     const modules = sharedMeetingModules(mine, row);
     return modules.length ? [{ id: row.id, name: row.name, modules }] : [];
   });
+  return attachNameBadges(platformStore.pool, colleagues);
 }
 
 export function meetingDates(date, frequency, count) {
@@ -139,12 +141,16 @@ export async function listMeetings(platformStore, userId, overview = false) {
   const rows = overview
     ? await platformStore.rows(`SELECT ${summaryFields} ${peopleJoins} ${order}`)
     : await platformStore.rows(`${personalQuery} WHERE m.organizer_id = ? OR m.participant_id = ? ${order}`, [userId, userId]);
-  return rows.map(row => meetingRecord(row, overview));
+  const meetings = rows.map(row => meetingRecord(row, overview));
+  await attachNameBadges(platformStore.pool, meetings.flatMap(({organizer, participant}) => [organizer, participant]));
+  return meetings;
 }
 
 async function getMeeting(connection, id) {
   const [[row]] = await connection.execute(personalQuery + ' WHERE m.id = ?', [id]);
-  return meetingRecord(row);
+  const meeting = meetingRecord(row);
+  await attachNameBadges(connection, [meeting.organizer, meeting.participant]);
+  return meeting;
 }
 
 export async function scheduleMeetings(platformStore, userId, fields) {

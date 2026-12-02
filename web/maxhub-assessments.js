@@ -1,3 +1,4 @@
+import { appendPersonName } from './person-name.js';
 const base = '/maxhub/assessments';
 const statusNames = {
   pending: 'A responder', draft: 'Em andamento', submitted: 'Enviada', expired: 'Prazo encerrado',
@@ -360,7 +361,7 @@ export function mountMaxHubAssessments(root, { area, request, onAuthError, sessi
         for (const person of rows.filter(p => p.name.toLocaleLowerCase('pt-BR').includes(search.value.trim().toLocaleLowerCase('pt-BR')))) {
           const row = el('article', 'asmt-row');
           const main = el('div');
-          main.append(el('strong', '', person.name), el('p', 'people-meta', [person.answered + ' de ' + person.total + ' respondidas', person.result?.label].filter(Boolean).join(' · ')));
+          main.append(appendPersonName(el('strong'), person.name, person.tenureYears, undefined, person.nameBadges), el('p', 'people-meta', [person.answered + ' de ' + person.total + ' respondidas', person.result?.label].filter(Boolean).join(' · ')));
           row.append(main, statusBadge(person.status), button('Ver respostas', () => showDetail(item, person, () => showResults(item))));
           list.append(row);
         }
@@ -402,7 +403,7 @@ export function mountMaxHubAssessments(root, { area, request, onAuthError, sessi
           if (check.checked) chosen.add(person.id); else chosen.delete(person.id);
           count.textContent = chosen.size + ' selecionado' + (chosen.size === 1 ? '' : 's');
         };
-        label.append(check, el('span', '', person.name));
+        label.append(check, appendPersonName(el('span'), person.name, person.tenureYears, undefined, person.nameBadges));
         users.append(label);
       }
       if (!users.childElementCount) users.append(el('p', 'people-meta', 'Nenhuma pessoa encontrada.'));

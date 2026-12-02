@@ -1,5 +1,5 @@
 import { mountMaxHubAssessments } from './maxhub-assessments.js';
-import { appendPersonName, grantedTenureBadge, tenureBadge } from './person-name.js';
+import { appendPersonName, badgeArtwork, tenureBadge } from './person-name.js';
 import { frameMaximumAvatar, maximumItem, maximumAppearance, SHOP_PATH, SHOP_EVENT } from './maximum-shop.js';
 
 const number = new Intl.NumberFormat('pt-BR');
@@ -286,7 +286,7 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
     ui.avatarImage.replaceChildren(frameMaximumAvatar(avatar(current, { large: true }), current.appearance?.frame, 'hub-profile-avatar-frame'));
     ui.avatar.classList.toggle('hub-profile-avatar-framed', Boolean(maximumItem(current.appearance?.frame)));
     ui.name.replaceChildren();
-    appendPersonName(ui.name, current.name, current.tenureYears);
+    appendPersonName(ui.name, current.name, current.tenureYears, undefined, current.nameBadges);
     ui.sector.textContent = sectorNames[current.sector] || '';
     ui.sector.hidden = !ui.sector.textContent;
     ui.avatar.hidden = false;
@@ -324,15 +324,14 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
     const glyphs = ['check2', 'gift', 'graph-up', 'people', 'clock-history', 'broadcast', 'person-badge'];
     for (const badge of badges) {
       const item = el('li', 'hub-profile-badge');
-      if (badge.years) {
-        item.append(grantedTenureBadge(badge));
-        ui.tenureList.append(item);
+      if (badge.imageUrl) {
+        item.append(badgeArtwork(badge));
       } else {
         const mark = el('span', 'hub-profile-badge-mark');
         mark.append(icon(glyphs.includes(badge.icon) ? badge.icon : 'award'));
         item.append(mark);
-        ui.badges.append(item);
       }
+      (badge.years ? ui.tenureList : ui.badges).append(item);
       const content = el('div');
       content.append(el('strong', '', badge.label), el('p', '', badge.description));
       item.append(content);
@@ -720,7 +719,7 @@ export function mountMaxHubProfile(root, ctx, { avatar, readImage, sectorNames }
         renderAppearance();
         renderBadges();
         root.querySelector('#maxHubProfileTitle').textContent = 'Perfil da equipe';
-        appendPersonName(ui.name,current.name,current.tenureYears);
+        appendPersonName(ui.name, current.name, current.tenureYears, undefined, current.nameBadges);
         ui.sector.textContent = current.sector || '';
         ui.sector.hidden = !current.sector;
         ui.loadStatus.hidden = true;

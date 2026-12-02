@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { assertVisibilityMember, hydrateCompanyVisibility } from '../clients/visibility.mjs';
 import { completedTenureYears } from './employment.mjs';
+import { attachNameBadges } from '../maxhub/badges.mjs';
 import { MODULES, canPerform, companyScope, hasAllCompanyAccess } from './policy.mjs';
 import { writeTaskFiles } from '../marketing/task-files.mjs';
 import { MarketingMetricsMySqlStore } from '../marketing/metrics-mysql.mjs';
@@ -73,8 +74,9 @@ const WORK_ITEM_SELECT = `SELECT task.*, details.details_json, details.completed
   FROM platform_work_items task LEFT JOIN platform_marketing_task_details details ON details.work_item_id = task.id`;
 const TASK_DETAIL_FIELDS = ['memberIds', 'mentionIds', 'attachments', 'prospectName', 'priority', 'tags', 'checklist', 'campaign', 'referenceUrl', 'socialChannel', 'desiredReach', 'estimatedReach'];
 
-function taskComment(row) {
-  return { id: String(row.id), text: row.comment_text, authorId: row.author_id, authorName: row.author_name, createdAt: sqlDate(row.created_at) };
+function taskComment(row, authorNameBadges) {
+  return { id: String(row.id), text: row.comment_text, authorId: row.author_id, authorName: row.author_name,
+    authorNameBadges, createdAt: sqlDate(row.created_at) };
 }
 
 function taskDetails(item) {
@@ -332,8 +334,10 @@ export class PlatformMySqlStore {
     if (!row?.profile_json && !row?.admission_date) return null;
     return { ...parse(row.profile_json, {}), cpf: row.cpf, ...(row.admission_date ? { admissionDate: row.admission_date } : {}) };
   }
-  async listUsers({ includeAvatars = false, companyCnpj = null } = {}) {
-    return (await this.rows(`SELECT u.id, u.name, u.email, u.role, u.active, u.company_cnpjs, u.company_access_mode, u.module_grants,
+  attachNameBadges(people) { return attachNameBadges(this.pool, people); }
+
+  async listUsers({ includeAvatars = false, includeNameBadges = false, companyCnpj = null } = {}) {
+    const people = (await this.rows(`SELECT u.id, u.name, u.email, u.role, u.active, u.company_cnpjs, u.company_access_mode, u.module_grants,
       u.created_at, u.updated_at, u.password_changed_at, p.username, employment.admission_date, rg.resource_grants,
       ${includeAvatars ? 'profile.photo_mime IS NOT NULL AS has_avatar,' : ''}
       (COALESCE(u.password_hash, '') = '' OR (COALESCE(u.email, '') = '' AND COALESCE(p.username, '') = '')) AS access_pending
@@ -349,6 +353,7 @@ export class PlatformMySqlStore {
       delete result.passwordHash;
       return result;
     });
+    return includeNameBadges ? this.attachNameBadges(people) : people;
   }
   async createUser(record, actorId) {
     if (record.active && (!record.passwordHash || !(record.email || record.username))) throw userConflict('USER_ACCESS_PENDING');
@@ -607,7 +612,8 @@ export class PlatformMySqlStore {
       FROM platform_marketing_task_comments c JOIN platform_work_items t ON t.id=c.task_id
       WHERE t.id=? AND t.company_cnpj=? AND t.module='marketing' AND t.status<>'deleted'
       ${before !== null ? 'AND c.id < CAST(? AS UNSIGNED)' : ''} ORDER BY c.id DESC LIMIT ?`, [...args, limit]);
-    return rows.map(taskComment);
+    const authors = await attachNameBadges(this.pool, rows.map(row => ({id: row.author_id})));
+    return rows.map((row, index) => taskComment(row, authors[index].nameBadges));
   }
 
   async addMarketingComment(item, author, { requestId, text }) {
@@ -619,15 +625,14 @@ export class PlatformMySqlStore {
       const [[existing]] = await connection.execute(`SELECT id,author_id,author_name,comment_text,created_at
         FROM platform_marketing_task_comments WHERE task_id=? AND author_id=? AND request_id=?`,
       [item._id, author._id, requestId]);
-      if (existing) {
-        if (existing.comment_text !== text) throw new ApiError(409, 'COMMENT_CONFLICT', 'Este envio já foi confirmado com outro texto.');
-        return { comment: taskComment(existing), created: false };
-      }
+      if (existing && existing.comment_text !== text) throw new ApiError(409, 'COMMENT_CONFLICT', 'Este envio já foi confirmado com outro texto.');
+      const [commenter] = await attachNameBadges(connection, [{id: author._id}]);
+      if (existing) return { comment: taskComment(existing, commenter.nameBadges), created: false };
       const createdAt = new Date();
       const [insert] = await connection.execute(`INSERT INTO platform_marketing_task_comments
         (task_id,author_id,author_name,request_id,comment_text,created_at) VALUES (?,?,?,?,?,?)`,
       [item._id, author._id, author.name, requestId, text, createdAt]);
-      return { comment: { id: String(insert.insertId), authorId: author._id, authorName: author.name, text, createdAt: createdAt.toISOString() }, created: true };
+      return { comment: { id: String(insert.insertId), authorId: author._id, authorName: author.name, authorNameBadges: commenter.nameBadges, text, createdAt: createdAt.toISOString() }, created: true };
     });
   }
 
@@ -654,15 +659,17 @@ export class PlatformMySqlStore {
     });
   }
   async listWorkItemHistory(id) {
-    const rows = await this.rows(`SELECT audit.action, audit.at, audit.detail_json, people.name, employment.admission_date
+    const rows = await this.rows(`SELECT audit.action, audit.at, audit.detail_json, people.id AS actor_id, people.name, employment.admission_date
       FROM platform_audit audit LEFT JOIN platform_users people ON people.id = audit.actor_id
       LEFT JOIN platform_user_employment employment ON employment.user_id = people.id
       WHERE audit.subject = ? AND audit.action IN ('work_item.create', 'work_item.update')
       ORDER BY audit.at DESC, audit.id DESC LIMIT 30`, [id]);
-    return rows.map(row => {
+    const actors = await attachNameBadges(this.pool, rows.map(row => ({id: row.actor_id})));
+    return rows.map((row, index) => {
       const detail = parse(row.detail_json, {});
       return { action: row.action === 'work_item.create' ? 'create' : 'update', at: sqlDate(row.at),
         actorName: row.name || 'Usuário indisponível', actorTenureYears: completedTenureYears(row.admission_date),
+        actorNameBadges: actors[index].nameBadges,
         fields: detail.fields || [], ...(detail.status ? { status: detail.status } : {}) };
     });
   }
