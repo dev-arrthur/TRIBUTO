@@ -114,6 +114,7 @@ const ALLOWED = new Map([
   ['/fiscal-navigation.js', ['fiscal-navigation.js', 'text/javascript; charset=utf-8']],
   ['/fiscal-area.js', ['fiscal-area.js', 'text/javascript; charset=utf-8']],
   ['/fiscal-company-workspace.js', ['fiscal-company-workspace.js', 'text/javascript; charset=utf-8']],
+  ['/fiscal-portfolio-transfer.js', ['fiscal-portfolio-transfer.js', 'text/javascript; charset=utf-8']],
   ['/questor-status.js', ['questor-status.js', 'text/javascript; charset=utf-8']],
   ['/gob-file-scan.js', ['gob-file-scan.js', 'text/javascript; charset=utf-8']],
   ['/gob-file-index.js', ['gob-file-index.js', 'text/javascript; charset=utf-8']],

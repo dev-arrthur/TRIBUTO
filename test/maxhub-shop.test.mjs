@@ -77,48 +77,48 @@ function database(initial = {}) {
   return store;
 }
 
-function fixture({ earned = 2500, admission = '2025-03-01', now = '2026-12-01T15:00:00Z' } = {}) {
+function fixture({ earned = 15000, admission = '2025-03-01', now = '2026-12-01T15:00:00Z' } = {}) {
   const db = database({ alice: { earned, admission }, bob: { earned: 5000, admission: '2027-01-01' } });
   let instant = new Date(now);
   const shop = new MaxHubShopStore(db, { clock: () => instant });
   return { db, shop, time: value => { instant = new Date(value); } };
 }
 
-test('catalog fixes every price on the server and supplies all catalog assets', () => {
+test('catalog applies the sixfold price adjustment and supplies all catalog assets', () => {
   assert.deepEqual(Object.fromEntries(SHOP_CATALOG.map(item => [item.id, item.price])), {
-    'max-default': 0, 'banner-merry-christmas': 600, 'max-santa': 800, 'max-snowman': 900,
-    'max-elf': 1100, 'max-2026': 0, 'frame-merry-christmas': 300,
-    'banner-matrix': 1900, 'max-blueman': 4900, 'banner-medieval': 2100,
-    'max-matriz': 2900, 'max-verao': 1900, 'max-nerd': 1600,
-    'max-dinossauro': 3400, 'max-formatura': 2100, 'max-vaca': 2400,
-    'frame-matriz': 500, 'frame-verao': 600, 'frame-formatura': 400,
-    'frame-nave-vaca': 800,
-    'max-jiujitsu': 3000,
-    'max-corredor': 2500,
-    'max-ciclista': 1900,
-    'max-jogador': 2300,
-    'frame-rio-de-janeiro': 900,
-    'frame-diversoes': 600,
-    'frame-futebol': 400,
-    'banner-futebol': 800,
-    'banner-max-pirata': 1800,
-    'banner-max-samurai': 2800,
-    'banner-max-velho-oeste': 1900,
-    'banner-max-intergalactico': 3200,
-    'banner-max-cyberpunk': 3000,
-    'banner-max-jurassico': 2900,
-    'banner-max-feiticeiro': 3500,
-    'banner-max-carioca': 1400,
-    'banner-max-acampamento': 1200,
-    'banner-max-diversoes': 1500,
-    'banner-max-domador-de-dragoes': 5000,
-    'banner-max-olimpo': 4500,
-    'banner-max-atlantida': 4200,
-    'max-pirata': 2200,
-    'max-explorador': 4000,
-    'max-formula-1': 3200,
-    'max-samurai': 3800,
-    'max-cavaleiro-real': 5000,
+    'max-default': 0, 'banner-merry-christmas': 3600, 'max-santa': 4800, 'max-snowman': 5400,
+    'max-elf': 6600, 'max-2026': 0, 'frame-merry-christmas': 1800,
+    'banner-matrix': 11400, 'max-blueman': 29400, 'banner-medieval': 12600,
+    'max-matriz': 17400, 'max-verao': 11400, 'max-nerd': 9600,
+    'max-dinossauro': 20400, 'max-formatura': 12600, 'max-vaca': 14400,
+    'frame-matriz': 3000, 'frame-verao': 3600, 'frame-formatura': 2400,
+    'frame-nave-vaca': 4800,
+    'max-jiujitsu': 18000,
+    'max-corredor': 15000,
+    'max-ciclista': 11400,
+    'max-jogador': 13800,
+    'frame-rio-de-janeiro': 5400,
+    'frame-diversoes': 3600,
+    'frame-futebol': 2400,
+    'banner-futebol': 4800,
+    'banner-max-pirata': 10800,
+    'banner-max-samurai': 16800,
+    'banner-max-velho-oeste': 11400,
+    'banner-max-intergalactico': 19200,
+    'banner-max-cyberpunk': 18000,
+    'banner-max-jurassico': 17400,
+    'banner-max-feiticeiro': 21000,
+    'banner-max-carioca': 8400,
+    'banner-max-acampamento': 7200,
+    'banner-max-diversoes': 9000,
+    'banner-max-domador-de-dragoes': 30000,
+    'banner-max-olimpo': 27000,
+    'banner-max-atlantida': 25200,
+    'max-pirata': 13200,
+    'max-explorador': 24000,
+    'max-formula-1': 19200,
+    'max-samurai': 22800,
+    'max-cavaleiro-real': 30000,
   });
   assert.ok(SHOP_CATALOG.every(item => item.imageUrl === `/assets/maximum-shop/${item.id}.png` && item.permanent));
 });
@@ -160,7 +160,7 @@ test('missing admission never grants 2026, including through direct purchase/equ
 test('purchase uses earned points once and retry does not charge twice', async () => {
   const { shop, db } = fixture();
   const first = await shop.purchase('alice', 'banner-merry-christmas');
-  assert.deepEqual(first.wallet, { earned: 2500, spent: 600, balance: 1900 });
+  assert.deepEqual(first.wallet, { earned: 15000, spent: 3600, balance: 11400 });
   const second = await shop.purchase('alice', 'banner-merry-christmas');
   assert.deepEqual(second.wallet, first.wallet);
   assert.equal(second.inventory.filter(item => item.id === 'banner-merry-christmas').length, 1);
@@ -169,7 +169,7 @@ test('purchase uses earned points once and retry does not charge twice', async (
 });
 
 test('simultaneous double click owns one item with one debit', async () => {
-  const { shop, db } = fixture({ earned: 900 });
+  const { shop, db } = fixture({ earned: 5400 });
   const responses = await Promise.all([shop.purchase('alice', 'max-snowman'), shop.purchase('alice', 'max-snowman')]);
   assert.ok(responses.every(response => response.wallet.balance === 0));
   assert.equal(db.accounts.get('alice').audits.length, 1);
@@ -177,13 +177,13 @@ test('simultaneous double click owns one item with one debit', async () => {
 });
 
 test('simultaneous different purchases cannot overspend the same wallet', async () => {
-  const { shop } = fixture({ earned: 1000 });
+  const { shop } = fixture({ earned: 6000 });
   const responses = await Promise.allSettled([shop.purchase('alice', 'max-santa'), shop.purchase('alice', 'max-snowman')]);
   assert.equal(responses.filter(result => result.status === 'fulfilled').length, 1);
   assert.equal(responses.find(result => result.status === 'rejected').reason.code, 'MAXHUB_SHOP_INSUFFICIENT_FUNDS');
   const result = await shop.snapshot('alice');
-  assert.equal(result.wallet.spent, 800);
-  assert.equal(result.wallet.balance, 200);
+  assert.equal(result.wallet.spent, 4800);
+  assert.equal(result.wallet.balance, 1200);
   assert.equal(result.inventory.filter(item => item.source === 'purchase').length, 1);
 });
 
@@ -197,7 +197,7 @@ test('equipment enforces ownership and category; reset retains the purchase', as
   const reset = await shop.equip('alice', 'frame', null);
   assert.equal(reset.equipped.frame, null);
   assert.equal(reset.catalog.find(item => item.id === 'frame-merry-christmas').owned, true);
-  assert.equal(reset.wallet.balance, 2200);
+  assert.equal(reset.wallet.balance, 13200);
   assert.equal((await shop.equip('alice', 'pet', null)).equipped.pet, 'max-default');
 });
 
@@ -221,7 +221,7 @@ test('shop API ignores client-provided price/user and validates product, categor
     return response;
   };
   const bought = await request('/maxhub/shop/purchase', 'POST', { itemId: 'max-elf', price: -5000, userId: 'bob' });
-  assert.equal(bought.data.wallet.balance, 1400);
+  assert.equal(bought.data.wallet.balance, 8400);
   assert.equal((await shop.wallet('bob')).balance, 5000);
   await assert.rejects(request('/maxhub/shop/purchase', 'POST', null), { code: 'MAXHUB_SHOP_INPUT' });
   await assert.rejects(request('/maxhub/shop/purchase', 'POST', { itemId: '../../file' }), { code: 'MAXHUB_SHOP_ITEM' });
@@ -235,16 +235,45 @@ test('balance endpoint reports spending while ranking remains based on earned po
   core.shop = shop;
   const execute = db.pool.execute.bind(db.pool);
   db.pool.execute = async (sql, args) => {
-    if (sql.includes('FROM platform_maxhub_points entry')) return [[{ action: 'visit', points: 2500, total: 2500, created_at: '2026-12-01 15:00:00.000' }]];
-    if (sql.includes('ORDER BY points DESC')) return [[{ id: 'alice', name: 'Alice', points: 2500, has_avatar: 0, admission_date: '2025-03-01' }]];
+    if (sql.includes('FROM platform_maxhub_points entry')) return [[{ action: 'visit', points: 15000, total: 15000, created_at: '2026-12-01 15:00:00.000' }]];
+    if (sql.includes('ORDER BY points DESC')) return [[{ id: 'alice', name: 'Alice', points: 15000, has_avatar: 0, admission_date: '2025-03-01' }]];
     if (sql.includes('JOIN platform_maxhub_badge_overrides')) return [[{id:'alice', badge_id:'tenure-20', decision:'granted'}]];
     return execute(sql, args);
   };
   const points = await core.points('alice');
-  assert.equal(points.total, 1400);
-  assert.equal(points.lifetimePoints, 2500);
-  assert.equal(points.purchases[0].paidPrice, 1100);
+  assert.equal(points.total, 8400);
+  assert.equal(points.lifetimePoints, 15000);
+  assert.equal(points.purchases[0].paidPrice, 6600);
   const ranking = await core.leaderboard('alice');
-  assert.equal(ranking.my.points, 2500);
+  assert.equal(ranking.my.points, 15000);
   assert.deepEqual(ranking.entries[0].nameBadges.map(badge => badge.id), ['tenure-20']);
+});
+
+
+test('the new catalog preserves historical paid prices, wallet spending and previously owned items', async () => {
+  const { shop, db } = fixture();
+  const acquiredAt = new Date('2026-12-02T15:00:00Z');
+  db.accounts.get('alice').inventory.set('banner-merry-christmas', {
+    item_id: 'banner-merry-christmas', paid_points: 600, source: 'purchase', acquired_at: acquiredAt,
+  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const snapshot = await shop.purchase('alice', 'banner-merry-christmas');
+    assert.equal(snapshot.catalog.find(item => item.id === 'banner-merry-christmas').price, 3600);
+    const owned = snapshot.inventory.find(item => item.id === 'banner-merry-christmas');
+    assert.equal(owned.paidPrice, 600);
+    assert.equal(owned.acquiredAt, acquiredAt.toISOString());
+    assert.deepEqual(snapshot.wallet, { earned: 15000, spent: 600, balance: 14400 });
+  }
+  assert.equal(db.accounts.get('alice').audits.length, 0);
+});
+
+test('the former price cannot buy an item after the sixfold adjustment', async () => {
+  const { shop } = fixture({ earned: 600 });
+  await assert.rejects(shop.purchase('alice', 'banner-merry-christmas'), {
+    code: 'MAXHUB_SHOP_INSUFFICIENT_FUNDS',
+    message: 'Você precisa de 3000 MaxCoins a mais para adquirir este item.',
+  });
+  const snapshot = await shop.snapshot('alice');
+  assert.deepEqual(snapshot.wallet, { earned: 600, spent: 0, balance: 600 });
+  assert.equal(snapshot.catalog.find(item => item.id === 'banner-merry-christmas').owned, false);
 });

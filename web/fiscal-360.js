@@ -69,7 +69,7 @@ export function fiscal360Facts(snapshot, now = new Date()) {
     observedModels: observed.length, totalModels: models.length, amountCents }, certificate };
 }
 
-export function mountFiscal360(root, { key, snapshot: startingSnapshot, request, canReadWork, onNavigate, onUnauthorized, onSupplement }) {
+export function mountFiscal360(root, { key, snapshot: startingSnapshot, request, canReadWork, onNavigate, onUnauthorized, onSupplement, showGobDetails = true }) {
   let disposed = false, currentSnapshot = startingSnapshot, active;
   const lazyControllers = new Set();
   const workspace = el('section', null, 'f360');
@@ -93,7 +93,8 @@ export function mountFiscal360(root, { key, snapshot: startingSnapshot, request,
   const account = el('div', null, 'f360-gob-account');
   const categoryGrid = el('div', null, 'f360-query-grid');
   provider.append(providerHead, providerMessage, account, categoryGrid);
-  workspace.append(intro, collection, local, activity, provider);
+  workspace.append(intro, collection, local, activity);
+  if (showGobDetails) workspace.append(provider);
   root.replaceChildren(workspace);
   const closeCollection = mountGobCollectionStatus(collection, { key, request, onUnauthorized, onUpdated: () => void load(true) });
 
@@ -353,7 +354,7 @@ export function mountFiscal360(root, { key, snapshot: startingSnapshot, request,
       }
       renderLocal();
       activity.replaceChildren();
-      await Promise.allSettled([loadWork('obrigacoes', current.signal), loadWork('entregas', current.signal), loadProvider(current.signal)]);
+      await Promise.allSettled([loadWork('obrigacoes', current.signal), loadWork('entregas', current.signal), ...(showGobDetails ? [loadProvider(current.signal)] : [])]);
     } catch (error) {
       if (disposed || current.signal.aborted) return;
       if (error.status === 401) onUnauthorized?.(error);

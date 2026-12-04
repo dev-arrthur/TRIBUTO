@@ -158,3 +158,17 @@ test('sair da visão 360 cancela suas consultas e ignora respostas tardias', asy
   assert.equal(root.childElementCount, 0);
   assert.deepEqual(detached.map(node => node.textContent), afterClose);
 });
+
+test('visão geral compacta mantém o resumo e deixa os painéis detalhados do GOB para Integrações/GOB', async t => {
+  const root = documentFor(t), calls = [];
+  const close = mountFiscal360(root, { key: company.cnpj, snapshot: snapshot(), canReadWork: false, showGobDetails: false,
+    request: async path => { calls.push(path); return emptyResponse(path); } });
+  await settled();
+  const nodes = descendants(root);
+  assert.ok(nodes.some(node => node.textContent === 'Dados da empresa'));
+  assert.ok(nodes.some(node => node.textContent === 'Notas fiscais e documentos'));
+  assert.ok(!nodes.some(node => node.className === 'f360-provider surface' || node.className === 'f360-query-card'));
+  assert.ok(!calls.includes('/fiscal/gob/status'));
+  assert.ok(!calls.some(path => path.includes('/overview?')));
+  close();
+});

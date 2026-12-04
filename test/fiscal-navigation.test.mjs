@@ -32,10 +32,11 @@ test('o Fiscal mantém a ordem solicitada e distingue o quadro de obrigações d
 
 test('cada destino tem um identificador único e os grupos não abrem painéis vazios', () => {
   const tree = fiscalNavigation();
+  const companyTree = fiscalNavigation({company: true, canConfigure: true});
   const destinations = leaves(tree);
   const ids = destinations.map(item => item.id);
   assert.equal(new Set(ids).size, ids.length);
-  assert.deepEqual(new Set(fiscalPanels.map(item => item.id)), new Set(ids));
+  assert.deepEqual(new Set(fiscalPanels.map(item => item.id)), new Set([...ids, ...leaves(companyTree).map(item => item.id)]));
 
   function check(items) {
     for (const item of items) {
@@ -46,12 +47,13 @@ test('cada destino tem um identificador único e os grupos não abrem painéis v
         check(item.children);
       } else {
         const panel = fiscalPanel(item.id);
-        assert.equal(panel?.label, item.label);
+        assert.equal(panel?.id, item.id);
         assert.ok(Array.isArray(panel.path));
       }
     }
   }
   check(tree);
+  check(companyTree);
   assert.equal(fiscalPanel('inexistente'), undefined);
 });
 
@@ -83,4 +85,27 @@ test('cada item do menu preserva a empresa ao gerar e ler sua rota fiscal', () =
   assert.equal(fiscalCompanyPanel('documentos'), 'overview');
   assert.equal(fiscalCompanyPanel('painel-fiscal-notas'), undefined);
   assert.equal(fiscalCompanyUrl(key, 'inexistente'), undefined);
+});
+
+
+test('a empresa organiza a navegação, notas e GOB antes do cadastro e restringe Configurações', () => {
+  const company = fiscalNavigation({ company: true, canConfigure: true });
+  assert.deepEqual(company.map(item => item.heading ? item.label : item.id), [
+    'NAVEGAÇÃO', 'overview', 'obrigacoes', 'processos', 'solicitacoes',
+    'TRIBUTÁRIO', 'fiscal-notas', 'integracoes-gob', 'CADASTRO', 'certificados',
+    'credenciais', 'procuracoes', 'configuracoes',
+  ]);
+  assert.deepEqual(company.find(item => item.id === 'fiscal-notas').children.map(item => item.label), ['NF-e', 'CT-e', 'NFC-e', 'NFS-e']);
+  assert.deepEqual(company.find(item => item.id === 'integracoes-gob').children.map(item => item.label), [
+    'Clientes', 'Documentos do GOB', 'Obrigações', 'DCTFWeb', 'Situação Fiscal Federal',
+    'CNDs', 'Parcelamentos Federais', 'Simples Nacional',
+  ]);
+  assert.equal(company.find(item => item.id === 'overview').label, 'Visão Geral');
+  assert.equal(company.find(item => item.id === 'certificados').label, 'Certificado');
+  assert.ok(!fiscalNavigation({company:true}).some(item => item.id === 'configuracoes'));
+  assert.ok(!fiscalNavigation({company:true, canConfigure:false}).some(item => item.id === 'configuracoes'));
+  const restricted = leaves(fiscalNavigation({company:true, activities:false})).map(item => item.id);
+  for (const id of ['obrigacoes', 'processos', 'solicitacoes', 'configuracoes']) assert.ok(!restricted.includes(id));
+  assert.ok(restricted.includes('federal-defis'));
+  assert.ok(restricted.includes('notas-nfe'));
 });

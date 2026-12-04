@@ -3,12 +3,13 @@ import { visibleIdentity } from './visibility.mjs';
 import { ApiError } from '../api/validation.mjs';
 import { canAccessCompany, canPerform, companyScope, hasAllCompanyAccess } from '../platform/policy.mjs';
 import { taxCategories, taxRegularity } from './fiscal-regularity.mjs';
+import { fiscalCompanyPermissions, portfolioTransferOptions, transferPortfolio } from './portfolio-transfer.mjs';
 
 const sources = ['NFE', 'NFCE', 'CTE', 'NFSE'];
 const statuses = ['regular', 'pending', 'overdue', 'unknown'];
 const roles = { issued: 'provider_cnpj', received: 'recipient_cnpj', intermediary: 'intermediary_cnpj',
   ...Object.fromEntries(CTE_PARTIES.map(({ role, column }) => [role, column])) };
-const companyPath = /^\/fiscal\/companies\/(\d{14}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/(summary|issues|documents|collection)(?:\/(NFE|NFCE|CTE|NFSE)\/(\d{44}|\d{50}|QNFSE_[a-f\d]{64})\/events)?$/;
+const companyPath = /^\/fiscal\/companies\/(\d{14}|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/(summary|issues|documents|collection|transfer)(?:\/(NFE|NFCE|CTE|NFSE)\/(\d{44}|\d{50}|QNFSE_[a-f\d]{64})\/events)?$/;
 const jsonValue = (value, empty) => typeof value === 'string' ? JSON.parse(value) : value ?? empty;
 const asIso = value => value instanceof Date ? value.toISOString() : new Date(value.replace(' ', 'T') + 'Z').toISOString();
 
@@ -190,7 +191,8 @@ export function createFiscalReader({ clients, certificates, store, adnCollection
   return async ({ req, res, route, user, send, readBody }) => {
     if (!canPerform(user, 'fiscal', 'fiscalDocumentsRead')) fail(403, 'FORBIDDEN', 'Sem acesso à consulta fiscal.');
     const force = req.method === 'POST' && route.endsWith('/collection');
-    if (req.method !== 'GET' && !force) fail(405, 'CONSULTATION_READ_ONLY', 'Consulta fiscal disponível apenas para leitura.');
+    const transferring = req.method === 'POST' && route.endsWith('/transfer');
+    if (req.method !== 'GET' && !force && !transferring) fail(405, 'CONSULTATION_READ_ONLY', 'Consulta fiscal disponível apenas para leitura.');
     if (route === '/fiscal/portfolio') {
       return send(res, 200, await portfolio(store, user, readFilters(req, 'portfolio'), clock()));
     }
@@ -205,6 +207,12 @@ export function createFiscalReader({ clients, certificates, store, adnCollection
     if (/^\d{14}$/.test(key) && !canAccessCompany(user, key)) fail(403, 'FORBIDDEN', 'Sem acesso ao Fiscal desta empresa.');
     const client = await clients.get(key);
     if (!canReadFiscalClient(user, client)) fail(404, 'NOT_FOUND', 'Empresa não encontrada.');
+    if (section === 'transfer') {
+      if (new URL(req.url, 'http://localhost').search) fail(400, 'PORTFOLIO_TRANSFER_INPUT', 'A transferência utiliza a empresa selecionada.');
+      return send(res, 200, transferring
+        ? await transferPortfolio(clients, user, client, await readBody(req, 2048))
+        : await portfolioTransferOptions(clients, user, client));
+    }
     const cnpj = client.type === 'pj' && /^\d{14}$/.test(client.cnpj ?? '') ? client.cnpj : null;
     if (section === 'collection') {
       if (!adnCollection) fail(503, 'COLLECTION_UNAVAILABLE', 'A coleta não está disponível nesta instalação.');
@@ -253,6 +261,6 @@ export function createFiscalReader({ clients, certificates, store, adnCollection
     });
     return send(res, 200, { company: { id, type, cnpj, document, name, state, code, active, notesProvider }, sources: metrics,
       certificate: certificate ? { expiresAt: certificate.expiresAt, createdAt: certificate.createdAt } : null,
-      regularity: taxRegularity(snapshots, clock()), categories });
+      regularity: taxRegularity(snapshots, clock()), categories, ...await fiscalCompanyPermissions(clients, user, client) });
   };
 }

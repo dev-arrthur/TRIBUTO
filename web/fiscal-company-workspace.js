@@ -4,6 +4,7 @@ import { mountGobFiscal, mountGobCollectionStatus } from './gob-fiscal.js';
 import { mountGobFileIndex } from './gob-file-index.js';
 import { mountFiscal360 } from './fiscal-360.js';
 import { mountQuestorStatus } from './questor-status.js';
+import { mountFiscalPortfolioTransfer } from './fiscal-portfolio-transfer.js';
 
 function el(tag, text, cls) {
   const item = document.createElement(tag);
@@ -19,7 +20,7 @@ function link(text, href, cls = 'button button-quiet') {
 }
 
 export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab, period, noteKey, request, admin,
-  canReadWork, onSessionExpired, onCompany, onNavigate }) {
+  canReadWork, onSessionExpired, onCompany, onNavigate, onEditCompany }) {
   const controller = new AbortController();
   const cleanups = [];
   let closeSupplement;
@@ -127,12 +128,84 @@ export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab
     await load();
   }
 
+  async function settings(company, snapshot) {
+    const section = el('section', null, 'surface fiscal-company-card');
+    section.append(el('h2', 'Configurações da empresa'));
+    content.append(section);
+    if (!snapshot.permissions?.canConfigure) {
+      section.append(el('p', 'Seu acesso não permite alterar os dados de cadastro e carteira desta empresa.'));
+      return;
+    }
+    section.append(el('p', 'Dados de cadastro e vínculos da carteira desta empresa.'));
+    const status = el('p', 'Carregando cadastro…', 'fiscal-company-feedback');
+    status.setAttribute('role', 'status');
+    section.append(status);
+    try {
+      const { client } = await request('/clients/' + encodeURIComponent(company.id || key), { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      status.remove();
+      const header = el('header');
+      header.append(el('h2', 'Dados de cadastro'));
+      if (onEditCompany) {
+        const edit = el('button', 'Editar cadastro', 'button');
+        edit.type = 'button';
+        edit.addEventListener('click', () => onEditCompany(client));
+        header.append(edit);
+      }
+      const details = el('dl', null, 'fiscal-company-details');
+      const field = (label, value) => {
+        const entry = el('div');
+        entry.append(el('dt', label), el('dd', value || 'Não informado'));
+        details.append(entry);
+      };
+      field('Código', client.code);
+      field('Apelido', client.nickname || client.name);
+      field('Razão social', client.legalName);
+      field('Nome fantasia', client.tradeName);
+      field({ pj: 'CNPJ', pf: 'CPF', caepf: 'CAEPF' }[client.type] || 'Documento', client.document || client.cnpj);
+      field('Regime tributário', client.taxRegime);
+      field('CNAE', client.cnae);
+      field('Cidade / UF', [client.city, client.state].filter(Boolean).join(' / '));
+      field('Grupos', (client.groupNames || [client.groupName]).filter(Boolean).join(', '));
+      section.append(header, details);
+      const portfolio = el('section', null, 'surface fiscal-company-card');
+      portfolio.append(el('h2', 'Carteira fiscal'));
+      const responsiblePeople = snapshot.portfolio?.responsibles || [];
+      if (!responsiblePeople.length) portfolio.append(el('p', 'Nenhum responsável vinculado à carteira fiscal.'));
+      for (const person of responsiblePeople) {
+        const row = el('div', null, 'fiscal-company-line');
+        row.append(el('strong', person.name));
+        portfolio.append(row);
+      }
+      portfolio.append(el('p', 'A transferência da carteira está disponível ao responsável no canto superior direito e preserva o histórico da empresa.'));
+      content.append(portfolio);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error.status === 401) onSessionExpired?.(error);
+      status.textContent = [403, 404].includes(error.status)
+        ? 'Este cadastro não está disponível para o seu acesso.' : 'Não foi possível carregar os dados de cadastro.';
+    }
+  }
+
+  function operationalArea() {
+    const section = el('section', null, 'surface fiscal-company-card');
+    const process = panel === 'processos';
+    section.append(el('h2', process ? 'Processos da empresa' : 'Solicitações da empresa'),
+      el('p', process ? 'A área de processos desta empresa ainda não possui uma fonte de registros configurada.' : 'A área de solicitações desta empresa ainda não possui uma fonte de registros configurada.'));
+    content.append(section);
+  }
+
   async function open() {
     try {
       const snapshot = await request('/fiscal/companies/' + encodeURIComponent(key) + '/summary', { signal: controller.signal });
       if (controller.signal.aborted) return;
       const company = snapshot.company;
       companySnapshot = snapshot;
+      if (snapshot.permissions?.canTransferPortfolio) {
+        cleanups.push(mountFiscalPortfolioTransfer(actions, { key, company, request, onSessionExpired,
+          onTransferred: () => location.assign('/setor/fiscal?painel=carteira'),
+        }));
+      }
       identity.textContent = [company.name, company.document || company.cnpj, company.state].filter(Boolean).join(' · ');
       document.title = (panel === 'overview' ? 'Visão 360°' : metadata?.label || 'Fiscal') + ' · ' + (company.name || 'Empresa') + ' | Central Maximum';
       onCompany?.(company);
@@ -160,25 +233,32 @@ export function mountFiscalCompanyWorkspace(root, { key, panel = 'overview', tab
         cleanups.push(mountGobFileIndex(index, { key, company, request, onUnauthorized: onSessionExpired }));
         return;
       }
-      if (panel !== 'overview') {
+      if (!['overview', 'configuracoes', 'processos', 'solicitacoes', 'obrigacoes', 'entregas'].includes(panel)) {
         const collectionStatus = el('section', null, 'fiscal-gob-collection');
         content.append(collectionStatus);
         cleanups.push(mountGobCollectionStatus(collectionStatus, { key, request, onUnauthorized: onSessionExpired }));
       }
-      if (panel === 'overview') {
+      if (panel === 'configuracoes') {
+        await settings(company, snapshot);
+      } else if (['processos', 'solicitacoes'].includes(panel)) {
+        operationalArea();
+      } else if (panel === 'overview') {
         const mount = el('section', null, 'fiscal-360-content');
         content.append(mount);
-        cleanups.push(mountFiscal360(mount, { key, snapshot, request, canReadWork, onNavigate,
+        cleanups.push(mountFiscal360(mount, { key, snapshot, request, canReadWork, onNavigate, showGobDetails: false,
           onUnauthorized: onSessionExpired, onSupplement: openSupplement }));
-      } else if (['carteira', 'clientes'].includes(panel)) {
+      } else if (panel === 'carteira') {
         local('resumo');
+      } else if (panel === 'clientes') {
         gob('overview');
+      } else if (panel === 'procuracoes') {
+        gob('procuracao-ecac');
+        gob('procuracao-spe');
       } else if (panel === 'certificados') {
         local('acesso');
         gob('certificados');
       } else if (['obrigacoes', 'entregas'].includes(panel)) {
         void work(company);
-        gob(panel);
       } else if (tab === 'pendencias' || panel === 'situacao-fiscal-federal') {
         local('pendencias');
         gob(panel);

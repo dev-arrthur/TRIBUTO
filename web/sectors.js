@@ -34,7 +34,7 @@ function activityPanel(sector) {
 function sectionOptions(sector) {
   if (sector.id === 'rh') return rhNavigation(sector);
   if (sector.id === 'fiscal') {
-    const panels = fiscalNavigation({ activities: sector.activities });
+    const panels = fiscalNavigation({ activities: sector.activities, company: Boolean(sector.companyKey), canConfigure: sector.canConfigure });
     if (sector.activities && !sector.companyKey) {
       return [panels[0], { id: 'tasks', label: 'Tarefas', icon: 'list-task' }, ...panels.slice(1)];
     }
@@ -63,6 +63,12 @@ function sectionOptions(sector) {
 function panelOptions(sector) {
   const leaves = items => items.flatMap(item => item.heading ? [] : item.children ? leaves(item.children) : [item]);
   return leaves(sectionOptions(sector));
+}
+
+function panelAllowed(sector, panel) {
+  return panelOptions(sector).some(item => item.id === panel && !item.href)
+    || (sector.id === 'fiscal' && sector.companyKey
+      && (['carteira', 'procuracao-ecac', 'procuracao-spe'].includes(panel) || panel === 'entregas' && sector.activities));
 }
 
 function containsPanel(item, panel) {
@@ -360,7 +366,7 @@ export function mountSectorNavigation() {
   }
 
   function selectPanel(id, { fromSubnav = false, retainFocus = false, replace = false, crmSection, campaignView } = {}) {
-    if (!context || activeArea !== 'setor' || !panelOptions(context).some(item => item.id === id && !item.href)) return;
+    if (!context || activeArea !== 'setor' || !panelAllowed(context, id)) return;
     const company = context.id === 'fiscal' && context.companyKey;
     const url = company ? new URL(fiscalCompanyUrl(company, id), location.origin) : new URL(location.href);
     if (!company) {
@@ -438,7 +444,7 @@ export function mountSectorNavigation() {
     const requested = context.id === 'fiscal' && rawPanel === 'fiscal' ? 'carteira' : rawPanel;
     const candidate = requested === 'activities' || (!requested && query.has('atividade')) ? activityPanel(context) : requested || 'overview';
     const priorPanel = selectedPanel;
-    selectedPanel = panelOptions(context).some(({ id, href }) => id === candidate && !href) ? candidate : 'overview';
+    selectedPanel = panelAllowed(context, candidate) ? candidate : 'overview';
     if (context.id === 'fiscal' && priorPanel !== selectedPanel) revealFiscalPanel(sectionOptions(context));
     selectedCrmSection = crmSectionFromQuery(query).section;
     const area = urlArea();

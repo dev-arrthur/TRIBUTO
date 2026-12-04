@@ -847,7 +847,7 @@ function navigate(view, { replace = false } = {}) {
   if (sector?.id !== 'tecnologia') closeTechClientApp();
   sectorNavigation.activate(sector ? {
     id: sector.id, label: sector.label, session: state.session, admin: isAdmin(),
-    ...(fiscalWorkspace ? { companyKey: clientRoute.key, companyName: state.companies.find(company => company.cnpj === clientRoute.key)?.name } : {}),
+    ...(fiscalWorkspace ? { companyKey: clientRoute.key, canConfigure: canResource('clients', 'read') && canResource('clients', 'edit'), companyName: state.companies.find(company => company.cnpj === clientRoute.key)?.name } : {}),
     content: $(fiscalWorkspace ? 'view-client-fiscal' : `view-${sector.id}`), activities: canUse(sector.id, 'workItemRead'),
     crm: sector.id === 'marketing' && canUse('marketing', 'marketingCrmRead'),
     clubMood: sector.id === 'rh' && canUse('rh', 'clubMoodRead'),
@@ -1556,6 +1556,7 @@ function showCompanyFiscalPanel(panel, fallbackRoute) {
   disposeFiscalWorkspace = mountFiscalCompanyWorkspace($('view-client-fiscal'), {
     key: route.key, panel, tab: route.tab, period: route.period, noteKey: route.noteKey, request, admin: isAdmin(),
     canReadWork: canUse('fiscal', 'workItemRead'), onSessionExpired: displayError,
+    onEditCompany: client => { if (canResource('clients', 'read') && canResource('clients', 'edit')) clientWizard.open(client); },
     onNavigate: value => sectorNavigation.selectPanel(value),
     onCompany: company => {
       if (state.view !== 'client-fiscal' || fiscalCompanySelection !== selection) return;
@@ -2669,6 +2670,11 @@ const clientWizard = mountClientWizard({
   onSaved(client, { mode } = {}) {
     notice(mode === 'edit' ? 'Cadastro atualizado.' : 'Cliente cadastrado.');
     if (activeClient?.client.id === client.id) void loadClientDetail(activeClient.key);
+    if (state.view === 'client-fiscal' && state.clientRoute) {
+      const route = state.clientRoute;
+      closeFiscalWorkspace();
+      showCompanyFiscalPanel(route.panel || 'configuracoes', route);
+    }
     void Promise.all([loadClients(), loadCompanies(), loadDashboard()]).catch(displayError);
   },
 });

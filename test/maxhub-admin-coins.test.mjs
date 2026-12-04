@@ -194,14 +194,14 @@ test('a request UUID raced across two recipients cannot credit both wallets', as
 });
 
 test('different simultaneous grants accumulate and grant/purchase share the recipient lock', async () => {
-  const { coins, shop } = fixture();
+  const { coins, shop } = fixture({ earned: 4400 });
   await Promise.all([coins.grant(recipient, newGrant({ amount: 300 }), admin), coins.grant(recipient, newGrant({ amount: 400 }), admin)]);
   const [credit, purchase] = await Promise.all([
     coins.grant(recipient, newGrant({ amount: 500 }), admin), shop.purchase(recipient, 'max-santa'),
   ]);
-  assert.equal(credit.wallet.earned, 1600);
-  assert.equal(purchase.wallet.spent, 800);
-  assert.deepEqual((await coins.snapshot(recipient)).wallet, { earned: 1600, spent: 800, balance: 800 });
+  assert.equal(credit.wallet.earned, 5600);
+  assert.equal(purchase.wallet.spent, 4800);
+  assert.deepEqual((await coins.snapshot(recipient)).wallet, { earned: 5600, spent: 4800, balance: 800 });
 });
 
 test('inactive or unknown users cannot receive new credit; an applied retry stays idempotent after deactivation', async () => {

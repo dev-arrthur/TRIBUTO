@@ -81,15 +81,44 @@ function collectPanels(items, path = [], section = 'Painel Tributário') {
   return result;
 }
 
-export const fiscalPanels = Object.freeze(collectPanels(navigation));
+const companyNavigation = [
+  { label: 'NAVEGAÇÃO', heading: true },
+  leaf('overview', 'Visão Geral', 'grid'),
+  leaf('obrigacoes', 'Obrigações', 'list-task'),
+  leaf('processos', 'Processos', 'diagram-3'),
+  leaf('solicitacoes', 'Solicitações', 'inbox'),
+  { label: 'TRIBUTÁRIO', heading: true, divider: true },
+  group('fiscal-notas', 'Notas Fiscais', 'receipt', [
+    leaf('notas-nfe', 'NF-e'),
+    leaf('notas-cte', 'CT-e'),
+    leaf('notas-nfce', 'NFC-e'),
+    leaf('notas-nfse', 'NFS-e'),
+  ]),
+  group('integracoes-gob', 'Integrações/GOB', 'plug', navigation.filter(item =>
+    ['clientes', 'documentos-gob', 'fiscal-obrigacoes', 'fiscal-dctfweb', 'situacao-fiscal-federal',
+      'fiscal-cnds', 'fiscal-parcelamentos', 'fiscal-simples'].includes(item.id))),
+  { label: 'CADASTRO', heading: true, divider: true },
+  leaf('certificados', 'Certificado', 'shield-lock'),
+  leaf('credenciais', 'Credenciais', 'key'),
+  leaf('procuracoes', 'Procurações', 'person-badge'),
+  leaf('configuracoes', 'Configurações', 'gear'),
+];
+
+// Legacy destinations remain routable so bookmarks and overview shortcuts keep
+// their company context after the company sidebar is reorganized.
+export const fiscalPanels = Object.freeze([...new Map([
+  ...collectPanels(navigation), ...collectPanels(companyNavigation),
+].map(panel => [panel.id, panel])).values()]);
 const panelsById = new Map(fiscalPanels.map(panel => [panel.id, panel]));
 
 export function fiscalPanel(id) {
   return panelsById.get(id);
 }
 
-export function fiscalNavigation({ activities = true } = {}) {
-  return navigation.filter(item => activities || !['obrigacoes', 'entregas'].includes(item.id));
+export function fiscalNavigation({ activities = true, company = false, canConfigure = false } = {}) {
+  return (company ? companyNavigation : navigation).filter(item =>
+    (activities || !['obrigacoes', 'entregas', 'processos', 'solicitacoes'].includes(item.id))
+    && (item.id !== 'configuracoes' || canConfigure));
 }
 
 const companyTabPanels = Object.freeze({

@@ -134,6 +134,12 @@
 .fiscal-company-header h1 { margin: 4px 0; color: var(--ink); font-size: clamp(24px, 2.4vw, 35px); line-height: 1.14; overflow-wrap: anywhere; }
 .fiscal-company-header p, .fiscal-company-card p, .fiscal-company-dialog p { margin: 0; color: var(--ink-soft); font-size: 13px; line-height: 1.55; }
 .fiscal-company-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.fiscal-transfer-dialog { background: var(--portal-surface); }
+.fiscal-transfer-dialog h2 { margin: 0; font-size: 22px; }
+.fiscal-transfer-dialog label { display: grid; gap: 8px; font-size: 13px; font-weight: 600; }
+.fiscal-transfer-dialog select { width: 100%; min-height: 42px; padding: 8px; border: 1px solid var(--portal-edge); border-radius: 8px; background: var(--portal-surface); color: var(--ink); font: inherit; }
+.fiscal-transfer-dialog .dialog-description { color: var(--ink-soft); font-size: 13px; }
+.fiscal-transfer-dialog .gob-feedback:empty { display: none; }
 .fiscal-company-workspace .text-button { text-decoration: none; }
 .fiscal-company-tabs { display: flex; border-bottom: 1px solid var(--portal-edge); gap: clamp(3px, 1vw, 20px); }
 .fiscal-company-tabs a { display: flex; align-items: center; justify-content: center; padding: 10px clamp(5px, 1vw, 18px); margin-bottom: -1px; border-bottom: 3px solid transparent; text-decoration: none; color: var(--ink-soft); font-size: 13px; text-align: center; font-weight: 600; }
