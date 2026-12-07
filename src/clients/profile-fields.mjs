@@ -5,7 +5,9 @@ import { CLIENT_MODULES } from '../../web/client-modules.js';
 
 export const CLIENT_STATES = Object.freeze('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
 export const CLIENT_TAX_REGIMES = Object.freeze([...CLIENT_REGIMES.keys()]);
-const clientModules = new Set(CLIENT_MODULES.map(module => module.id));
+// Compatibilidade com cadastros antigos: permissões legadas permanecem persistidas,
+// mas nunca são apresentadas ao cliente por grantedClientModules.
+const clientModules = new Set([...CLIENT_MODULES.map(module => module.id), 'fiscal', 'nfse', 'societario', 'contabil']);
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const clockPattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const states = new Set(CLIENT_STATES);

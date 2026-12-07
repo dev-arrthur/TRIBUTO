@@ -8,7 +8,7 @@ const modules = ['cadastro', 'fiscal', 'guias', 'financeiro', 'documentos', 'nfs
 
 test('navbar inferior mantém Início e no máximo três módulos prioritários, sem duplicações', () => {
   const { primary, other } = bottomNavigationModules(modules);
-  assert.deepEqual(primary.map(item => item.id), ['guias', 'documentos', 'financeiro']);
+  assert.deepEqual(primary.map(item => item.id), ['financeiro', 'documentos', 'guias']);
   assert.deepEqual(other.map(item => item.id), ['cadastro', 'fiscal', 'nfse', 'societario']);
   assert.deepEqual(bottomNavigationModules([{ id: 'cadastro' }]), { primary: [{ id: 'cadastro' }], other: [] });
   assert.deepEqual(bottomNavigationModules([]), { primary: [], other: [] });

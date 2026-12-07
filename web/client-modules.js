@@ -1,10 +1,8 @@
+// Apenas serviços operacionais são visíveis ao cliente.
+// Notas fiscais continuam disponíveis exclusivamente na área Fiscal interna da Maximum.
 export const CLIENT_MODULES = Object.freeze([
-  { id: 'guias', label: 'Guias e impostos', icon: 'receipt', description: 'Consulte guias, vencimentos e arquivos para pagamento.' },
-  { id: 'financeiro', label: 'Financeiro', icon: 'calculator', description: 'Acompanhe lançamentos, valores e situação dos pagamentos.' },
-  { id: 'documentos', label: 'Documentos', icon: 'file-earmark', description: 'Envie arquivos à Maximum e acompanhe a conferência.' },
-  { id: 'cadastro', label: 'Dados cadastrais', icon: 'person-badge', description: 'Dados da empresa ou pessoa e contatos cadastrados.' },
-  { id: 'societario', label: 'Inscrições', icon: 'buildings', description: 'Inscrições estaduais e municipais do cadastro.' },
-  { id: 'contabil', label: 'Enquadramento tributário', icon: 'calculator', description: 'Regime tributário e CNAE principal cadastrados.' },
-  { id: 'fiscal', label: 'Notas fiscais', icon: 'receipt', description: 'Notas fiscais eletrônicas recebidas pela coleta e seu horário.' },
-  { id: 'nfse', label: 'Notas de serviço', icon: 'file-earmark', description: 'Notas fiscais de serviço recebidas pela coleta e seu horário.' },
+  { id: 'financeiro', label: 'Boletos e cobranças', icon: 'receipt', description: 'Consulte cobranças publicadas, vencimentos e boletos anexados pela Maximum.' },
+  { id: 'documentos', label: 'Documentos', icon: 'file-earmark', description: 'Baixe documentos enviados pela Maximum ou envie arquivos ao escritório.' },
+  { id: 'guias', label: 'Guias e impostos', icon: 'calculator', description: 'Acompanhe guias e tributos disponibilizados para pagamento.' },
+  { id: 'cadastro', label: 'Minha empresa', icon: 'person-badge', description: 'Veja os dados cadastrais e contatos da sua empresa.' },
 ].map(module => Object.freeze(module)));

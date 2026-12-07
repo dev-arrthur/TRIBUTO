@@ -1,4 +1,3 @@
-import { CLIENT_REGIMES } from './client-registration.js';
 import { hydrateClientDashboard } from './client-dashboard.js';
 import { bottomNavigationModules, clientProfileInitials } from './client-navigation.js';
 import { openClientAssistance } from './client-assist.js';
@@ -16,7 +15,6 @@ const logout = $('clientLogout');
 const accountLogout = $('clientAccountLogout');
 const documentDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'America/Sao_Paulo' });
 const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-const noteStatuses = { active: 'Ativa', cancelled: 'Cancelada', substituted: 'Substituída', unknown: 'Sem informação' };
 let session;
 let view;
 let moduleVersion = 0;
@@ -204,7 +202,11 @@ function renderModuleLinks() {
     link.append(glyph(icon), element('span', label));
     return link;
   }));
-  $('clientHeroQuickAction').hidden = !modules.some(module => module.id === 'guias');
+  const has = id => modules.some(module => module.id === id);
+  $('clientHeroQuickAction').hidden = !has('financeiro');
+  $('clientHeroDocuments').hidden = !has('documentos');
+  $('clientAllBills').hidden = !has('financeiro');
+  $('clientAllDocuments').hidden = !has('documentos');
   const { primary, other } = bottomNavigationModules(modules);
   overflowModuleIds = new Set(other.map(item => item.id));
   const bottomItem = ({ id, label, icon }, className = 'client-bottom-item') => {
@@ -392,7 +394,7 @@ const empty = text => element('p', text, 'client-portal-empty');
 
 function organization(data) {
   const fields = [
-    ['ID da empresa', data.code || '999'], [data.type === 'pf' ? 'Nome completo' : 'Razão social', data.legalName],
+    ['Código da empresa', data.code], [data.type === 'pf' ? 'Nome completo' : 'Razão social', data.legalName],
     [{ pj: 'CNPJ', pf: 'CPF', caepf: 'CAEPF' }[data.type], data.document], ['Apelido e-Contínuo', data.nickname],
     ['Grupo de empresas', data.groupName],
   ];
@@ -407,45 +409,11 @@ function organization(data) {
     moduleGroup('Contatos', ...(contacts.length ? contacts : [empty('Nenhum contato cadastrado.')]))];
 }
 
-function registrations(data) {
-  const state = data.stateRegistrations.map(entry => fieldRows([['Número', entry.number], ['Estado', entry.state]]));
-  const municipality = data.municipalRegistrations.map(entry => fieldRows([['Número', entry.number], ['Município', entry.municipality]]));
-  return [
-    moduleGroup('Registro empresarial', fieldRows([['NIRE', data.nire], ['Empresa isenta', data.registrationExempt === true ? 'Sim' : data.registrationExempt === false ? 'Não' : null]])),
-    moduleGroup('Inscrições estaduais', ...(state.length ? state : [empty('Nenhuma inscrição estadual cadastrada.')])),
-    moduleGroup('Inscrições municipais', ...(municipality.length ? municipality : [empty('Nenhuma inscrição municipal cadastrada.')])),
-  ];
-}
-
 function amountLabel(cents) {
   if (!/^\d+$/.test(cents)) return null;
   const value = BigInt(cents);
   const fraction = String(value % 100n).padStart(2, '0');
   return currency.formatToParts(value / 100n).map(part => part.type === 'fraction' ? fraction : part.value).join('');
-}
-
-function noteList(data, module) {
-  const time = data.schedule.time ? ' a partir das ' + data.schedule.time : '';
-  const schedule = !data.collectionAvailable ? 'Coleta automática indisponível para este cadastro.'
-    : data.schedule.period === 'day' ? 'Período diurno' + time
-      : data.schedule.period === 'night' ? 'Período noturno' + time : 'Coleta desativada';
-  const collection = moduleGroup('Programação da coleta', element('p', schedule));
-  const invoices = data.documents.map(note => {
-    const row = element('li', '', 'client-portal-invoice');
-    const heading = element('h3', note.number ? 'Nota ' + note.number : 'Nota sem número');
-    const issuedAt = Date.parse(note.issuedAt);
-    const date = Number.isFinite(issuedAt) ? documentDate.format(issuedAt) : null;
-    const competence = note.competence ? note.competence.slice(5) + '/' + note.competence.slice(0, 4) : null;
-    const direction = { issued: 'Emitida', received: 'Recebida', intermediary: 'Intermediada' }[note.direction];
-    row.append(heading, fieldRows([['Emissão', date], ['Competência', competence], ['Movimento', direction],
-      ['Valor', amountLabel(note.amountCents)], ['Situação', noteStatuses[note.status]]]));
-    return row;
-  });
-  const list = element('ul', '', 'client-portal-invoices');
-  list.append(...invoices);
-  const block = moduleGroup('Documentos coletados', invoices.length ? list : empty('Nenhum documento disponível nesta página.'));
-  appendPagination(block, data, module);
-  return [collection, block];
 }
 
 function appendPagination(block, data, module) {
@@ -547,8 +515,8 @@ function workspaceList(module, data) {
     }
     list.append(row);
   }
-  const titles = { guias: 'Guias disponíveis', financeiro: 'Lançamentos financeiros', documentos: 'Documentos da empresa' };
-  const noItems = { guias:'Nenhuma guia disponível nesta página.', financeiro:'Nenhum lançamento disponível nesta página.',
+  const titles = { guias: 'Guias e impostos disponíveis', financeiro: 'Boletos e cobranças publicados', documentos: 'Documentos da empresa' };
+  const noItems = { guias:'Ainda não há guias disponibilizadas pela Maximum.', financeiro:'Nenhum boleto ou cobrança foi publicado pela Maximum nesta página.',
     documentos:'Nenhum documento disponível nesta página.' };
   const block = moduleGroup(titles[module.id], data.items.length ? list : empty(noItems[module.id]));
   appendPagination(block, data, module);
@@ -557,13 +525,8 @@ function workspaceList(module, data) {
 
 function renderModule(module, data) {
   if (module.id === 'cadastro') return organization(data);
-  if (module.id === 'societario') return registrations(data);
-  if (module.id === 'contabil') {
-    const cnae = data.cnae?.replace(/^(\d{2})(\d{2})(\d)(\d{2})$/, '$1.$2-$3/$4');
-    return [moduleGroup('Enquadramento', fieldRows([['Regime tributário', CLIENT_REGIMES.get(data.taxRegime)], ['CNAE principal', cnae]]))];
-  }
-  if (['guias', 'financeiro', 'documentos'].includes(module.id)) return workspaceList(module, data);
-  return noteList(data, module);
+  if (['financeiro', 'documentos', 'guias'].includes(module.id)) return workspaceList(module, data);
+  return [empty('Este serviço não faz parte do Portal do Cliente Maximum.')];
 }
 
 async function openModule(module, page, focus, notice = '') {

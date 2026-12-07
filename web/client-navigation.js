@@ -1,9 +1,12 @@
 // Navegação inferior limitada às seções realmente liberadas para cada cliente.
-const FAVORITES = ['guias', 'documentos', 'financeiro'];
+import { CLIENT_MODULES } from './client-modules.js';
+
+const FAVORITES = ['financeiro', 'documentos', 'guias'];
+const CLIENT_VISIBLE_MODULES = new Set(CLIENT_MODULES.map(module => module.id));
 const IGNORED_WORDS = new Set(['DA', 'DE', 'DO', 'DAS', 'DOS', 'E', 'LTDA', 'ME', 'EPP', 'EIRELI', 'SA']);
 
 export function bottomNavigationModules(modules = []) {
-  const records = Array.isArray(modules) ? modules.filter(item => item && typeof item.id === 'string') : [];
+  const records = Array.isArray(modules) ? modules.filter(item => item && CLIENT_VISIBLE_MODULES.has(item.id)) : [];
   const preferred = [
     ...FAVORITES.map(id => records.find(item => item.id === id)).filter(Boolean),
     ...records.filter(item => !FAVORITES.includes(item.id)),

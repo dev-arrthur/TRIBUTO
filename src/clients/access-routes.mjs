@@ -11,7 +11,6 @@ import { validateClientAvatar } from './avatar-store.mjs';
 const PREFIX = '/v1/client/';
 const ADMIN_ACCESS = /^\/clients\/([a-f0-9-]{36}|\d{11}|[A-Za-z0-9]{12}\d{2})\/access(\/reset|\/assist)?$/i;
 const PORTAL_MODULE = /^modules\/([a-z]+)$/;
-const DOCUMENTS_PER_PAGE = 25;
 const PASSWORD_MIN = 15;
 const SHORT_SESSION_MS = 20 * 60_000;
 const FULL_SESSION_MS = 8 * 60 * 60_000;
@@ -101,29 +100,11 @@ function portalIdentity(client) {
   };
 }
 
-function portalDocumentView(document, cnpj) {
-  const { number, issuedAt, competence, status, amountCents } = document;
-  const direction = document.providerCnpj === cnpj ? 'issued' : document.recipientCnpj === cnpj ? 'received' : document.intermediaryCnpj === cnpj ? 'intermediary' : null;
-  return { number, issuedAt, competence, status, amountCents, direction };
-}
-
-async function moduleData(req, clientStore, client, id) {
+// Esta rota não consulta NF-e, NFS-e ou outros documentos fiscais.
+// Essas informações permanecem exclusivamente nos módulos internos do escritório.
+function moduleData(client, id) {
   if (id === 'cadastro') return portalIdentity(client);
-  if (id === 'societario') return {
-    nire: client.nire, registrationExempt: client.registrationExempt,
-    stateRegistrations: client.stateRegistrations ?? [], municipalRegistrations: client.municipalRegistrations ?? [],
-  };
-  if (id === 'contabil') return { taxRegime: client.taxRegime, cnae: client.cnae };
-  const source = id === 'fiscal' ? 'NFE' : 'NFSE';
-  const schedule = (id === 'fiscal' ? client.invoiceSchedule : client.serviceInvoiceSchedule) ?? { period: 'disabled', time: null };
-  const page = documentPage(req);
-  const collectionAvailable = client.fiscalEligible === true && /^\d{14}$/.test(client.cnpj);
-  if (!collectionAvailable) return { collectionAvailable, schedule, documents: [], hasMore: false, page };
-  const result = await clientStore.listPortalDocuments(client.cnpj, source, page, DOCUMENTS_PER_PAGE);
-  return {
-    collectionAvailable, schedule, page, hasMore: page < 1000 && result.hasMore,
-    documents: result.documents.map(document => portalDocumentView(document, client.cnpj)),
-  };
+  fail(404, 'CLIENT_MODULE_NOT_FOUND', 'Este serviço não faz parte do portal do cliente.');
 }
 
 function invalidLogin() { fail(401, 'INVALID_CREDENTIALS', 'Usuário ou senha incorretos. Se o código temporário já foi usado ou venceu, peça um novo à Maximum.'); }
@@ -337,7 +318,7 @@ export function createClientPortalRouter({ accessStore, assistanceStore, clientS
       }
       const data = WORKSPACE_MODULES.has(module.id)
         ? await workspaceStore.list(auth.client.id, module.id, documentPage(req))
-        : await moduleData(req, clientStore, auth.client, module.id);
+        : moduleData(auth.client, module.id);
       return send(res, 200, { module, data });
     }
     if (req.method === 'POST' && (route === 'change-password' || route === 'logout')) {
