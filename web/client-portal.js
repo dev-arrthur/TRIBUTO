@@ -212,6 +212,8 @@ function renderModuleLinks() {
   const bottomItem = ({ id, label, icon }, className = 'client-bottom-item') => {
     const link = element('a', '', className);
     link.href = '#modulo-' + id;
+    link.setAttribute('aria-label', label);
+    link.title = label;
     link.append(glyph(icon), element('span', label));
     return link;
   };
@@ -580,7 +582,9 @@ function updateSidebarActive(moduleId = null) {
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  $('clientMoreModules').classList.toggle('active', Boolean(moduleId && overflowModuleIds.has(moduleId)));
+  const moreActive = Boolean(moduleId && overflowModuleIds.has(moduleId));
+  $('clientMoreModules').classList.toggle('active', moreActive);
+  $('clientMoreModules').setAttribute('aria-pressed', String(moreActive));
   for (const link of $('clientSidebarModuleLinks').querySelectorAll('a')) {
     const active = link.getAttribute('href') === '#modulo-' + moduleId;
     link.classList.toggle('active', active);
