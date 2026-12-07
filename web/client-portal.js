@@ -1,6 +1,7 @@
 import { hydrateClientDashboard } from './client-dashboard.js';
 import { bottomNavigationModules, clientProfileInitials, dockIndicatorGeometry } from './client-navigation.js';
 import { openClientAssistance } from './client-assist.js';
+import { buildClientNotifications, unreadClientNotifications } from './client-notifications.js';
 
 const assistMode = new URLSearchParams(window.location.search).get('assist') === '1';
 
@@ -24,6 +25,10 @@ let overflowModuleIds = new Set();
 let adminCsrfToken = null;
 let adminCompanies = [];
 let adminNavigating = false;
+let notificationVersion = 0;
+let notificationItems = [];
+let notificationErrors = false;
+let profileVersion = 0;
 
 async function request(path, body) {
   const response = await fetch(`/v1/client/${path}`, {
@@ -164,7 +169,11 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   $('clientName').textContent = isActive ? session.client.name : '';
   $('clientModuleLinks').replaceChildren();
   $('clientModuleData').replaceChildren();
-  closeProfileMenu();
+  closeHeaderPopovers();
+  if (!isActive) {
+    notificationVersion++;
+    notificationItems = [];
+  }
   feedback('clientNotice', notice);
   feedback('clientError', error);
   feedback('clientAccountError', isActive ? error : '');
@@ -172,6 +181,7 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
     renderModuleLinks();
     renderProfileIdentity();
     void loadProfilePhoto();
+    void loadNotifications();
     $('clientGreeting').textContent = new Date().getHours() < 12 ? 'Bom dia!' : new Date().getHours() < 18 ? 'Boa tarde!' : 'Boa noite!';
     showAccountRoute(focus);
     return;
@@ -207,7 +217,8 @@ function updateDockIndicator() {
   // Enquanto a folha Mais estiver aberta, o indicador acompanha esse botão.
   const target = more.getAttribute('aria-expanded') === 'true' && !more.hidden
     ? more : dockNav.querySelector('.client-bottom-item.active:not([hidden])') || $('clientBottomHome');
-  const position = dockIndicatorGeometry(dockNav.getBoundingClientRect(), target.getBoundingClientRect());
+  const diameter = $('clientDockIndicator').getBoundingClientRect().width || 58;
+  const position = dockIndicatorGeometry(dockNav.getBoundingClientRect(), target.getBoundingClientRect(), diameter);
   if (!position) return;
   dockNav.style.setProperty('--dock-x', position.x + 'px');
   dockNav.style.setProperty('--dock-y', position.y + 'px');
@@ -250,6 +261,9 @@ function renderModuleLinks() {
   $('clientHeroDocuments').hidden = !has('documentos');
   $('clientAllBills').hidden = !has('financeiro');
   $('clientAllDocuments').hidden = !has('documentos');
+  $('clientQuickDocuments').hidden = !has('documentos');
+  $('clientQuickFinance').hidden = !has('financeiro');
+  $('clientQuickGuides').hidden = !has('guias');
   const { primary, other } = bottomNavigationModules(modules);
   overflowModuleIds = new Set(other.map(item => item.id));
   const bottomItem = ({ id, label, icon }, className = 'client-bottom-item') => {
@@ -274,6 +288,190 @@ function renderModuleLinks() {
   scheduleDockIndicator();
 }
 
+
+
+function closeQuickMenu({ focus = false } = {}) {
+  $('clientQuickMenu').hidden = true;
+  $('clientQuickTrigger').setAttribute('aria-expanded', 'false');
+  if (focus && view === 'account') $('clientQuickTrigger').focus();
+}
+
+function closeNotificationPanel({ focus = false } = {}) {
+  $('clientNotifyPanel').hidden = true;
+  $('clientNotifyTrigger').setAttribute('aria-expanded', 'false');
+  if (focus && view === 'account') $('clientNotifyTrigger').focus();
+}
+
+function closeHeaderPopovers() {
+  closeProfileMenu();
+  closeQuickMenu();
+  closeNotificationPanel();
+}
+
+function formatCompanyDocument(value) {
+  const raw = String(value || '');
+  if (/^\d{14}$/.test(raw)) return raw.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  if (/^\d{11}$/.test(raw)) return raw.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
+  return raw || 'Não informado';
+}
+
+function renderProfileDetails(profile) {
+  const entries = [
+    ['Documento', formatCompanyDocument(profile.document)],
+    ['Razão social / titular', profile.legalName],
+    ['Nome fantasia', profile.tradeName],
+    ['Código Maximum', profile.code],
+    ['Grupo', profile.groupName],
+    ['Endereço', [profile.street, profile.streetNumber, profile.complement].filter(Boolean).join(', ')],
+    ['Bairro', profile.district],
+    ['Cidade / UF', [profile.city, profile.state].filter(Boolean).join(' / ')],
+    ['CEP', profile.postalCode],
+    ['Telefones', Array.isArray(profile.phones) ? profile.phones.join(' · ') : ''],
+    ['Site', profile.website],
+  ].filter(([label, value]) => value != null && String(value).trim() !== '');
+  const data = $('clientProfileData');
+  data.replaceChildren();
+  for (const [label, value] of entries) {
+    const line = element('div', '', 'client-profile-data-row');
+    line.append(element('dt', label), element('dd', String(value)));
+    data.append(line);
+  }
+  const list = $('clientProfileContacts');
+  list.replaceChildren();
+  const contacts = Array.isArray(profile.contacts) ? profile.contacts : [];
+  if (contacts.length) {
+    list.append(element('strong', 'Contatos da empresa', 'client-profile-contact-heading'));
+    for (const contact of contacts) {
+      const card = element('div', '', 'client-profile-contact');
+      card.append(element('strong', contact.name || 'Contato'));
+      const details = [contact.role, contact.email, contact.phone].filter(Boolean);
+      if (details.length) card.append(element('small', details.join(' · ')));
+      list.append(card);
+    }
+  }
+  $('clientProfileDataStatus').textContent = entries.length
+    ? 'Informações cadastradas junto à Maximum.'
+    : 'Não há informações cadastrais adicionais disponíveis.';
+}
+
+async function loadProfileDetails() {
+  if (view !== 'account' || !session?.client) return;
+  const version = ++profileVersion;
+  const clientId = session.client.id;
+  $('clientProfileDataStatus').textContent = 'Carregando dados da empresa…';
+  try {
+    const { profile } = await request('profile');
+    if (version !== profileVersion || view !== 'account' || session?.client?.id !== clientId) return;
+    renderProfileDetails(profile || {});
+  } catch (error) {
+    if (version !== profileVersion || view !== 'account') return;
+    $('clientProfileDataStatus').textContent = error.message || 'Não foi possível consultar o perfil.';
+    $('clientProfileData').replaceChildren();
+    $('clientProfileContacts').replaceChildren();
+  }
+}
+
+function todayInSaoPaulo() {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric',
+  }).formatToParts(new Date()).filter(item => item.type !== 'literal').map(item => [item.type, item.value]));
+  return [parts.year, parts.month, parts.day].join('-');
+}
+
+function seenNotificationIds() {
+  if (!session?.client?.id || session.assisted) return [];
+  try {
+    const stored = JSON.parse(localStorage.getItem('maximum:client-notices:v1:' + session.client.id) || '[]');
+    return Array.isArray(stored) ? stored.filter(id => typeof id === 'string').slice(-80) : [];
+  } catch { return []; }
+}
+
+function saveSeenNotificationIds(ids) {
+  if (!session?.client?.id || session.assisted) return;
+  try {
+    // Somente IDs opacos, jamais o conteúdo dos documentos ou valores financeiros.
+    localStorage.setItem('maximum:client-notices:v1:' + session.client.id,
+      JSON.stringify(ids.filter(id => typeof id === 'string').slice(-80)));
+  } catch { /* Armazenamento pode estar desabilitado no navegador. */ }
+}
+
+function renderNotifications() {
+  const unread = unreadClientNotifications(notificationItems, seenNotificationIds());
+  const badge = $('clientNotifyDot');
+  badge.hidden = unread.length === 0;
+  $('clientNotifyTrigger').setAttribute('aria-label',
+    unread.length ? 'Notificações da empresa, ' + unread.length + ' não lidas' : 'Notificações da empresa');
+  $('clientNotifySummary').textContent = notificationErrors
+    ? 'Alguns serviços não puderam ser consultados. Atualize para tentar novamente.'
+    : notificationItems.length
+      ? notificationItems.length + ' avisos baseados nos registros recentes da sua empresa.'
+      : 'Nenhum aviso recente para sua empresa.';
+  const list = $('clientNotifyList');
+  list.replaceChildren();
+  const unreadIds = new Set(unread.map(item => item.id));
+  for (const item of notificationItems) {
+    const link = element('a', '', 'client-notify-item' + (unreadIds.has(item.id) ? ' is-unread' : ''));
+    link.href = item.href;
+    const mark = element('span', '', 'client-notify-icon is-' + item.kind);
+    mark.append(glyph(item.icon));
+    const copy = element('span', '', 'client-notify-copy');
+    copy.append(element('strong', item.title), element('small', item.message));
+    link.append(mark, copy);
+    if (unreadIds.has(item.id)) link.append(element('i', '', 'client-notify-unread-mark'));
+    link.addEventListener('click', () => {
+      saveSeenNotificationIds([...seenNotificationIds(), item.id]);
+      closeHeaderPopovers();
+    });
+    list.append(link);
+  }
+  $('clientNotifyReadAll').hidden = Boolean(session?.assisted) || unread.length === 0;
+}
+
+async function loadNotifications() {
+  if (view !== 'account' || !session?.client) return;
+  const version = ++notificationVersion;
+  const companyId = session.client.id;
+  const allowed = new Set((session.modules ?? []).map(item => item.id));
+  const ids = ['financeiro', 'guias', 'documentos'].filter(id => allowed.has(id));
+  $('clientNotifySummary').textContent = 'Consultando avisos da sua empresa…';
+  notificationErrors = false;
+  const loaded = {};
+  const errors = [];
+  await Promise.all(ids.map(async id => {
+    try {
+      const result = await request('modules/' + id);
+      loaded[id] = result.data;
+    } catch (error) { errors.push(error); }
+  }));
+  if (version !== notificationVersion || view !== 'account' || session?.client?.id !== companyId) return;
+  notificationItems = buildClientNotifications(loaded, todayInSaoPaulo());
+  notificationErrors = errors.length > 0;
+  renderNotifications();
+}
+
+$('clientQuickTrigger').addEventListener('click', () => {
+  const menu = $('clientQuickMenu');
+  const open = menu.hidden;
+  closeHeaderPopovers();
+  menu.hidden = !open;
+  $('clientQuickTrigger').setAttribute('aria-expanded', String(open));
+});
+$('clientQuickMenu').addEventListener('click', event => {
+  if (event.target.closest('a')) closeQuickMenu();
+});
+$('clientNotifyTrigger').addEventListener('click', () => {
+  const panel = $('clientNotifyPanel');
+  const open = panel.hidden;
+  closeHeaderPopovers();
+  panel.hidden = !open;
+  $('clientNotifyTrigger').setAttribute('aria-expanded', String(open));
+  if (open) void loadNotifications();
+});
+$('clientNotifyRefresh').addEventListener('click', () => { void loadNotifications(); });
+$('clientNotifyReadAll').addEventListener('click', () => {
+  saveSeenNotificationIds([...seenNotificationIds(), ...notificationItems.map(item => item.id)]);
+  renderNotifications();
+});
 
 function closeProfileMenu({ focus = false } = {}) {
   const menu = $('clientProfileMenu');
@@ -344,18 +542,26 @@ async function fileBase64(file) {
 $('clientProfileTrigger').addEventListener('click', () => {
   const menu = $('clientProfileMenu');
   const open = menu.hidden;
+  closeHeaderPopovers();
   menu.hidden = !open;
   $('clientProfileTrigger').setAttribute('aria-expanded', String(open));
-  if (open) $('clientProfileMenu').querySelector('.client-profile-action:not([hidden])')?.focus();
+  if (open) {
+    void loadProfileDetails();
+    $('clientProfileClose').focus();
+  }
 });
+$('clientProfileClose').addEventListener('click', () => closeProfileMenu({ focus: true }));
 document.addEventListener('pointerdown', event => {
-  if (view === 'account' && !$('clientProfileWrap').contains(event.target)) closeProfileMenu();
+  if (view !== 'account') return;
+  if (!$('clientProfileWrap').contains(event.target)) closeProfileMenu();
+  if (!$('clientQuickWrap').contains(event.target)) closeQuickMenu();
+  if (!$('clientNotifyWrap').contains(event.target)) closeNotificationPanel();
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !$('clientProfileMenu').hidden) {
-    event.preventDefault();
-    closeProfileMenu({ focus: true });
-  }
+  if (event.key !== 'Escape') return;
+  if (!$('clientProfileMenu').hidden) { event.preventDefault(); closeProfileMenu({ focus: true }); }
+  else if (!$('clientQuickMenu').hidden) { event.preventDefault(); closeQuickMenu({ focus: true }); }
+  else if (!$('clientNotifyPanel').hidden) { event.preventDefault(); closeNotificationPanel({ focus: true }); }
 });
 
 $('clientUploadPhoto').addEventListener('click', () => {
@@ -645,7 +851,7 @@ function updateSidebarActive(moduleId = null) {
 function showAccountRoute(focus = false) {
   if (view !== 'account') return;
   if ($('clientMoreDialog').open) $('clientMoreDialog').close();
-  closeProfileMenu();
+  closeHeaderPopovers();
   const selected = window.location.hash.slice('#modulo-'.length);
   const module = window.location.hash.startsWith('#modulo-') && session.modules?.find(item => item.id === selected);
   if (module) {
@@ -773,7 +979,7 @@ $('clientSkip').addEventListener('click', event => {
 window.addEventListener('hashchange', () => showAccountRoute(true));
 $('clientRetry').addEventListener('click', restoreSession);
 async function leave() {
-  closeProfileMenu();
+  closeHeaderPopovers();
   if ($('clientMoreDialog').open) $('clientMoreDialog').close();
   logout.disabled = accountLogout.disabled = true;
   try {
