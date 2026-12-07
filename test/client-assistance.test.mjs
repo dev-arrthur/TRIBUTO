@@ -147,7 +147,7 @@ test('suporte acessa apenas módulos liberados em modo leitura e não muda a sen
   assert.equal(session.data.mustChangePassword, false);
   assert.equal(session.data.assistance.readOnly, true);
   assert.equal(session.data.assistance.actorName, admin.name);
-  assert.deepEqual(session.data.modules.map(x => x.id), ['guias', 'documentos', 'cadastro']);
+  assert.deepEqual(session.data.modules.map(x => x.id), ['documentos', 'guias', 'cadastro']);
   const guides = await request('/v1/client/modules/guias', { headers });
   assert.equal(guides.status, 200);
   assert.equal(guides.data.data.items[0].title, 'Exemplo');

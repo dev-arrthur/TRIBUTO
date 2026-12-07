@@ -2,7 +2,7 @@ import { companyGroups, fillGroupFilter, matchesCompanyGroup } from './company-g
 import { CLIENT_MODULES } from './client-modules.js';
 import { openClientAssistance } from './client-assist.js';
 
-const workModules = {guias:'Guias', financeiro:'Financeiro', documentos:'Documentação'};
+const workModules = {guias:'Guias', financeiro:'Boletos e cobranças', documentos:'Documentação'};
 const money = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'});
 const statuses = {aberto:'Em aberto', pago:'Pago', cancelado:'Cancelado', disponivel:'Disponível', recebido:'Recebido', 'em-analise':'Em análise', conferido:'Conferido'};
 const accessStates = {active:'Acesso ativo', activation_pending:'Aguardando ativação', activation_in_progress:'Ativação em andamento', activation_expired:'Ativação expirada', revoked:'Revogado', unconfigured:'Sem acesso'};
@@ -212,7 +212,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
 
   function publication(panel,ticket,module,collectionPath) {
     const toggle = el('details','tech-publish');
-    toggle.append(el('summary','',module === 'documentos' ? 'Enviar documento ao cliente' : module === 'guias' ? 'Publicar guia' : 'Adicionar lançamento'));
+    toggle.append(el('summary','',module === 'documentos' ? 'Enviar documento ao cliente' : module === 'guias' ? 'Publicar guia' : 'Publicar boleto ou cobrança'));
     const form = el('form','tech-publish-form');
     form.append(field('Título','title','text',{required:true,maxLength:160}), field('Competência','competence','month'));
     if (module !== 'documentos') form.append(field('Vencimento','dueDate','date'),field('Valor (R$)','amount','number',{min:'0',step:'.01'}));

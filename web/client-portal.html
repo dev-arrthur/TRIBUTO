@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#670c14">
-  <meta name="description" content="Portal Maximum: documentos, guias, finanças e informações da sua empresa em um só lugar.">
+  <meta name="description" content="Portal Maximum: boletos e cobranças, documentos e guias da sua empresa em um só lugar.">
   <title>Portal do Cliente | Maximum Contábil</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/icons.css">
@@ -19,8 +19,8 @@
         <img class="auth-logo" src="/maximum-logo.png" width="512" height="107" alt="Maximum Assessoria Contábil">
         <div class="auth-intro-copy">
           <span class="eyebrow eyebrow-light">SUA EMPRESA, MAIS PERTO.</span>
-          <h1>Mais clareza para a rotina da sua empresa.</h1>
-          <p>Documentos, impostos e informações importantes organizados em um só lugar.</p>
+          <h1>Sua empresa e a Maximum, mais próximas.</h1>
+          <p>Boletos, cobranças, documentos e guias. Tudo o que você precisa consultar com praticidade.</p>
         </div>
       </div>
       <div id="clientContent" class="auth-panel" tabindex="-1">
@@ -91,7 +91,7 @@
           <span class="client-sidebar-caption">SEU ESPAÇO</span>
           <nav class="client-sidebar-nav" aria-label="Módulos do cliente">
             <a id="clientSidebarDashboard" href="#inicio" class="client-side-link"><i class="bi bi-grid-1x2" aria-hidden="true"></i><span>Visão geral</span></a>
-            <span class="client-sidebar-caption client-sidebar-caption-secondary">SERVIÇOS & DOCUMENTOS</span>
+            <span class="client-sidebar-caption client-sidebar-caption-secondary">SEUS SERVIÇOS</span>
             <div id="clientSidebarModuleLinks" class="client-side-modules"></div>
           </nav>
         </div>
@@ -109,7 +109,9 @@
         <header class="client-portal-header">
           <div class="client-portal-header-content">
             <div class="client-header-identity">
-              <span class="client-mobile-wordmark">maximum<span>contábil.</span></span>
+              <a class="client-mobile-brand" href="#inicio" aria-label="Maximum Contábil · Início">
+                <img src="/maximum-logo.png" width="512" height="107" alt="Maximum Contábil">
+              </a>
               <div class="client-header-path"><span>Área do cliente</span><i class="bi bi-chevron-right" aria-hidden="true"></i><strong id="clientHeaderSection">Visão geral</strong></div>
             </div>
             <div class="client-portal-actions">
@@ -150,44 +152,52 @@
         <div id="clientWorkspace" class="client-portal-content" tabindex="-1">
           <p id="clientAccountError" class="form-message" role="alert" hidden></p>
           <div id="clientOverview">
-            <div class="client-portal-hero">
+            <div class="client-portal-hero client-portal-hero-service">
               <div class="client-hero-copy">
-                <span class="client-hero-overline"><i class="bi bi-stars" aria-hidden="true"></i> SEU CENTRO DE CONTROLE</span>
-                <p id="clientGreeting" class="client-greeting">Bem-vindo de volta,</p>
+                <span class="client-hero-overline"><i class="bi bi-shield-lock" aria-hidden="true"></i> SEU ESPAÇO MAXIMUM</span>
+                <p id="clientGreeting" class="client-greeting">Boas-vindas ao seu portal,</p>
                 <h1 id="clientName" tabindex="-1"></h1>
-                <p class="client-hero-description">O que importa na sua contabilidade, de um jeito simples e organizado.</p>
-                <a href="#modulo-guias" id="clientHeroQuickAction" class="client-hero-action">Ver minhas guias <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+                <p class="client-hero-description">Acompanhe o que precisa pagar, encontre seus arquivos e cuide da rotina da empresa com mais facilidade.</p>
+                <div class="client-hero-actions">
+                  <a href="#modulo-financeiro" id="clientHeroQuickAction" class="client-hero-action">Ver boletos a pagar <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+                  <a href="#modulo-documentos" id="clientHeroDocuments" class="client-hero-secondary"><i class="bi bi-file-earmark" aria-hidden="true"></i> Meus documentos</a>
+                </div>
               </div>
               <div class="client-hero-art" aria-hidden="true">
                 <span class="client-art-circle client-art-circle-large"></span>
                 <span class="client-art-circle client-art-circle-small"></span>
-                <div class="client-hero-art-card"><i class="bi bi-graph-up-arrow"></i><strong>Você no controle.</strong><small>Informação que gera tranquilidade.</small></div>
+                <div class="client-hero-art-card client-hero-brand-card">
+                  <span class="client-hero-brand-mark"><img src="/maximum-logo.png" width="512" height="107" alt=""></span>
+                  <div class="client-hero-brand-icon"><i class="bi bi-folder2-open"></i><i class="bi bi-receipt"></i><i class="bi bi-check2"></i></div>
+                  <strong>Simplificamos a sua rotina.</strong>
+                  <small>Conte com a Maximum para estar sempre por dentro do que importa.</small>
+                </div>
               </div>
             </div>
             <section class="client-stats-section" aria-labelledby="clientStatsHeading">
-              <div class="client-section-heading"><h2 id="clientStatsHeading">Visão rápida</h2><span>Resumo dos registros mais recentes</span></div>
+              <div class="client-section-heading"><div><span class="client-section-eyebrow">TUDO EM UM SÓ LUGAR</span><h2 id="clientStatsHeading">Resumo da sua empresa</h2></div><span>Acompanhe os registros disponibilizados pela Maximum</span></div>
               <div class="client-dashboard-stats">
-                <article class="client-stat-card tone-rose"><div class="client-stat-top"><span>Guias em aberto</span><i class="bi bi-receipt" aria-hidden="true"></i></div><strong id="clientStatOpen">—</strong><small id="clientStatOpenCaption">Consultando guias</small></article>
-                <article class="client-stat-card tone-sand"><div class="client-stat-top"><span>Próximos 7 dias</span><i class="bi bi-calendar-event" aria-hidden="true"></i></div><strong id="clientStatUpcoming">—</strong><small id="clientStatUpcomingCaption">Vencimentos a acompanhar</small></article>
-                <article class="client-stat-card tone-lilac"><div class="client-stat-top"><span>Documentos recentes</span><i class="bi bi-folder2-open" aria-hidden="true"></i></div><strong id="clientStatDocuments">—</strong><small id="clientStatDocumentsCaption">Enviados e recebidos</small></article>
-                <article class="client-stat-card tone-blue"><div class="client-stat-top"><span>Financeiro</span><i class="bi bi-wallet2" aria-hidden="true"></i></div><strong id="clientStatFinance">—</strong><small id="clientStatFinanceCaption">Lançamentos recentes</small></article>
+                <article class="client-stat-card tone-rose"><div class="client-stat-top"><span>Boletos a pagar</span><i class="bi bi-receipt" aria-hidden="true"></i></div><strong id="clientStatBills">—</strong><small id="clientStatBillsCaption">Verificando cobranças</small></article>
+                <article class="client-stat-card tone-sand"><div class="client-stat-top"><span>Vencem em 7 dias</span><i class="bi bi-clock-history" aria-hidden="true"></i></div><strong id="clientStatDueSoon">—</strong><small id="clientStatDueSoonCaption">Cobranças próximas</small></article>
+                <article class="client-stat-card tone-lilac"><div class="client-stat-top"><span>Documentos recentes</span><i class="bi bi-folder2-open" aria-hidden="true"></i></div><strong id="clientStatDocuments">—</strong><small id="clientStatDocumentsCaption">Arquivos disponíveis</small></article>
+                <article class="client-stat-card tone-blue"><div class="client-stat-top"><span>Guias em aberto</span><i class="bi bi-calculator" aria-hidden="true"></i></div><strong id="clientStatOpen">—</strong><small id="clientStatOpenCaption">Guias publicadas</small></article>
               </div>
               <p id="clientOverviewStatus" class="client-overview-status" role="status"></p>
             </section>
             <div class="client-overview-columns">
               <section class="client-overview-card" aria-labelledby="clientUpcomingHeading">
-                <div class="client-overview-card-header"><div><span class="client-micro-label">Fique em dia</span><h2 id="clientUpcomingHeading">Vencimentos das guias</h2></div><a href="#modulo-guias">Ver todas <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
-                <div id="clientUpcomingList" class="client-activity-list"><p class="client-overview-placeholder">Carregando os vencimentos…</p></div>
+                <div class="client-overview-card-header"><div><span class="client-micro-label">PAGAMENTOS</span><h2 id="clientUpcomingHeading">Cobranças em aberto</h2></div><a id="clientAllBills" href="#modulo-financeiro">Ver boletos <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
+                <div id="clientUpcomingList" class="client-activity-list"><p class="client-overview-placeholder">Carregando cobranças…</p></div>
               </section>
               <section class="client-overview-card" aria-labelledby="clientRecentHeading">
-                <div class="client-overview-card-header"><div><span class="client-micro-label">Tudo organizado</span><h2 id="clientRecentHeading">Últimos documentos</h2></div><a href="#modulo-documentos">Ver arquivos <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
+                <div class="client-overview-card-header"><div><span class="client-micro-label">SEUS ARQUIVOS</span><h2 id="clientRecentHeading">Documentos recentes</h2></div><a id="clientAllDocuments" href="#modulo-documentos">Ver arquivos <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
                 <div id="clientRecentDocuments" class="client-activity-list"><p class="client-overview-placeholder">Carregando documentos…</p></div>
               </section>
             </div>
             <section aria-labelledby="clientModulesHeading" class="client-portal-modules">
-              <div class="client-section-heading"><h2 id="clientModulesHeading">Acesso rápido</h2><span>Serviços liberados para sua empresa</span></div>
+              <div class="client-section-heading"><div><span class="client-section-eyebrow">SERVIÇOS MAXIMUM</span><h2 id="clientModulesHeading">O que você precisa?</h2></div><span>Acesse somente os serviços habilitados para sua empresa</span></div>
               <div id="clientModuleLinks" class="client-module-grid"></div>
-              <p id="clientNoModules" class="client-portal-empty" hidden>Nenhum módulo foi liberado para este acesso. Entre em contato com a Maximum para solicitar acesso.</p>
+              <p id="clientNoModules" class="client-portal-empty" hidden>Os boletos e documentos aparecem quando a Maximum habilita os serviços para sua empresa. Entre em contato com o escritório para solicitar a liberação.</p>
             </section>
           </div>
           <section id="clientModule" class="client-module-page" aria-labelledby="clientModuleTitle" hidden>
@@ -196,6 +206,11 @@
             <p id="clientModuleStatus" class="client-portal-empty" role="status" hidden></p>
             <div id="clientModuleData"></div>
           </section>
+          <aside class="client-help-strip" aria-label="Atendimento Maximum">
+            <span class="client-help-icon"><i class="bi bi-chat-dots" aria-hidden="true"></i></span>
+            <div><strong>Ficou com alguma dúvida?</strong><p>Você pode falar diretamente com nossa equipe para receber orientação.</p></div>
+            <a href="mailto:maximum@maximumcontabil.com.br">Falar com a Maximum <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+          </aside>
         </div>
       </div>
       <nav id="clientBottomNav" class="client-bottom-nav" aria-label="Navegação inferior do portal">

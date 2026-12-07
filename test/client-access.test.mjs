@@ -183,7 +183,7 @@ test('portal autoriza apenas os módulos atuais do próprio cliente e de sessõe
   const { request, record, documentReads } = await harness(t, false, {
     document: cnpj, cnpj, fiscalEligible: true, type: 'pj', nickname: 'Cliente',
     contacts: [{ name: 'Responsável', email: 'client@example.test', phone: null, role: 'Financeiro' }],
-    modules: ['cadastro', 'fiscal', 'tecnologia'],
+    modules: ['cadastro', 'fiscal', 'nfse', 'societario', 'contabil', 'tecnologia'],
     invoiceSchedule: { period: 'night', time: '20:30' },
     serviceInvoiceSchedule: { period: 'day', time: '09:00' },
     certificate: { password: 'apenas-interno' },
@@ -200,32 +200,22 @@ test('portal autoriza apenas os módulos atuais do próprio cliente e de sessõe
   assert.equal((await request('/v1/client/change-password', { headers: activationHeaders, method: 'POST', body: { newPassword: password } })).status, 200);
   const active = await request(url, { method: 'POST', body: { username: cnpj, password } });
   const headers = { cookie: active.cookie.split(';')[0] };
-  assert.deepEqual(active.data.modules.map(item => item.id), ['cadastro', 'fiscal']);
-  for (const denied of ['contabil', 'tecnologia', 'nfse']) {
+  assert.deepEqual(active.data.modules.map(item => item.id), ['cadastro']);
+  for (const denied of ['contabil', 'tecnologia', 'nfse', 'fiscal', 'societario']) {
     assert.equal((await request(module(denied), { headers })).status, 403);
   }
   const cadastro = await request(module('cadastro'), { headers });
   assert.equal(cadastro.data.data.contacts[0].email, 'client@example.test');
   assert.equal('certificate' in cadastro.data.data, false);
-  assert.equal((await request(module('fiscal') + '?companyCnpj=11222333000181', { headers })).status, 400);
-  const fiscal = await request(module('fiscal') + '?page=2', { headers });
-  assert.deepEqual(documentReads, [{ cnpj, source: 'NFE', page: 2, limit: 25 }]);
-  assert.deepEqual(fiscal.data.data.schedule, record.invoiceSchedule);
-  assert.deepEqual(fiscal.data.data.documents[0], {
-    number: '501', direction: 'issued', amountCents: '12099', status: 'active',
-    issuedAt: '2026-11-20T12:00:00.000Z', competence: '2026-11',
-  });
-  record.modules = ['nfse'];
-  assert.equal((await request(module('fiscal'), { headers })).status, 403);
-  assert.deepEqual((await request('/v1/client/session', { headers })).data.modules.map(item => item.id), ['nfse']);
-  const notas = await request(module('nfse'), { headers });
-  assert.deepEqual(notas.data.data.schedule, record.serviceInvoiceSchedule);
-  assert.deepEqual(documentReads.at(-1), { cnpj, source: 'NFSE', page: 1, limit: 25 });
-  record.fiscalEligible = false;
-  const unavailable = await request(module('nfse'), { headers });
-  assert.equal(unavailable.data.data.collectionAvailable, false);
-  assert.deepEqual(unavailable.data.data.documents, []);
-  assert.equal(documentReads.length, 2);
+  assert.equal((await request(module('fiscal') + '?page=1', { headers })).status, 403);
+  assert.equal((await request(module('nfse') + '?page=1', { headers })).status, 403);
+  assert.equal(documentReads.length, 0, 'O portal nunca deve consultar notas fiscais');
+  record.modules = ['nfse', 'fiscal'];
+  assert.equal((await request(module('cadastro'), { headers })).status, 403);
+  assert.deepEqual((await request('/v1/client/session', { headers })).data.modules, []);
+  assert.equal((await request(module('nfse'), { headers })).status, 403);
+  assert.equal(documentReads.length, 0);
+
 });
 
 
