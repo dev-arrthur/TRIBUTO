@@ -32,6 +32,7 @@ const ALLOWED = new Map([
   ['/client-feed.js', ['client-feed.js', 'text/javascript; charset=utf-8']],
   ['/client-feed-ui.js', ['client-feed-ui.js', 'text/javascript; charset=utf-8']],
   ['/client-stories.js', ['client-stories.js', 'text/javascript; charset=utf-8']],
+  ['/client-due-alert.js', ['client-due-alert.js', 'text/javascript; charset=utf-8']],
   ['/client-billing.js', ['client-billing.js', 'text/javascript; charset=utf-8']],
   ['/client-document-requests.js', ['client-document-requests.js', 'text/javascript; charset=utf-8']],
   ['/client-notifications.js', ['client-notifications.js', 'text/javascript; charset=utf-8']],
@@ -167,7 +168,7 @@ export async function serveStatic(req, res, pathname) {
       'x-content-type-options': 'nosniff',
       'x-frame-options': 'DENY',
       'referrer-policy': asset[0] === 'dossier-public.html' ? 'no-referrer' : 'same-origin',
-      'content-security-policy': `default-src 'self'; script-src 'self'; style-src 'self'; img-src ${images}; connect-src 'self'; frame-src https://www.google.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`
+      'content-security-policy': `default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self'; img-src ${images}; connect-src 'self'; frame-src ${asset[0] === 'client-portal.html' ? "'none'" : 'https://www.google.com'}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
     });
     res.end(req.method === 'HEAD' ? undefined : data);
   } catch (error) {

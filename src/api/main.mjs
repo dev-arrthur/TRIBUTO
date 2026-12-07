@@ -45,6 +45,8 @@ import { ClientAvatarStore } from '../clients/avatar-store.mjs';
 import { ClientDocumentRequestStore } from '../clients/document-requests-store.mjs';
 import { ClientNewsFeed } from '../clients/news-feed.mjs';
 import { ClientNewsLikesStore } from '../clients/news-likes-store.mjs';
+import { MarketingStoriesStore } from '../marketing/stories-store.mjs';
+import { createMarketingStoriesRouter } from '../marketing/stories-routes.mjs';
 import { ClientAssistanceStore } from '../clients/assistance-store.mjs';
 import { createClientAccessAdminRouter, createClientPortalRouter } from '../clients/access-routes.mjs';
 import { createClientAdminRouter } from '../clients/admin-routes.mjs';
@@ -81,12 +83,14 @@ const avatarStore = new ClientAvatarStore(platformStore);
 const documentRequests = new ClientDocumentRequestStore(platformStore);
 const clientNewsFeed = new ClientNewsFeed();
 const clientNewsLikes = new ClientNewsLikesStore(platformStore);
+const marketingStoriesStore = new MarketingStoriesStore(platformStore);
 const assistanceStore = new ClientAssistanceStore(platformStore, clients);
 await Promise.all([workspaceStore.initialize(), clients.initialize(), certificates.initialize(), accessStore.initialize(), assistanceStore.initialize()]);
 // A foto é vinculada à conta do cliente: a tabela de contas deve existir primeiro.
 await avatarStore.initialize();
 await documentRequests.initialize();
 await clientNewsLikes.initialize();
+await marketingStoriesStore.initialize();
 const agentPackages = new AgentPackages(platformStore);
 await agentPackages.initialize();
 const agentMonitor = new AgentMonitorStore(platformStore);
@@ -104,7 +108,7 @@ await questor.initialize();
 const secureCookies = process.env.COOKIE_SECURE !== 'false';
 const accessAdmin = createClientAccessAdminRouter({ accessStore, clientStore: clients, assistanceStore, secureCookies });
 const clientAdmin = createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore, documentRequests, questor, adnCollection, gobCollection });
-const clientPortal = createClientPortalRouter({ accessStore, assistanceStore, clientStore: clients, secureCookies, workspaceStore, documentRequests, newsFeed: clientNewsFeed, newsLikesStore: clientNewsLikes, avatarStore });
+const clientPortal = createClientPortalRouter({ accessStore, assistanceStore, clientStore: clients, secureCookies, workspaceStore, documentRequests, newsFeed: clientNewsFeed, newsLikesStore: clientNewsLikes, marketingStoriesStore, avatarStore });
 const smtpStore = new SmtpMySqlStore(platformStore);
 await smtpStore.initialize();
 const dossiers = createDossierStore({ platformStore, smtpStore });
@@ -143,7 +147,8 @@ const bridge = baileysConfig ? createBaileysBridge({ config: baileysConfig, stor
 if (bridge) await bridge.initialize();
 const whatsapp = createWhatsAppService({ config: whatsappConfig, store: whatsappStore, bridge, workspace: whatsappWorkspace });
 const platformRouter = createPlatformRouter({ agentPackages, agentManagement: createAgentManagementRouter(platformStore), agentMonitoring: createAgentMonitorRouter(agentMonitor), store: platformStore, chat, whatsapp, club: createClubRouter(clubStore),
-  crm: createMarketingCrmRouter(marketingCrmStore), people: createPeopleRouter(peopleStore),
+  crm: createMarketingCrmRouter(marketingCrmStore), marketingStories: createMarketingStoriesRouter(marketingStoriesStore),
+  people: createPeopleRouter(peopleStore),
   maxhubObjectives: createObjectiveRouter(objectives), maxhubAssessments: createMaxHubAssessmentRouter(assessments),
   maxhubCore: createMaxHubCoreRouter(maxhubCore), maxhubFeed: createMaxHubFeedRouter(maxhubFeed),
   bootstrapTokenSha256, secureCookies, clientAdmin, fiscalReader: createFiscalReader({ clients, certificates, store: platformStore, adnCollection, questor }),

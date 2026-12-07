@@ -7,7 +7,7 @@ import { fiscalNavigation, fiscalCompanyPanel, fiscalCompanyUrl, fiscalCompanyRo
 const get = (id) => document.getElementById(id);
 const areas = ['setor', 'whatsapp'];
 const titles = { setor: 'Setor', whatsapp: 'WhatsApp' };
-const icons = { 'app-cliente':'person-badge', overview: 'grid', obrigacoes: 'list-task', entregas: 'check2', carteira: 'briefcase', activities: 'list-task', tasks: 'list-task', metrics: 'graph-up', crm: 'envelope', humor: 'graph-up', fiscal: 'receipt', users: 'people', agents: 'broadcast', dossier: 'folder2-open', notifications: 'envelope' };
+const icons = { 'app-cliente':'person-badge', overview: 'grid', obrigacoes: 'list-task', entregas: 'check2', carteira: 'briefcase', activities: 'list-task', tasks: 'list-task', metrics: 'graph-up', crm: 'envelope', stories: 'broadcast', humor: 'graph-up', fiscal: 'receipt', users: 'people', agents: 'broadcast', dossier: 'folder2-open', notifications: 'envelope' };
 const crmSections = [
   { key: 'subscribers', slug: 'contatos', label: 'Contatos', icon: 'people' },
   { key: 'campaigns', slug: 'campanhas', label: 'Campanhas', icon: 'envelope' },
@@ -46,6 +46,7 @@ function sectionOptions(sector) {
   if (sector.id === 'marketing') {
     if (sector.activities) options.push({ id: 'metrics', label: 'Métricas' });
     if (sector.crm) options.push({ id: 'crm', label: 'CRM' });
+    if (sector.stories) options.push({ id: 'stories', label: 'Stories', icon: 'broadcast' });
   }
   if (sector.dossier) options.push({ id: 'dossier', label: 'Dossiês' });
   if (sector.notifications) options.push({ id: 'notifications', label: 'Notificações e envios' });

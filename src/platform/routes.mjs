@@ -365,7 +365,7 @@ async function validateTaskAssignee(store, assigneeId, module, companyCnpj) {
   }
 }
 
-export function createPlatformRouter({ store, agentPackages, agentManagement, agentMonitoring, chat, whatsapp, club, crm, people, maxhubCore, maxhubFeed, maxhubObjectives, maxhubAssessments, clientAdmin, fiscalReader, gob, questor, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
+export function createPlatformRouter({ store, agentPackages, agentManagement, agentMonitoring, chat, whatsapp, club, crm, marketingStories, people, maxhubCore, maxhubFeed, maxhubObjectives, maxhubAssessments, clientAdmin, fiscalReader, gob, questor, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
   async function sessionView(user, session, setupRequired = false) {
     const person = publicUser(user);
     if (person) await store.attachNameBadges?.([person]);
@@ -482,6 +482,9 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
       if (route === '/marketing/metrics' || route.startsWith('/marketing/metrics/')) {
         return await handleMarketingMetrics({ req, res, route, user, send, readBody: body, store: store.marketingMetrics,
           parseMetadata: marketingMetricMetadata, pageNumber });
+      }
+      if (marketingStories && (route === '/marketing/stories' || route.startsWith('/marketing/stories/'))) {
+        return await marketingStories.handleHttp({ req,res,route,user,send,readBody:body });
       }
       if (crm && (route === '/marketing/crm' || route.startsWith('/marketing/crm/'))) {
         const readBody = route === '/marketing/crm/contacts/import' ? request => body(request, 256_000) : body;
