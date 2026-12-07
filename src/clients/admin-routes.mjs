@@ -25,7 +25,7 @@ function requireProfileFieldAccess(user, input) {
   }
 }
 
-export function createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore, questor, adnCollection, gobCollection }) {
+export function createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore, documentRequests, questor, adnCollection, gobCollection }) {
   const a1 = certificateRequests(clients, certificates);
   async function withCertificate(client) {
     return { ...client, certificate: await certificates.status(client.id) };
@@ -55,7 +55,7 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
       const key = /^\/clients\/(?:app\/)?([^/]+)/.exec(route)?.[1];
       if (key && !visibleIdentity(user, key)) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
       if (route === '/clients/app' || route.startsWith('/clients/app/')) {
-        return handleTechClientApp(context, clients, workspaceStore);
+        return handleTechClientApp(context, clients, workspaceStore, documentRequests);
       }
       if (/^\/clients\/[^/]+\/access(?:\/reset|\/assist)?$/.test(route)) {
         const result = await accessAdmin.handleHttp({ ...context, requireAdmin: requireClientAppManager });

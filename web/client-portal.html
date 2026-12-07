@@ -244,6 +244,48 @@
                 </div>
               </div>
             </div>
+            <a id="clientUpdatesButton" class="client-updates-pill" href="#atualizacoes" aria-label="Ver últimas atualizações disponíveis">
+              <span class="client-updates-pill-icon"><i class="bi bi-lightning" aria-hidden="true"></i></span>
+              <span class="client-updates-pill-copy"><small>NOVIDADES NO SEU PORTAL</small><strong>Últimas atualizações disponíveis</strong></span>
+              <span id="clientUpdatesCount" class="client-updates-pill-count">Consultando…</span>
+              <span class="client-updates-pill-arrow"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></span>
+            </a>
+            <section id="atualizacoes" class="client-feed-section" aria-labelledby="clientFeedHeading">
+              <div class="client-section-heading client-feed-top-heading">
+                <div><span class="client-section-eyebrow">SEU DIA A DIA COM A MAXIMUM</span><h2 id="clientFeedHeading">Seu feed de atualizações</h2></div>
+                <span>Novidades, pendências e informações em um só lugar</span>
+              </div>
+              <div class="client-feed-layout">
+                <div class="client-feed-main">
+                  <div class="client-feed-tabs" role="group" aria-label="Filtrar atualizações">
+                    <button class="client-feed-filter active" type="button" data-feed-filter="todos" aria-pressed="true">Tudo</button>
+                    <button class="client-feed-filter" type="button" data-feed-filter="financeiro" aria-pressed="false">Boletos</button>
+                    <button class="client-feed-filter" type="button" data-feed-filter="guias" aria-pressed="false">Guias</button>
+                    <button class="client-feed-filter" type="button" data-feed-filter="documentos" aria-pressed="false">Documentos</button>
+                    <button class="client-feed-filter" type="button" data-feed-filter="noticias" aria-pressed="false">Notícias</button>
+                  </div>
+                  <p id="clientFeedStatus" class="client-feed-message" role="status">Preparando suas últimas atualizações…</p>
+                  <div id="clientFeedList" class="client-feed-list"></div>
+                </div>
+                <aside class="client-feed-rail" aria-label="Informações importantes">
+                  <section class="client-feed-rail-card">
+                    <div class="client-rail-heading"><span class="client-rail-heading-icon"><i class="bi bi-calculator" aria-hidden="true"></i></span><div><small>NÃO PERCA OS PRAZOS</small><h3>Guias a pagar</h3></div></div>
+                    <div id="clientFeedGuides" class="client-rail-list"><p class="client-feed-message">Consultando guias…</p></div>
+                    <a href="#modulo-guias" id="clientFeedGuidesLink" class="client-rail-footer">Ver todas as guias <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+                  </section>
+                  <section class="client-feed-rail-card client-rail-documents">
+                    <div class="client-rail-heading"><span class="client-rail-heading-icon"><i class="bi bi-folder2-open" aria-hidden="true"></i></span><div><small>PENDÊNCIAS POR SETOR</small><h3>Documentos solicitados</h3></div></div>
+                    <div id="clientFeedRequests" class="client-rail-list"><p class="client-feed-message">Verificando solicitações…</p></div>
+                    <a href="#modulo-documentos" id="clientFeedRequestsLink" class="client-rail-footer">Acompanhar solicitações <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+                  </section>
+                  <section class="client-feed-rail-card client-rail-news">
+                    <div class="client-rail-heading"><span class="client-rail-heading-icon"><i class="bi bi-megaphone" aria-hidden="true"></i></span><div><small>FONTES OFICIAIS</small><h3>Notícias para sua empresa</h3></div></div>
+                    <div id="clientFeedNews" class="client-rail-list"><p class="client-feed-message">Buscando notícias recentes…</p></div>
+                    <small class="client-rail-note">Informações de fontes públicas. Consulte a Maximum sobre impactos na sua empresa.</small>
+                  </section>
+                </aside>
+              </div>
+            </section>
             <section class="client-stats-section" aria-labelledby="clientStatsHeading">
               <div class="client-section-heading"><div><span class="client-section-eyebrow">TUDO EM UM SÓ LUGAR</span><h2 id="clientStatsHeading">Resumo da sua empresa</h2></div><span>Acompanhe os registros disponibilizados pela Maximum</span></div>
               <div class="client-dashboard-stats">

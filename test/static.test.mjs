@@ -53,7 +53,7 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
     assert.equal((await fetch(`${origin}/clube/inexistente`)).status, 404);
     for (const asset of ['/styles.css', '/app.js', '/resource-permissions.js', '/fiscal-navigation.js', '/fiscal-area.js', '/fiscal-company-workspace.js', '/questor-status.js', '/fiscal-360.js', '/fiscal-360.css', '/gob-file-scan.js', '/gob-file-index.js', '/gob-zip.js', '/gob-fiscal.js', '/gob-fiscal.css', '/sector-tasks.js', '/sectors.js', '/sectors.css', '/technology-agents.js', '/technology-agents.css', '/support-tickets.js', '/support-tickets.css', '/company-consultations.js', '/company-consultations.css',
       '/fiscal-portfolio-transfer.js', '/maxhub.js', '/maxhub.css', '/maxhub-social.js', '/maxhub-social.css',
-      '/maximum-shop.js', '/maximum-shop.css', '/maximum-header.css', '/client-portal.js', '/client-dashboard.js', '/client-notifications.js', '/client-navigation.js', '/client-assist.js', '/client-portal.css',
+      '/maximum-shop.js', '/maximum-shop.css', '/maximum-header.css', '/client-portal.js', '/client-dashboard.js', '/client-feed.js', '/client-feed-ui.js', '/client-billing.js', '/client-document-requests.js', '/client-notifications.js', '/client-navigation.js', '/client-assist.js', '/client-portal.css',
       '/maxhub-meetings.css', '/maxhub-meetings.js',
       '/maxhub-objectives.css', '/maxhub-objectives.js',
       '/maxhub-assessments.css', '/maxhub-assessments.js',

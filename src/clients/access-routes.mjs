@@ -154,7 +154,7 @@ export function createClientAccessAdminRouter({ accessStore, clientStore, assist
   };
 }
 
-export function createClientPortalRouter({ accessStore, assistanceStore, clientStore, workspaceStore, avatarStore, secureCookies = true, clock = () => Date.now() }) {
+export function createClientPortalRouter({ accessStore, assistanceStore, clientStore, workspaceStore, documentRequests, avatarStore, newsFeed, secureCookies = true, clock = () => Date.now() }) {
   const cookieName = secureCookies ? '__Secure-maximumClient' : 'maximumClient';
   const assistCookieName = secureCookies ? '__Secure-maximumAssist' : 'maximumAssist';
 
@@ -303,6 +303,34 @@ export function createClientPortalRouter({ accessStore, assistanceStore, clientS
       const photo = validateClientAvatar(await readBody(req, 800_000));
       await avatarStore.save(auth.client.id, photo);
       return send(res, 200, { ok: true });
+    }
+    if (req.method === 'GET' && route === 'news') {
+      const auth = await currentSession(req);
+      if (!auth || auth.session.purpose === 'activation') noSession();
+      return send(res, 200, { items: newsFeed ? await newsFeed.list() : [] });
+    }
+    const requestsRoute = /^document-requests(?:\/([a-f\d-]{36})(?:\/(respond|arquivo))?)?$/i.exec(route);
+    if (requestsRoute && (['GET', 'HEAD', 'POST'].includes(req.method))) {
+      const auth = await currentSession(req);
+      if (!auth) noSession();
+      if (auth.session.purpose === 'activation' || !grantedClientModules(auth.client).some(m => m.id === 'documentos')) {
+        fail(403, 'CLIENT_MODULE_FORBIDDEN', 'O serviço de Documentos não está liberado.');
+      }
+      if (!documentRequests) fail(503, 'DOCUMENT_REQUESTS_UNAVAILABLE', 'Solicitações indisponíveis.');
+      const [, id, action] = requestsRoute;
+      if (req.method === 'GET' && !id) return send(res, 200, await documentRequests.list(auth.client.id, documentPage(req)));
+      if (id && action === 'arquivo' && ['GET','HEAD'].includes(req.method)) {
+        const file = await documentRequests.getFile(auth.client.id,id);
+        if (!file) fail(404, 'DOCUMENT_REQUEST_FILE_NOT_FOUND', 'Arquivo não encontrado.');
+        return sendAttachment(res, file, req.method === 'HEAD');
+      }
+      if (id && action === 'respond' && req.method === 'POST') {
+        if (auth.assisted) fail(403, 'CLIENT_ASSIST_READ_ONLY', 'O suporte assistido permite somente leitura.');
+        if (!safeEqualHex(auth.session.csrfToken, req.headers['x-csrf-token'])) fail(403,'CSRF','Token de proteção inválido.');
+        const body = await readBody(req, WORKSPACE_BODY_LIMIT);
+        return send(res, 200, await documentRequests.respond(auth.client.id, id, body.file));
+      }
+      fail(404, 'NOT_FOUND', 'Rota inexistente.');
     }
     const moduleRoute = PORTAL_MODULE.exec(route);
     const fileRoute = /^modules\/(guias|financeiro|documentos)\/([a-f\d-]{36})\/arquivo$/i.exec(route);

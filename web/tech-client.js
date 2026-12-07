@@ -2,7 +2,7 @@ import { companyGroups, fillGroupFilter, matchesCompanyGroup } from './company-g
 import { CLIENT_MODULES } from './client-modules.js';
 import { openClientAssistance } from './client-assist.js';
 
-const workModules = {guias:'Guias', financeiro:'Boletos e cobranças', documentos:'Documentação'};
+const workModules = {guias:'Guias', financeiro:'Boletos e cobranças', documentos:'Documentação', requests:'Solicitações por setor'};
 const money = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'});
 const statuses = {aberto:'Em aberto', pago:'Pago', cancelado:'Cancelado', disponivel:'Disponível', recebido:'Recebido', 'em-analise':'Em análise', conferido:'Conferido'};
 const accessStates = {active:'Acesso ativo', activation_pending:'Aguardando ativação', activation_in_progress:'Ativação em andamento', activation_expired:'Ativação expirada', revoked:'Revogado', unconfigured:'Sem acesso'};
@@ -150,6 +150,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
     const panel = el('div','tech-tab-content');
     content.replaceChildren(...(clientId ? [] : [title]),tabs,panel);
     if (activeTab === 'access') drawAccess(panel,ticket);
+    else if (activeTab === 'requests') void drawRequests(panel,ticket,page);
     else void drawWork(panel,ticket,page);
   }
 
@@ -216,6 +217,10 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
     const form = el('form','tech-publish-form');
     form.append(field('Título','title','text',{required:true,maxLength:160}), field('Competência','competence','month'));
     if (module !== 'documentos') form.append(field('Vencimento','dueDate','date'),field('Valor (R$)','amount','number',{min:'0',step:'.01'}));
+    if (module === 'financeiro') form.append(
+      field('Link HTTPS de pagamento (opcional)', 'paymentUrl', 'url', {placeholder:'https://...'}),
+      field('Linha digitável (47 ou 48 números, opcional)', 'digitableLine', 'text', {maxLength:88})
+    );
     form.append(field('Descrição','description','textarea',{maxLength:2000}),
       field('Arquivo (até 2 MB)','attachment','file',{required:module==='documentos', accept:'.pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.xlsx,.docx,.pptx'}));
     const feedback = statusMessage('');
@@ -229,6 +234,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
         const body = {title:fields.get('title').trim(), description:fields.get('description').trim()};
         for (const key of ['competence','dueDate']) if (fields.get(key)) body[key]=fields.get(key);
         if (fields.get('amount')) body.amountCents = Math.round(Number(fields.get('amount')) * 100);
+        for (const key of ['paymentUrl','digitableLine']) if (fields.get(key)) body[key] = fields.get(key).trim();
         const file = form.elements.attachment.files[0];
         if (file) {
           if (file.size > 2*1024*1024 || file.size === 0) throw new Error('Selecione um arquivo entre 1 byte e 2 MB.');
@@ -263,6 +269,13 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
           item.amountCents != null && money.format(item.amountCents/100),item.origin==='cliente' ? 'Enviado pelo cliente' : 'Publicado pela Maximum'];
         article.append(el('small','tech-app-note',meta.filter(Boolean).join(' · ')));
         if (item.description) article.append(el('p','',item.description));
+        if (module === 'financeiro') {
+          if (item.paymentUrl) {
+            const pay = el('a','tech-download','Abrir link de pagamento');
+            pay.href = item.paymentUrl; pay.target = '_blank'; pay.rel = 'noopener noreferrer'; article.append(pay);
+          }
+          if (item.digitableLine) article.append(el('small','tech-app-note','Linha digitável: '+item.digitableLine));
+        }
         const itemPath = collectionPath+'/'+encodeURIComponent(item.id);
         if (item.filename) {
           const file = el('a','tech-download',item.filename);
@@ -295,6 +308,87 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
       if (active(ticket)) list.replaceChildren(statusMessage(err.message),action('Tentar novamente',()=>drawTab(page)));
     }
   }
+
+  async function drawRequests(panel, ticket, page = 1) {
+    const target = path() + '/document-requests';
+    if (detail.active && detail.modules.includes('documentos')) {
+      const form = el('form', 'tech-publish-form tech-request-form');
+      form.append(el('h3','','Solicitar documentos à empresa'));
+      const dept = el('label','tech-field');
+      dept.append(el('span','','Setor responsável'));
+      const deptSelect = el('select'); deptSelect.name='department';
+      for (const [key,label] of Object.entries({
+        sucesso:'Sucesso do Cliente', fiscal:'Fiscal', contabil:'Contábil', dp:'Departamento Pessoal',
+      })) deptSelect.add(new Option(label,key));
+      dept.append(deptSelect);
+      const purpose = el('label','tech-field');purpose.append(el('span','','Finalidade'));
+      const purposeSelect = el('select');purposeSelect.name='purpose';
+      for (const [key,label] of Object.entries({
+        abertura:'Abertura', continuidade:'Continuidade', regularizacao:'Regularização',
+      })) purposeSelect.add(new Option(label,key));
+      purpose.append(purposeSelect);
+      form.append(dept,purpose,field('Qual documento é necessário?','title','text',{required:true,maxLength:160}),
+        field('Instruções para o cliente','description','textarea',{maxLength:1500}),
+        field('Prazo de envio (opcional)','dueDate','date'));
+      const feedback = statusMessage('');
+      const submit = el('button','button button-primary','Enviar solicitação');submit.type='submit';
+      form.append(submit,feedback);
+      form.onsubmit=async ev=>{
+        ev.preventDefault();if(submit.disabled)return;submit.disabled=true;
+        try{
+          const data=new FormData(form);
+          const body={department:data.get('department'),purpose:data.get('purpose'),title:data.get('title').trim(),
+            description:data.get('description').trim()};
+          if(data.get('dueDate'))body.dueDate=data.get('dueDate');
+          await request(target,{method:'POST',body});
+          if(active(ticket))drawTab();
+        }catch(error){if(active(ticket))feedback.textContent=error.message;}
+        finally{submit.disabled=false;}
+      };
+      panel.append(form);
+    } else panel.append(statusMessage('Ative a empresa e libere Documentos para solicitar arquivos.'));
+    const list = el('div','tech-work-list');
+    list.append(statusMessage('Carregando solicitações…'));panel.append(list);
+    try {
+      const { items, hasMore } = await request(target+'?page='+page);
+      if(!active(ticket))return;
+      list.replaceChildren();
+      if(!items.length)list.append(statusMessage('Nenhuma solicitação publicada nesta seção.'));
+      const sectors={sucesso:'Sucesso do Cliente',fiscal:'Fiscal',contabil:'Contábil',dp:'Departamento Pessoal'};
+      const labels={pendente:'Pendente',enviado:'Recebido', 'em-analise':'Em análise',concluido:'Concluído'};
+      for(const item of items){
+        const card=el('article','tech-work-item');
+        card.append(el('strong','',item.title),
+          el('small','tech-app-note',[sectors[item.department],item.purpose,item.dueDate&&'Prazo: '+localDate(item.dueDate)].filter(Boolean).join(' · ')));
+        if(item.description)card.append(el('p','',item.description));
+        if(item.responseFilename){
+          const link=el('a','tech-download','Baixar resposta: '+item.responseFilename);
+          link.href='/v1/platform'+target+'/'+encodeURIComponent(item.id)+'/file';
+          card.append(link);
+        }
+        const actions=el('div','tech-app-actions');
+        const label=el('label','tech-field');
+        label.append(el('span','','Situação'));
+        const select=el('select');
+        for(const [state,name] of Object.entries(labels))select.add(new Option(name,state));
+        select.value=item.status; label.append(select);
+        const message=statusMessage('');
+        const save=action('Salvar situação',async()=>{
+          save.disabled=true;
+          try{await request(target+'/'+encodeURIComponent(item.id),{method:'PATCH',body:{status:select.value}});
+            if(active(ticket))message.textContent='Situação atualizada.';}
+          catch(error){if(active(ticket))message.textContent=error.message;}
+          finally{save.disabled=false;}
+        });
+        actions.append(label,save);card.append(actions,message);list.append(card);
+      }
+      const paging=el('div','tech-app-actions');
+      if(page>1)paging.append(action('Anterior',()=>drawTab(page-1)));
+      if(hasMore)paging.append(action('Próxima',()=>drawTab(page+1)));
+      list.append(paging);
+    }catch(error){if(active(ticket))list.replaceChildren(statusMessage(error.message),action('Tentar novamente',()=>drawTab(page)));}
+  }
+
   search.lastChild.oninput=renderDirectory;
   if (clientId) void selectCompany(clientId);
   else void loadDirectory();
