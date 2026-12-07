@@ -1,5 +1,5 @@
 import { hydrateClientDashboard } from './client-dashboard.js';
-import { bottomNavigationModules, clientProfileInitials } from './client-navigation.js';
+import { bottomNavigationModules, clientProfileInitials, dockIndicatorGeometry } from './client-navigation.js';
 import { openClientAssistance } from './client-assist.js';
 
 const assistMode = new URLSearchParams(window.location.search).get('assist') === '1';
@@ -193,6 +193,49 @@ function glyph(name) {
   return node;
 }
 
+
+const dockNav = $('clientBottomNav');
+let dockFrame = 0;
+
+function updateDockIndicator() {
+  dockFrame = 0;
+  if (view !== 'account' || !dockNav.getClientRects().length) {
+    dockNav.removeAttribute('data-dock-ready');
+    return;
+  }
+  const more = $('clientMoreModules');
+  // Enquanto a folha Mais estiver aberta, o indicador acompanha esse botão.
+  const target = more.getAttribute('aria-expanded') === 'true' && !more.hidden
+    ? more : dockNav.querySelector('.client-bottom-item.active:not([hidden])') || $('clientBottomHome');
+  const position = dockIndicatorGeometry(dockNav.getBoundingClientRect(), target.getBoundingClientRect());
+  if (!position) return;
+  dockNav.style.setProperty('--dock-x', position.x + 'px');
+  dockNav.style.setProperty('--dock-y', position.y + 'px');
+  dockNav.dataset.dockReady = 'true';
+}
+
+function scheduleDockIndicator() {
+  if (dockFrame) cancelAnimationFrame(dockFrame);
+  dockFrame = requestAnimationFrame(updateDockIndicator);
+}
+
+// O layout pode mudar quando uma empresa libera módulos, ao girar o celular,
+// ao ampliar a tela ou quando a viewport móvel ajusta suas dimensões.
+window.addEventListener('resize', scheduleDockIndicator, { passive: true });
+window.visualViewport?.addEventListener('resize', scheduleDockIndicator, { passive: true });
+if (typeof ResizeObserver === 'function') new ResizeObserver(scheduleDockIndicator).observe(dockNav);
+
+dockNav.addEventListener('pointerdown', event => {
+  if (view !== 'account' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const item = event.target.closest?.('.client-bottom-item');
+  if (!item || item.hidden) return;
+  const ripple = document.createElement('i');
+  ripple.className = 'client-dock-ripple';
+  ripple.setAttribute('aria-hidden', 'true');
+  item.append(ripple);
+  ripple.addEventListener('animationend', () => ripple.remove(), { once: true });
+});
+
 function renderModuleLinks() {
   const modules = session.modules ?? [];
   $('clientNoModules').hidden = modules.length > 0;
@@ -228,6 +271,7 @@ function renderModuleLinks() {
     link.append(glyph(icon), copy, glyph('chevron-right'));
     return link;
   }));
+  scheduleDockIndicator();
 }
 
 
@@ -367,10 +411,12 @@ $('clientMoreModules').addEventListener('click', () => {
   if (dialog.open) return;
   $('clientMoreModules').setAttribute('aria-expanded', 'true');
   dialog.showModal();
+  scheduleDockIndicator();
 });
 $('clientMoreClose').addEventListener('click', () => $('clientMoreDialog').close());
 $('clientMoreDialog').addEventListener('close', () => {
   $('clientMoreModules').setAttribute('aria-expanded', 'false');
+  scheduleDockIndicator();
 });
 $('clientMoreLinks').addEventListener('click', event => {
   if (event.target.closest('a') && $('clientMoreDialog').open) $('clientMoreDialog').close();
@@ -593,6 +639,7 @@ function updateSidebarActive(moduleId = null) {
   }
   if (!moduleId) $('clientSidebarDashboard').setAttribute('aria-current', 'page');
   else $('clientSidebarDashboard').removeAttribute('aria-current');
+  scheduleDockIndicator();
 }
 
 function showAccountRoute(focus = false) {

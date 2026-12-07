@@ -25,3 +25,13 @@ export function clientProfileInitials(name) {
   if (words.length === 1) return words[0].slice(0, 2);
   return words[0][0] + words[1][0];
 }
+
+/** Centraliza o indicador de seleção no item, independente da largura da tela. */
+export function dockIndicatorGeometry(navBox, itemBox, diameter = 58) {
+  const values = [navBox?.left, navBox?.top, itemBox?.left, itemBox?.top, itemBox?.width, itemBox?.height, diameter];
+  if (!values.every(Number.isFinite) || itemBox.width <= 0 || itemBox.height <= 0 || diameter <= 0) return null;
+  return {
+    x: Math.round(itemBox.left - navBox.left + (itemBox.width - diameter) / 2),
+    y: Math.round(itemBox.top - navBox.top + (itemBox.height - diameter) / 2),
+  };
+}
