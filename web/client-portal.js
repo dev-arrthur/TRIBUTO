@@ -1,5 +1,6 @@
 import { CLIENT_REGIMES } from './client-registration.js';
 import { hydrateClientDashboard } from './client-dashboard.js';
+import { openClientAssistance } from './client-assist.js';
 
 const assistMode = new URLSearchParams(window.location.search).get('assist') === '1';
 
@@ -18,6 +19,9 @@ const noteStatuses = { active: 'Ativa', cancelled: 'Cancelada', substituted: 'Su
 let session;
 let view;
 let moduleVersion = 0;
+let adminCsrfToken = null;
+let adminCompanies = [];
+let adminNavigating = false;
 
 async function request(path, body) {
   const response = await fetch(`/v1/client/${path}`, {
@@ -41,6 +45,77 @@ async function request(path, body) {
   return data;
 }
 
+// As permissões vêm exclusivamente da sessão interna existente da Central Maximum.
+async function requestPlatform(path, { method = 'GET', body } = {}) {
+  const response = await fetch('/v1/platform' + path, {
+    method, credentials: 'same-origin', redirect: 'error',
+    headers: {
+      accept: 'application/json',
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(method !== 'GET' && adminCsrfToken ? { 'x-csrf-token': adminCsrfToken } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) {
+    const error = new Error(data?.message || 'Não foi possível acessar a Central Maximum.');
+    error.status = response.status;
+    error.code = data?.error;
+    throw error;
+  }
+  return data;
+}
+
+function normalizeSearch(value) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
+}
+
+function renderAdminCompanies() {
+  const term = normalizeSearch($('clientAdminSearch').value.trim());
+  const matches = adminCompanies.filter(company =>
+    [company.name, company.nickname, company.tradeName, company.document, company.code]
+      .some(value => normalizeSearch(value).includes(term)));
+  const holder = $('clientAdminCompanies');
+  holder.replaceChildren();
+  if (!matches.length) {
+    holder.append(element('p', term ? 'Nenhuma empresa corresponde à busca.' : 'Nenhuma empresa ativa disponível para este administrador.', 'client-admin-empty'));
+    feedback('clientAdminStatus', '');
+    return;
+  }
+  const maxShown = 40;
+  feedback('clientAdminStatus', matches.length + (matches.length === 1 ? ' empresa disponível.' : ' empresas disponíveis.')
+    + (matches.length > maxShown ? ' Refine a busca para ver as demais.' : ''));
+  for (const company of matches.slice(0, maxShown)) {
+    const button = element('button', '', 'client-admin-company');
+    button.type = 'button';
+    const symbol = element('span', '', 'client-admin-company-icon');
+    symbol.append(glyph('buildings'));
+    const details = element('span', '', 'client-admin-company-copy');
+    details.append(element('strong', company.name || company.nickname || 'Empresa'));
+    details.append(element('small', ['Cód. ' + (company.code || '—'), company.document].filter(Boolean).join(' · ')));
+    button.append(symbol, details, glyph('arrow-up-right'));
+    button.addEventListener('click', async () => {
+      if (adminNavigating) return;
+      adminNavigating = true;
+      button.disabled = true;
+      feedback('clientError', '');
+      feedback('clientAdminStatus', 'Abrindo painel da empresa…');
+      try {
+        await openClientAssistance(requestPlatform, company.id);
+      } catch (error) {
+        adminNavigating = false;
+        button.disabled = false;
+        feedback('clientAdminStatus', error.message || 'Não foi possível iniciar o acesso assistido.');
+      }
+    });
+    holder.append(button);
+  }
+}
+
+$('clientAdminSearch').addEventListener('input', () => {
+  if (view === 'admin' && !adminNavigating) renderAdminCompanies();
+});
+
 function feedback(id, value) {
   const target = $(id);
   target.textContent = value;
@@ -55,6 +130,7 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   const copy = {
     loading: ['Portal do Cliente', 'Verificando seu acesso…'],
     retry: ['Portal do Cliente', ''],
+    admin: ['Acessar painel de um cliente', 'Escolha a empresa. A Central Maximum abrirá seu painel automaticamente, sem senha ou código temporário.'],
     assistEnd: ['Acesso assistido encerrado', 'Inicie uma nova sessão de suporte pelo painel administrativo da Maximum.'],
     login: ['Entrar no portal', 'Use o CNPJ, CPF ou CAEPF do cadastro e sua senha ou código de primeiro acesso.'],
     activate: ['Definir sua primeira senha', 'Crie uma senha pessoal para acessar o portal.'],
@@ -74,6 +150,8 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   $('clientTitle').textContent = title;
   $('clientDescription').textContent = description;
   $('clientDescription').hidden = !description;
+  $('clientAdminAccess').hidden = view !== 'admin';
+  $('clientLoginHelp').hidden = view === 'admin' || view === 'assistEnd';
   login.hidden = view !== 'login';
   change.hidden = !isChanging;
   $('clientRetry').hidden = view !== 'retry';
@@ -400,6 +478,28 @@ function showSession(data, focus = true) {
 
 async function restoreSession() {
   show('loading', { focus: false });
+  if (!assistMode) {
+    try {
+      const platform = await requestPlatform('/session');
+      if (platform.user?.active && platform.user.role === 'admin' && platform.csrfToken) {
+        adminCsrfToken = platform.csrfToken;
+        adminNavigating = false;
+        session = null;
+        show('admin', { focus: false });
+        feedback('clientAdminStatus', 'Carregando empresas disponíveis…');
+        try {
+          const { clients } = await requestPlatform('/clients/app');
+          adminCompanies = (Array.isArray(clients) ? clients : []).filter(company => company.active === true);
+          renderAdminCompanies();
+        } catch (error) {
+          feedback('clientAdminStatus', error.message || 'Não foi possível consultar as empresas.');
+        }
+        return;
+      }
+    } catch {
+      // A sessão da Central pode não existir. O login próprio do cliente continua disponível.
+    }
+  }
   try {
     showSession(await request('session'), false);
   } catch {

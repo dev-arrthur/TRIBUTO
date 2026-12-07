@@ -105,7 +105,7 @@ test('motivo de suporte é obrigatório, limitado e sem caracteres de controle',
   assert.equal(assistanceReason(' Atendimento para conferir guias. '), 'Atendimento para conferir guias.');
 });
 
-test('somente administrador inicia suporte, com motivo e cookie curto separado', async t => {
+test('somente administrador inicia suporte, com motivo opcional e cookie curto separado', async t => {
   const { request, state } = await createHarness(t);
   const path = '/clients/' + client.id + '/access/assist';
   const body = { reason: 'Acompanhar emissão de guias' };
@@ -122,6 +122,10 @@ test('somente administrador inicia suporte, com motivo e cookie curto separado',
   assert.match(started.cookie, /^maximumAssist=[a-f0-9]{64}; Path=\/v1\/client; HttpOnly; SameSite=Strict; Max-Age=900$/);
   assert.equal(state.starts.length, 1);
   assert.equal(state.starts[0].reason, body.reason);
+  const direct = await request(path, { method: 'POST', body: {}, headers: { 'test-admin': '1' } });
+  assert.equal(direct.status, 200);
+  assert.equal(state.starts.length, 2);
+  assert.equal(state.starts[1].reason, 'Acesso direto do administrador ao painel do cliente');
 });
 
 test('suporte acessa apenas módulos liberados em modo leitura e não muda a senha', async t => {
