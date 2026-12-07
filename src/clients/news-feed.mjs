@@ -65,7 +65,7 @@ export class ClientNewsFeed {
     const results = await Promise.allSettled(SOURCES.map(async source => {
       const response = await this.fetchImpl(source.url, {
         headers: { accept: 'application/rss+xml, application/xml, text/xml' },
-        signal: AbortSignal.timeout(4500), redirect: 'follow',
+        signal: AbortSignal.timeout(4500), redirect: 'error',
       });
       if (!response.ok || Number(response.headers?.get?.('content-length') || 0) > 550_000) throw Error('Feed indisponível');
       const xml = await response.text();

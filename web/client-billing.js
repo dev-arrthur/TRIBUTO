@@ -7,7 +7,12 @@ export function billingStatus(item,today=new Date()){
   if(item.status==='cancelado')return {value:'cancelado',label:'Cancelado'};
   const due=typeof item.dueDate==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(item.dueDate)
     ? Date.parse(item.dueDate+'T12:00:00Z') : NaN;
-  const now = typeof today==='string' ? Date.parse(today+'T12:00:00Z') : Date.parse(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(today)+'T12:00:00Z');
+  const now = typeof today==='string' ? Date.parse(today+'T12:00:00Z') : (() => {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US',{
+      timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',
+    }).formatToParts(today).filter(part=>part.type!=='literal').map(part=>[part.type,part.value]));
+    return Date.parse([parts.year,parts.month,parts.day].join('-')+'T12:00:00Z');
+  })();
   if(item.status==='aberto'&&Number.isFinite(due)&&Number.isFinite(now)&&due<now)return {value:'vencido',label:'Vencido'};
   return {value:'aberto',label:PAYMENT_STATES[item.status]||'Em aberto'};
 }
