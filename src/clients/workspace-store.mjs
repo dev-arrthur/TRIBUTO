@@ -10,6 +10,27 @@ export const WORKSPACE_BODY_LIMIT = 4 * Math.ceil(WORKSPACE_UPLOAD_LIMIT / 3) + 
 const PAGE_SIZE = 25;
 const invoiceStatuses = ['aberto', 'pago', 'cancelado'];
 const documentStatuses = ['disponivel', 'recebido', 'em-analise', 'conferido'];
+export function validateBillingDetails(input) {
+  const source = input || {};
+  let paymentUrl = null;
+  if (source.paymentUrl !== undefined && source.paymentUrl !== null && source.paymentUrl !== '') {
+    if (typeof source.paymentUrl !== 'string' || source.paymentUrl.length > 700) invalid('Revise o link de pagamento.');
+    try {
+      const url = new URL(source.paymentUrl);
+      if (url.protocol !== 'https:' || url.username || url.password || !url.hostname.includes('.')) throw Error('unsafe');
+      paymentUrl = url.href;
+    } catch { invalid('O link de pagamento deve ser HTTPS válido.'); }
+  }
+  let digitableLine = null;
+  if (source.digitableLine !== undefined && source.digitableLine !== null && source.digitableLine !== '') {
+    if (typeof source.digitableLine !== 'string' || source.digitableLine.length > 88
+      || !/^[0-9.\s-]+$/.test(source.digitableLine)) invalid('Revise a linha digitável do boleto.');
+    const digits = source.digitableLine.replace(/\D/g, '');
+    if (digits.length !== 47 && digits.length !== 48) invalid('A linha digitável deve conter 47 ou 48 números.');
+    digitableLine = digits;
+  }
+  return { paymentUrl, digitableLine };
+}
 
 function invalid(message) {
   throw new ApiError(400, 'CLIENT_WORKSPACE_INPUT', message);
@@ -68,13 +89,34 @@ export class ClientWorkspaceStore {
       filename VARCHAR(180) NULL, file_size INT UNSIGNED NULL, file_content MEDIUMBLOB NULL,
       KEY idx_client_workspace (client_id, module, created_at, id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+    await this.pool.query([
+      'CREATE TABLE IF NOT EXISTS platform_client_payment_details (',
+      'item_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,',
+      'client_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,',
+      'payment_url VARCHAR(700) NULL, digitable_line VARCHAR(48) NULL,',
+      'KEY idx_payment_client (client_id)',
+      ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4',
+    ].join(' '));
   }
 
   async list(clientId, module, page = 1) {
     if (!Number.isSafeInteger(page) || page < 1 || page > 1000) invalid('Revise a página solicitada.');
     const [rows] = await this.pool.execute(`SELECT ${columns} FROM platform_client_workspace_items
       WHERE client_id=? AND module=? ORDER BY created_at DESC, id DESC LIMIT ${PAGE_SIZE + 1} OFFSET ${(page - 1) * PAGE_SIZE}`, [clientId, module]);
-    return { items: rows.slice(0, PAGE_SIZE).map(itemView), page, hasMore: page < 1000 && rows.length > PAGE_SIZE };
+    const items = rows.slice(0, PAGE_SIZE).map(itemView);
+    if (module === 'financeiro' && items.length) {
+      const [methods] = await this.pool.execute(
+        'SELECT item_id,payment_url,digitable_line FROM platform_client_payment_details'
+          + ' WHERE client_id=? AND item_id IN (' + items.map(() => '?').join(',') + ')',
+        [clientId, ...items.map(item => item.id)]);
+      const byId = new Map(methods.map(row => [row.item_id, row]));
+      for (const item of items) {
+        const method = byId.get(item.id);
+        item.paymentUrl = method?.payment_url || null;
+        item.digitableLine = method?.digitable_line || null;
+      }
+    }
+    return { items, page, hasMore: page < 1000 && rows.length > PAGE_SIZE };
   }
 
   async getFile(clientId, module, id) {
@@ -107,6 +149,8 @@ export class ClientWorkspaceStore {
     const amount = isDocument ? null : input.amountCents ?? null;
     if (amount !== null && (!Number.isSafeInteger(amount) || amount < 0)) invalid('Informe um valor válido.');
     const status = origin === 'cliente' ? 'recebido' : validateStatus(module, input.status || (isDocument ? 'disponivel' : 'aberto'));
+    const payment = module === 'financeiro' && origin === 'maximum'
+      ? validateBillingDetails(input) : { paymentUrl: null, digitableLine: null };
     const id = randomUUID();
     return this.platformStore.transaction(async connection => {
       await verifyScope(connection);
@@ -115,6 +159,11 @@ export class ClientWorkspaceStore {
         VALUES (?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),?,?,?)`,
       [id, clientId, module, origin, title, description, competence, dueDate, amount, status,
         attachment?.name ?? null, attachment?.size ?? null, attachment?.data ?? null]);
+      if (module === 'financeiro' && (payment.paymentUrl || payment.digitableLine)) {
+        await connection.execute(
+          'INSERT INTO platform_client_payment_details (item_id,client_id,payment_url,digitable_line) VALUES (?,?,?,?)',
+          [id, clientId, payment.paymentUrl, payment.digitableLine]);
+      }
       await this.platformStore.insertAudit(connection, origin === 'cliente' ? 'client.document.upload' : 'client.workspace.publish', actorId, clientId, { module, itemId: id });
       return { id };
     });

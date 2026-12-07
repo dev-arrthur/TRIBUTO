@@ -56,6 +56,21 @@ export function buildClientNotifications(loaded, today, limit = MAX_NOTIFICATION
       });
     }
   }
+  const requests = Array.isArray(loaded?.requests?.items) ? loaded.requests.items : [];
+  for (const record of requests) {
+    if (record?.status !== 'pendente' || typeof record.id !== 'string') continue;
+    const departments = { sucesso: 'Sucesso do Cliente', fiscal: 'Fiscal', contabil: 'Contábil', dp: 'Departamento Pessoal' };
+    items.push({
+      id: 'solicitacao:' + record.id,
+      title: 'Documento solicitado',
+      message: String(record.title || 'Envio necessário') + ' · ' + (departments[record.department] || 'Maximum'),
+      href: '#modulo-documentos',
+      icon: 'folder2-open',
+      kind: 'warning',
+      order: 1,
+      timestamp: Date.parse(record.createdAt || '') || validDate(today),
+    });
+  }
   const documents = Array.isArray(loaded?.documentos?.items) ? loaded.documentos.items : [];
   for (const record of documents) {
     if (typeof record?.id !== 'string' || !recentDocument(record, today)) continue;

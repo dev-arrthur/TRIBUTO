@@ -1,4 +1,7 @@
 import { hydrateClientDashboard } from './client-dashboard.js';
+import { hydrateClientFeed } from './client-feed-ui.js';
+import { renderClientBilling } from './client-billing.js';
+import { renderDocumentRequests } from './client-document-requests.js';
 import { bottomNavigationModules, clientProfileInitials, dockIndicatorGeometry } from './client-navigation.js';
 import { openClientAssistance } from './client-assist.js';
 import { buildClientNotifications, unreadClientNotifications } from './client-notifications.js';
@@ -439,12 +442,17 @@ async function loadNotifications() {
   notificationErrors = false;
   const loaded = {};
   const errors = [];
-  await Promise.all(ids.map(async id => {
+  const tasks = ids.map(async id => {
     try {
       const result = await request('modules/' + id);
       loaded[id] = result.data;
     } catch (error) { errors.push(error); }
-  }));
+  });
+  if (allowed.has('documentos')) tasks.push((async () => {
+    try { loaded.requests = await request('document-requests'); }
+    catch (error) { errors.push(error); }
+  })());
+  await Promise.all(tasks);
   if (version !== notificationVersion || view !== 'account' || session?.client?.id !== companyId) return;
   notificationItems = buildClientNotifications(loaded, todayInSaoPaulo());
   notificationErrors = errors.length > 0;
@@ -807,7 +815,12 @@ function workspaceList(module, data) {
 
 function renderModule(module, data) {
   if (module.id === 'cadastro') return organization(data);
-  if (['financeiro', 'documentos', 'guias'].includes(module.id)) return workspaceList(module, data);
+  if (module.id === 'financeiro') {
+    const section = renderClientBilling(data, { assistMode });
+    appendPagination(section, data, module);
+    return [section];
+  }
+  if (['documentos', 'guias'].includes(module.id)) return workspaceList(module, data);
   return [empty('Este serviço não faz parte do Portal do Cliente Maximum.')];
 }
 
@@ -824,9 +837,20 @@ async function openModule(module, page, focus, notice = '') {
   feedback('clientAccountError', '');
   if (focus) $('clientModuleTitle').focus();
   try {
-    const { data } = await request('modules/' + module.id + (page > 1 ? '?page=' + page : ''));
+    const modulesPromise = request('modules/' + module.id + (page > 1 ? '?page=' + page : ''));
+    const requestsPromise = module.id === 'documentos'
+      ? request('document-requests').catch(error => ({ error })) : Promise.resolve(null);
+    const [{ data }, requestData] = await Promise.all([modulesPromise, requestsPromise]);
     if (version !== moduleVersion) return;
-    $('clientModuleData').replaceChildren(...renderModule(module, data));
+    const blocks = renderModule(module, data);
+    if (module.id === 'documentos') {
+      const requestSection = renderDocumentRequests(requestData?.error ? { items: [] } : requestData,
+        { request, assistMode, onUpdated: () => openModule(module, page, false, 'Documento enviado com sucesso.') });
+      if (requestData?.error) requestSection.prepend(element('p',
+        'Não foi possível consultar os pedidos de documentos: ' + requestData.error.message, 'client-feed-message'));
+      blocks.unshift(requestSection);
+    }
+    $('clientModuleData').replaceChildren(...blocks);
     feedback('clientModuleStatus', notice);
   } catch (error) {
     if (version !== moduleVersion) return;
@@ -893,7 +917,10 @@ function showAccountRoute(focus = false) {
   $('clientModuleData').replaceChildren();
   $('clientOverview').hidden = false;
   void hydrateClientDashboard({ modules: session.modules ?? [], request, isCurrent: () => view === 'account' && version === moduleVersion });
-  if (focus) $('clientName').focus();
+  void hydrateClientFeed({ modules: session.modules ?? [], request, isCurrent: () => view === 'account' && version === moduleVersion });
+  if (window.location.hash === '#atualizacoes') {
+    requestAnimationFrame(() => $('atualizacoes').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  } else if (focus) $('clientName').focus();
 }
 
 function showSession(data, focus = true) {
