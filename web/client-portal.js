@@ -1,4 +1,7 @@
 import { CLIENT_REGIMES } from './client-registration.js';
+import { hydrateClientDashboard } from './client-dashboard.js';
+
+const assistMode = new URLSearchParams(window.location.search).get('assist') === '1';
 
 const $ = id => document.getElementById(id);
 const login = $('clientLogin');
@@ -22,6 +25,7 @@ async function request(path, body) {
     credentials: 'same-origin',
     headers: {
       accept: 'application/json',
+      ...(assistMode ? { 'x-client-assist': '1' } : {}),
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       ...(session?.csrfToken ? { 'x-csrf-token': session.csrfToken } : {}),
     },
@@ -51,6 +55,7 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   const copy = {
     loading: ['Portal do Cliente', 'Verificando seu acesso…'],
     retry: ['Portal do Cliente', ''],
+    assistEnd: ['Acesso assistido encerrado', 'Inicie uma nova sessão de suporte pelo painel administrativo da Maximum.'],
     login: ['Entrar no portal', 'Use o CNPJ, CPF ou CAEPF do cadastro e sua senha ou código de primeiro acesso.'],
     activate: ['Definir sua primeira senha', 'Crie uma senha pessoal para acessar o portal.'],
     change: ['Alterar senha', 'Confirme sua senha atual e escolha uma nova senha.'],
@@ -58,6 +63,12 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   };
   const [title, description] = copy[view];
   $('clientAuthLayout').hidden = isActive;
+  $('clientAdminReturn').hidden = view !== 'assistEnd';
+  $('clientEditPassword').hidden = isActive && Boolean(session?.assisted);
+  $('clientAssistedNotice').hidden = !isActive || !session?.assisted;
+  $('clientRoleTag').textContent = isActive && session?.assisted ? 'Suporte • leitura' : 'Área segura';
+  $('clientAssistName').textContent = isActive && session?.assisted
+    ? 'Administrador: ' + (session.assistance?.actorName || 'Maximum') + ' · Sessão temporária' : '';
   $('clientAccount').hidden = !isActive;
   $('clientSkip').href = isActive ? '#clientWorkspace' : '#clientContent';
   $('clientTitle').textContent = title;
@@ -78,6 +89,7 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   feedback('clientAccountError', isActive ? error : '');
   if (isActive) {
     renderModuleLinks();
+    $('clientGreeting').textContent = new Date().getHours() < 12 ? 'Bom dia!' : new Date().getHours() < 18 ? 'Boa tarde!' : 'Boa noite!';
     showAccountRoute(focus);
     return;
   }
@@ -100,6 +112,13 @@ function glyph(name) {
 function renderModuleLinks() {
   const modules = session.modules ?? [];
   $('clientNoModules').hidden = modules.length > 0;
+  $('clientSidebarModuleLinks').replaceChildren(...modules.map(({ id, label, icon }) => {
+    const link = element('a', '', 'client-side-link');
+    link.href = '#modulo-' + id;
+    link.append(glyph(icon), element('span', label));
+    return link;
+  }));
+  $('clientHeroQuickAction').hidden = !modules.some(module => module.id === 'guias');
   $('clientModuleLinks').replaceChildren(...modules.map(({ id, label, icon, description }) => {
     const link = element('a', '', 'client-module-link');
     link.href = '#modulo-' + id;
@@ -279,7 +298,7 @@ function workspaceList(module, data) {
     row.append(fieldRows(summary));
     if (item.filename) {
       const download = element('a', 'Baixar ' + item.filename, 'client-file-download');
-      download.href = '/v1/client/modules/' + module.id + '/' + encodeURIComponent(item.id) + '/arquivo';
+      download.href = '/v1/client/modules/' + module.id + '/' + encodeURIComponent(item.id) + '/arquivo' + (assistMode ? '?assist=1' : '');
       download.download = item.filename;
       row.append(download);
     }
@@ -290,7 +309,7 @@ function workspaceList(module, data) {
     documentos:'Nenhum documento disponível nesta página.' };
   const block = moduleGroup(titles[module.id], data.items.length ? list : empty(noItems[module.id]));
   appendPagination(block, data, module);
-  return isDocument ? [uploadForm(module), block] : [block];
+  return isDocument && !session?.assisted ? [uploadForm(module), block] : [block];
 }
 
 function renderModule(module, data) {
@@ -310,6 +329,8 @@ async function openModule(module, page, focus, notice = '') {
   $('clientModule').hidden = false;
   $('clientModuleTitle').textContent = module.label;
   $('clientModuleDescription').textContent = module.description;
+  $('clientHeaderSection').textContent = module.label;
+  updateSidebarActive(module.id);
   $('clientModuleData').replaceChildren();
   feedback('clientModuleStatus', 'Carregando…');
   feedback('clientAccountError', '');
@@ -342,6 +363,18 @@ async function refreshAfterPermissionChange(version, message) {
   }
 }
 
+function updateSidebarActive(moduleId = null) {
+  $('clientSidebarDashboard').classList.toggle('active', !moduleId);
+  for (const link of $('clientSidebarModuleLinks').querySelectorAll('a')) {
+    const active = link.getAttribute('href') === '#modulo-' + moduleId;
+    link.classList.toggle('active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  if (!moduleId) $('clientSidebarDashboard').setAttribute('aria-current', 'page');
+  else $('clientSidebarDashboard').removeAttribute('aria-current');
+}
+
 function showAccountRoute(focus = false) {
   if (view !== 'account') return;
   const selected = window.location.hash.slice('#modulo-'.length);
@@ -350,16 +383,19 @@ function showAccountRoute(focus = false) {
     void openModule(module, 1, focus);
     return;
   }
-  moduleVersion++;
+  const version = ++moduleVersion;
+  $('clientHeaderSection').textContent = 'Visão geral';
+  updateSidebarActive();
   $('clientModule').hidden = true;
   $('clientModuleData').replaceChildren();
   $('clientOverview').hidden = false;
+  void hydrateClientDashboard({ modules: session.modules ?? [], request, isCurrent: () => view === 'account' && version === moduleVersion });
   if (focus) $('clientName').focus();
 }
 
 function showSession(data, focus = true) {
   session = data.client ? data : null;
-  show(session ? (session.mustChangePassword ? 'activate' : 'account') : 'login', { focus });
+  show(session ? (session.mustChangePassword ? 'activate' : 'account') : assistMode ? 'assistEnd' : 'login', { focus });
 }
 
 async function restoreSession() {
@@ -375,7 +411,7 @@ function present(error) {
   if (error.status === 401 && error.code === 'UNAUTHORIZED') {
     session = null;
     change.reset();
-    show('login', { error: error.message });
+    show(assistMode ? 'assistEnd' : 'login', { error: error.message });
   } else {
     feedback(view === 'account' ? 'clientAccountError' : 'clientError', error.message || 'Não foi possível concluir. Tente novamente.');
   }
@@ -452,7 +488,7 @@ async function leave() {
     session = null;
     change.reset();
     window.history.replaceState(null, '', window.location.pathname);
-    show('login');
+    show(assistMode ? 'assistEnd' : 'login');
   } catch (error) {
     present(error);
   } finally {
