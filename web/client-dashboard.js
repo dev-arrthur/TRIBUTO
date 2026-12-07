@@ -92,12 +92,10 @@ export async function hydrateClientDashboard({ modules, request, isCurrent }) {
   metric('clientStatOpen', 'clientStatOpenCaption', data.openGuides,
     enabled.has('guias') ? 'Guias publicadas em aberto' : 'Serviço ainda não habilitado');
   $('clientOverviewStatus').textContent = errors.length
-    ? 'Não foi possível atualizar todos os serviços. Você pode abri-los individualmente para tentar novamente.'
-    : 'Resumo apenas dos registros recentes de cada serviço (até 25 por módulo), não do histórico completo.';
+    ? 'Alguns dados não foram atualizados. Abra o serviço para tentar novamente.' : '';
+  $('clientOverviewStatus').hidden = errors.length === 0;
   const bills = $('clientUpcomingList');
-  const docs = $('clientRecentDocuments');
   bills.replaceChildren();
-  docs.replaceChildren();
 
   if (!loaded.financeiro) {
     bills.append(placeholder(enabled.has('financeiro')
@@ -106,7 +104,7 @@ export async function hydrateClientDashboard({ modules, request, isCurrent }) {
   } else if (!data.bills.length) {
     bills.append(placeholder('Não há cobranças em aberto com vencimento informado nos registros recentes.'));
   } else {
-    for (const item of data.bills) {
+    for (const item of data.bills.slice(0, 3)) {
       const link = node('a', '', 'client-activity-item');
       link.href = '#modulo-financeiro';
       const symbol = node('span', '', 'client-activity-symbol'); symbol.append(icon('receipt'));
@@ -122,22 +120,5 @@ export async function hydrateClientDashboard({ modules, request, isCurrent }) {
     }
   }
 
-  if (!loaded.documentos) {
-    docs.append(placeholder(enabled.has('documentos')
-      ? 'Não foi possível consultar os documentos agora.'
-      : 'O serviço de documentos ainda não está habilitado para esta empresa.'));
-  } else if (!data.recentDocuments.length) {
-    docs.append(placeholder('Ainda não há documentos disponibilizados ou enviados nos registros recentes.'));
-  } else {
-    for (const item of data.recentDocuments) {
-      const link = node('a', '', 'client-activity-item');
-      link.href = '#modulo-documentos';
-      const symbol = node('span', '', 'client-activity-symbol'); symbol.append(icon('file-earmark'));
-      const copy = node('span', '', 'client-activity-copy');
-      copy.append(node('strong', item.title),
-        node('small', item.origin === 'cliente' ? 'Enviado por sua empresa' : 'Disponibilizado pela Maximum'));
-      link.append(symbol, copy, icon('chevron-right'));
-      docs.append(link);
-    }
-  }
+
 }

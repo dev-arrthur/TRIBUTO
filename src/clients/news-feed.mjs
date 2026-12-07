@@ -1,6 +1,6 @@
 // Fontes RSS públicas e previamente delimitadas. Nunca renderizar HTML vindo do feed.
 const SOURCES = Object.freeze([
-  { name: 'Receita Federal', url: 'https://www.gov.br/receitafederal/pt-br/acesso-a-informacao/acoes-e-programas/reforma-tributaria-do-consumo/ultimas-noticias/noticias/RSS', host: 'www.gov.br', category: 'Tributário' },
+  { name: 'Receita Federal', url: 'https://www.gov.br/receitafederal/pt-br/assuntos/noticias/RSS', host: 'www.gov.br', category: 'Tributário' },
   { name: 'Agência Brasil · Economia', url: 'https://agenciabrasil.ebc.com.br/rss/economia/feed.xml', host: 'agenciabrasil.ebc.com.br', category: 'Economia' },
 ]);
 const CACHE_MS = 20 * 60_000;

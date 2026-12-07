@@ -1,128 +1,99 @@
-import { buildClientFeed, activeDocumentRequests, openGuides } from './client-feed.js';
+import { activeDocumentRequests, openGuides } from './client-feed.js';
+import { createClientStories } from './client-stories.js';
 
 const $ = id => document.getElementById(id);
-const dateFormat = new Intl.DateTimeFormat('pt-BR', { day:'2-digit', month:'short', year:'numeric', timeZone:'America/Sao_Paulo' });
-const departments = {sucesso:'Sucesso do Cliente',fiscal:'Fiscal',contabil:'Contábil',dp:'Departamento Pessoal'};
-function el(tag, value='', klass='') {
-  const e=document.createElement(tag);
-  e.textContent=value;
-  if(klass)e.className=klass;
-  return e;
-}
-function ico(name) {
-  const i=el('i','','bi bi-'+name);
-  i.setAttribute('aria-hidden','true');return i;
-}
-function date(time) {return Number.isFinite(time) && time>0 ? dateFormat.format(new Date(time)) : 'Recente';}
-function status(elm, value) {elm.textContent=value;}
-function text(value, max=120) {return String(value ?? '').slice(0,max);}
+const departments = { sucesso:'Sucesso do Cliente', fiscal:'Fiscal', contabil:'Contábil', dp:'DP' };
+let storyController;
 
-export async function hydrateClientFeed({modules,request,isCurrent}) {
-  const allowed = new Set((modules||[]).map(x=>x.id));
+function node(tag, className = '', text = '') {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  el.textContent = text;
+  return el;
+}
+function icon(name) {
+  const el = node('i', 'bi bi-' + name);
+  el.setAttribute('aria-hidden', 'true');
+  return el;
+}
+function empty(holder, message) {
+  holder.append(node('p', 'client-feed-message', message));
+}
+
+export function closeClientStories() {
+  storyController?.close();
+}
+
+export async function hydrateClientFeed({ modules, request, isCurrent, clientId, assisted = false }) {
+  const allowed = new Set((modules || []).map(item => item.id));
   const loaded = {};
-  const errors = [];
-  const tasks = ['financeiro','guias','documentos'].filter(id=>allowed.has(id)).map(async id=>{
-    try { loaded[id]=(await request('modules/'+id)).data; }
-    catch(error){errors.push(error);}
-  });
-  if(allowed.has('documentos'))tasks.push((async()=>{
-    try{loaded.requests=await request('document-requests');}catch(error){errors.push(error);}
+  const tasks = [];
+  if (!storyController) storyController = createClientStories({ request });
+  for (const id of ['guias']) if (allowed.has(id)) tasks.push((async () => {
+    try { loaded[id] = (await request('modules/' + id)).data; }
+    catch { loaded[id] = null; }
   })());
-  tasks.push((async()=>{
-    try{loaded.news=(await request('news')).items;}catch(error){errors.push(error);}
+  if (allowed.has('documentos')) tasks.push((async () => {
+    try { loaded.requests = await request('document-requests'); }
+    catch { loaded.requests = null; }
+  })());
+  tasks.push((async () => {
+    try { loaded.news = (await request('news')).items; }
+    catch { loaded.news = null; }
   })());
   await Promise.all(tasks);
-  if(!isCurrent()) return;
-  const items=buildClientFeed(loaded, Date.now());
-  $('clientUpdatesCount').textContent = items.length
-    ? items.length + (items.length === 1 ? ' atualização' : ' atualizações') : 'Sem novidades';
-  $('clientFeedStatus').textContent = errors.length
-    ? 'Parte das informações não pôde ser atualizada. Você pode abrir os serviços para tentar novamente.'
-    : 'Registros recentes da sua empresa e notícias de fontes públicas (sem acesso a notas fiscais).';
-  const filters=[...document.querySelectorAll('.client-feed-filter')];
-  let selected='todos';
-  function renderFilter() {
-    filters.forEach(button=>{
-      const active=button.dataset.feedFilter===selected;
-      button.classList.toggle('active',active);
-      button.setAttribute('aria-pressed',String(active));
-    });
-    const entries=items.filter(item=>selected==='todos'
-      || item.category===selected
-      || selected==='documentos' && item.category==='solicitacoes');
-    const holder=$('clientFeedList');
-    holder.replaceChildren();
-    if(!entries.length){
-      holder.append(el('p','Nenhuma atualização disponível para este filtro no momento.','client-feed-message'));
-      return;
-    }
-    for(const item of entries.slice(0,16)) {
-      const link=el('a','','client-feed-entry');
-      link.href=item.href;
-      if(item.external){link.target='_blank';link.rel='noopener noreferrer';}
-      const symbol=el('span','','client-feed-entry-icon'+(item.isAttention?' is-attention':''));
-      symbol.append(ico(item.icon));
-      const content=el('span','','client-feed-entry-content');
-      content.append(el('small',item.label.toLocaleUpperCase('pt-BR'),'client-feed-entry-meta'),
-        el('strong',item.title),el('p',item.description));
-      link.append(symbol,content,el('time',date(item.timestamp),'client-feed-entry-time'));
-      holder.append(link);
-    }
-  }
-  for(const button of filters)button.onclick=()=>{selected=button.dataset.feedFilter;renderFilter();};
-  renderFilter();
+  if (!isCurrent()) return;
 
-  const guides=$('clientFeedGuides');
+  // Notícias oficiais são os únicos stories; não criar cards de notícia falsos.
+  await storyController.setStories(loaded.news, { clientId, assisted });
+
+  const guides = $('clientFeedGuides');
   guides.replaceChildren();
-  $('clientFeedGuidesLink').hidden=!allowed.has('guias');
-  if(!allowed.has('guias'))guides.append(el('p','O serviço de guias ainda não está habilitado para esta empresa.','client-feed-message'));
-  else if(!loaded.guias)guides.append(el('p','Não foi possível carregar as guias.','client-feed-message'));
-  else {
-    const due=openGuides(loaded.guias);
-    if(!due.length)guides.append(el('p','Nenhuma guia em aberto nos registros recentes.','client-feed-message'));
-    for(const guide of due){
-      const link=el('a','','client-rail-item');link.href='#modulo-guias';
-      const mark=el('span','','client-rail-bullet');mark.append(ico('calculator'));
-      const copy=el('span','','client-rail-item-copy');
-      copy.append(el('strong',text(guide.title)));
-      const statusLine=guide.dueDate?'Vencimento '+guide.dueDate.split('-').reverse().join('/'):'Vencimento não informado';
-      copy.append(el('small',statusLine));
-      if(guide.overdue)copy.append(el('span','Vencida','client-rail-chip is-overdue'));
-      link.append(mark,copy);guides.append(link);
+  $('clientFeedGuidesLink').hidden = !allowed.has('guias');
+  if (!allowed.has('guias')) {
+    empty(guides, 'Guias ainda não habilitadas.');
+  } else if (!loaded.guias) {
+    empty(guides, 'Não foi possível carregar as guias.');
+  } else {
+    const due = openGuides(loaded.guias).slice(0, 3);
+    if (!due.length) empty(guides, 'Nenhuma guia em aberto.');
+    for (const item of due) {
+      const link = node('a', 'client-rail-item');
+      link.href = '#modulo-guias';
+      const symbol = node('span', 'client-rail-bullet');
+      symbol.append(icon('calculator'));
+      const copy = node('span', 'client-rail-item-copy');
+      copy.append(node('strong', '', item.title || 'Guia'));
+      copy.append(node('small', '', item.dueDate
+        ? 'Vence em ' + item.dueDate.split('-').reverse().join('/')
+        : 'Sem vencimento informado'));
+      if (item.overdue) copy.append(node('span', 'client-rail-chip is-overdue', 'Vencida'));
+      link.append(symbol, copy);
+      guides.append(link);
     }
   }
 
-  const requests=$('clientFeedRequests');
+  const requests = $('clientFeedRequests');
   requests.replaceChildren();
-  $('clientFeedRequestsLink').hidden=!allowed.has('documentos');
-  if(!allowed.has('documentos'))requests.append(el('p','A seção Documentos ainda não está habilitada para sua empresa.','client-feed-message'));
-  else if(!loaded.requests)requests.append(el('p','Não foi possível consultar os pedidos de documentos.','client-feed-message'));
-  else {
-    const records=activeDocumentRequests(loaded.requests);
-    if(!records.length)requests.append(el('p','Nenhuma solicitação pendente nos registros recentes.','client-feed-message'));
-    for(const item of records){
-      const link=el('a','','client-rail-item');link.href='#modulo-documentos';
-      const mark=el('span','','client-rail-bullet');mark.append(ico('folder2-open'));
-      const copy=el('span','','client-rail-item-copy');
-      copy.append(el('strong',text(item.title)),
-        el('small',(departments[item.department]||'Maximum')+' · '+(item.purpose||'Continuidade')));
-      const badge=el('span',item.status==='pendente'?'Envio solicitado':item.status==='enviado'?'Arquivo recebido':'Em análise',
-        'client-rail-chip'+(item.status==='pendente'?' is-overdue':''));
-      copy.append(badge);
-      link.append(mark,copy);requests.append(link);
+  $('clientFeedRequestsLink').hidden = !allowed.has('documentos');
+  if (!allowed.has('documentos')) {
+    empty(requests, 'Documentos ainda não habilitados.');
+  } else if (!loaded.requests) {
+    empty(requests, 'Não foi possível carregar os pedidos.');
+  } else {
+    const pending = activeDocumentRequests(loaded.requests).slice(0, 3);
+    if (!pending.length) empty(requests, 'Nenhum documento pendente.');
+    for (const item of pending) {
+      const link = node('a', 'client-rail-item');
+      link.href = '#modulo-documentos';
+      const symbol = node('span', 'client-rail-bullet');
+      symbol.append(icon('folder2-open'));
+      const copy = node('span', 'client-rail-item-copy');
+      copy.append(node('strong', '', item.title || 'Documento'));
+      copy.append(node('small', '', departments[item.department] || 'Maximum'));
+      if (item.status === 'pendente') copy.append(node('span', 'client-rail-chip', 'Aguardando envio'));
+      link.append(symbol, copy);
+      requests.append(link);
     }
-  }
-
-  const news=$('clientFeedNews');
-  news.replaceChildren();
-  if(!Array.isArray(loaded.news)||!loaded.news.length)news.append(el('p','Sem notícias recentes disponíveis das fontes oficiais.','client-feed-message'));
-  else for(const item of loaded.news.slice(0,4)){
-    const link=el('a','','client-rail-item');
-    link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';
-    const symbol=el('span','','client-rail-bullet');symbol.append(ico('megaphone'));
-    const copy=el('span','','client-rail-item-copy');
-    copy.append(el('strong',text(item.title,160)),
-      el('small',text(item.source,60)+' · '+date(Date.parse(item.publishedAt))));
-    link.append(symbol,copy);news.append(link);
   }
 }
