@@ -1,5 +1,6 @@
 import { activeDocumentRequests, openGuides } from './client-feed.js';
 import { createClientStories } from './client-stories.js';
+import { renderClientDeadlineAlert, todayForBrazil } from './client-due-alert.js';
 
 const $ = id => document.getElementById(id);
 const departments = { sucesso:'Sucesso do Cliente', fiscal:'Fiscal', contabil:'Contábil', dp:'DP' };
@@ -29,7 +30,7 @@ export async function hydrateClientFeed({ modules, request, isCurrent, clientId,
   const loaded = {};
   const tasks = [];
   if (!storyController) storyController = createClientStories({ request });
-  for (const id of ['guias']) if (allowed.has(id)) tasks.push((async () => {
+  for (const id of ['financeiro','guias']) if (allowed.has(id)) tasks.push((async () => {
     try { loaded[id] = (await request('modules/' + id)).data; }
     catch { loaded[id] = null; }
   })());
@@ -38,14 +39,17 @@ export async function hydrateClientFeed({ modules, request, isCurrent, clientId,
     catch { loaded.requests = null; }
   })());
   tasks.push((async () => {
-    try { loaded.news = (await request('news')).items; }
-    catch { loaded.news = null; }
+    try { loaded.stories = (await request('stories')).items; }
+    catch { loaded.stories = null; }
   })());
   await Promise.all(tasks);
   if (!isCurrent()) return;
 
-  // Notícias oficiais são os únicos stories; não criar cards de notícia falsos.
-  await storyController.setStories(loaded.news, { clientId, assisted });
+  // Notícias e comunicados aparecem somente após a publicação pelo Marketing.
+  const list = Array.isArray(loaded.stories) ? loaded.stories : [];
+  $('atualizacoes').hidden = list.length === 0;
+  renderClientDeadlineAlert({ loaded, allowed:[...allowed], today:todayForBrazil() });
+  await storyController.setStories(list, { clientId, assisted });
   if (!isCurrent()) return;
 
   const guides = $('clientFeedGuides');

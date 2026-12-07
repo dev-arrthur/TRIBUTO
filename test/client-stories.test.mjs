@@ -3,18 +3,25 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { normalizeClientStories, storySwipeDirection, storyStep } from '../web/client-stories.js';
 
-test('stories usam apenas notícias oficiais reais, sem duplicar URLs ou criar conteúdo fictício', () => {
-  const news = normalizeClientStories([
-    {url:'https://www.gov.br/receitafederal/pt-br/noticias/primeira',title:'Primeira notícia',source:'Receita Federal',publishedAt:'2026-12-06T12:00:00Z'},
-    {url:'https://agenciabrasil.ebc.com.br/economia/noticia/2026-12/segunda',title:'Segunda notícia',publishedAt:'2026-12-07T12:00:00Z'},
-    {url:'https://www.gov.br/receitafederal/pt-br/noticias/primeira#ancora',title:'Duplicada',publishedAt:'2026-12-08T12:00:00Z'},
-    {url:'javascript:alert(1)',title:'Insegura',publishedAt:'2026-12-07T12:00:00Z'},
-    {url:'https://outro.exemplo/nota',title:'Fonte externa',publishedAt:'2026-12-07T12:00:00Z'},
-    {url:'https://www.gov.br/receitafederal/pt-br/noticias/sem-data',title:'Sem data'},
+test('stories publicados pelo Marketing têm IDs válidos, arte e botões HTTPS, sem duplicações', () => {
+  const a='11111111-2222-3333-4444-555555555555';
+  const b='aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const items=normalizeClientStories([
+    {id:a,title:'Reforma Tributária',category:'Tributário',source:'Maximum Informa',theme:'wine',
+      publishedAt:'2026-12-07T12:00:00Z',hasImage:true,
+      buttons:[{label:'Saiba mais',url:'https://maximumcontabil.com.br/noticias',style:'primary'},
+        {label:'Inseguro',url:'javascript:alert(1)'}],
+      articleUrl:'https://www.gov.br/receitafederal/pt-br/noticias'},
+    {id:b,title:'Orientações do escritório',theme:'ocean',publishedAt:'2026-12-06T12:00:00Z'},
+    {id:a,title:'Repetição',publishedAt:'2026-12-07T12:00:00Z'},
+    {id:'malicious',title:'Script',publishedAt:'2026-12-07T12:00:00Z'},
   ]);
-  assert.equal(news.length,2);
-  assert.equal(news[0].title,'Segunda notícia');
-  assert.equal(news[1].title,'Primeira notícia');
+  assert.equal(items.length,2);
+  assert.equal(items[0].id,a);
+  assert.equal(items[0].imageUrl,'/v1/client/stories/'+a+'/image');
+  assert.equal(items[0].buttons.length,1);
+  assert.equal(items[0].buttons[0].label,'Saiba mais');
+  assert.equal(items[1].imageUrl,null);
   assert.deepEqual(normalizeClientStories(undefined),[]);
 });
 
@@ -48,7 +55,7 @@ test('viewer tem gestos, teclado, curtida, progresso e leitura externa com acess
   assert.match(js,/event\.key === 'ArrowRight'/);
   assert.match(js,/event\.key === 'ArrowLeft'/);
   assert.match(js,/dialog\.showModal\(\)/);
-  assert.match(js,/await request\('news\/likes', \{ url: selectedUrl, liked: next \}\)/);
+  assert.match(js,/await request\('stories\/likes',\{storyId:selectedId,liked:next\}\)/);
   assert.doesNotMatch(js,/setTimeout|setInterval/);
   assert.match(css,/scroll-snap-type:x proximity/);
   assert.match(css,/touch-action:pan-y/);

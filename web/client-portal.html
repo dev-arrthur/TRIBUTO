@@ -227,6 +227,14 @@
             <p class="client-stories-empty">Carregando atualizações…</p>
           </div>
         </section>
+        <aside id="clientDeadlineAlert" class="client-deadline-alert" role="alert" hidden>
+          <span class="client-deadline-alert-icon"><i class="bi bi-bell" aria-hidden="true"></i></span>
+          <span class="client-deadline-alert-copy">
+            <strong id="clientDeadlineTitle">Vencimentos a acompanhar</strong>
+            <small id="clientDeadlineSubtitle"></small>
+          </span>
+          <a id="clientDeadlineAction" href="#modulo-financeiro">Ver pendências</a>
+        </aside>
         <div id="clientAssistedNotice" class="client-assist-banner" role="status" hidden>
           <i class="bi bi-eye" aria-hidden="true"></i>
           <div><strong>Acesso assistido Maximum</strong><p>Você está visualizando o painel em modo somente leitura. Operações de envio e mudança de senha estão desabilitadas.</p>
@@ -245,21 +253,11 @@
                 <a id="clientHeroDocuments" href="#modulo-documentos"><i class="bi bi-file-earmark" aria-hidden="true"></i> Documentos</a>
               </div>
             </section>
-            <section class="client-stats-section client-home-summary" aria-labelledby="clientStatsHeading">
-              <h2 id="clientStatsHeading" class="client-home-heading">Em resumo</h2>
-              <div class="client-dashboard-stats client-home-metrics">
-                <article class="client-stat-card tone-rose"><div class="client-stat-top"><span>Boletos a pagar</span><i class="bi bi-receipt" aria-hidden="true"></i></div><strong id="clientStatBills">—</strong><small id="clientStatBillsCaption">Em aberto</small></article>
-                <article class="client-stat-card tone-sand"><div class="client-stat-top"><span>Próximos 7 dias</span><i class="bi bi-clock-history" aria-hidden="true"></i></div><strong id="clientStatDueSoon">—</strong><small id="clientStatDueSoonCaption">Vencimentos</small></article>
-                <article class="client-stat-card tone-lilac"><div class="client-stat-top"><span>Documentos</span><i class="bi bi-folder2-open" aria-hidden="true"></i></div><strong id="clientStatDocuments">—</strong><small id="clientStatDocumentsCaption">Arquivos</small></article>
-                <article class="client-stat-card tone-blue"><div class="client-stat-top"><span>Guias</span><i class="bi bi-calculator" aria-hidden="true"></i></div><strong id="clientStatOpen">—</strong><small id="clientStatOpenCaption">Em aberto</small></article>
-              </div>
-              <p id="clientOverviewStatus" class="client-overview-status" role="status" hidden></p>
-            </section>
             <section class="client-home-follow" aria-labelledby="clientFollowHeading">
               <h2 id="clientFollowHeading" class="client-home-heading">Para acompanhar</h2>
               <div class="client-home-panels">
                 <article class="client-home-panel">
-                  <div class="client-home-panel-header"><h3>Cobranças em aberto</h3><a id="clientAllBills" href="#modulo-financeiro" aria-label="Ver todas as cobranças"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
+                  <div class="client-home-panel-header"><h3>Boletos a pagar</h3><a id="clientAllBills" href="#modulo-financeiro" aria-label="Ver todas as cobranças"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
                   <div id="clientUpcomingList" class="client-activity-list"><p class="client-overview-placeholder">Carregando…</p></div>
                 </article>
                 <article class="client-home-panel">
@@ -317,6 +315,7 @@
             <span class="client-story-publisher"><span class="client-story-publisher-avatar"><i class="bi bi-megaphone" aria-hidden="true"></i></span><strong id="clientStorySource">Maximum Informa</strong></span>
             <button id="clientStoryClose" class="client-story-close" type="button" aria-label="Fechar story"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
           </header>
+          <img id="clientStoryImage" class="client-story-background" alt="" hidden>
           <div class="client-story-visual" aria-hidden="true"><span class="client-story-orbit"></span><i class="bi bi-broadcast"></i></div>
           <div class="client-story-body">
             <span id="clientStoryCategory" class="client-story-category">NOTÍCIAS</span>
@@ -324,9 +323,10 @@
             <p id="clientStoryDescription"></p>
             <small id="clientStoryDate"></small>
           </div>
+          <div id="clientStoryActions" class="client-story-actions" aria-label="Ações do story" hidden></div>
           <footer class="client-story-footer">
             <button id="clientStoryLike" class="client-story-like" type="button" aria-pressed="false" aria-label="Curtir notícia"><i class="bi bi-heart" aria-hidden="true"></i><span>Curtir</span></button>
-            <a id="clientStoryOpenArticle" class="client-story-read" target="_blank" rel="noopener noreferrer" href="#"><span>Ler notícia completa</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+            <a id="clientStoryOpenArticle" class="client-story-read" target="_blank" rel="noopener noreferrer" href="#" hidden><span>Ler notícia completa</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
           </footer>
           <p id="clientStoryFeedback" class="client-story-feedback" role="status"></p>
           <button id="clientStoryPrevious" class="client-story-step client-story-step-prev" type="button" aria-label="Notícia anterior"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>

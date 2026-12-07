@@ -32,6 +32,7 @@ const ALLOWED = new Map([
   ['/client-feed.js', ['client-feed.js', 'text/javascript; charset=utf-8']],
   ['/client-feed-ui.js', ['client-feed-ui.js', 'text/javascript; charset=utf-8']],
   ['/client-stories.js', ['client-stories.js', 'text/javascript; charset=utf-8']],
+  ['/client-due-alert.js', ['client-due-alert.js', 'text/javascript; charset=utf-8']],
   ['/client-billing.js', ['client-billing.js', 'text/javascript; charset=utf-8']],
   ['/client-document-requests.js', ['client-document-requests.js', 'text/javascript; charset=utf-8']],
   ['/client-notifications.js', ['client-notifications.js', 'text/javascript; charset=utf-8']],
@@ -86,6 +87,8 @@ const ALLOWED = new Map([
   ['/crm-page-builder.css', ['crm-page-builder.css', 'text/css; charset=utf-8']],
   ['/crm-page-tracking.js', ['crm-page-tracking.js', 'text/javascript; charset=utf-8']],
   ['/marketing.css', ['marketing.css', 'text/css; charset=utf-8']],
+  ['/marketing-stories.js', ['marketing-stories.js', 'text/javascript; charset=utf-8']],
+  ['/marketing-stories.css', ['marketing-stories.css', 'text/css; charset=utf-8']],
   ['/club.js', ['club.js', 'text/javascript; charset=utf-8']],
   ['/club-routes.js', ['club-routes.js', 'text/javascript; charset=utf-8']],
   ['/club.css', ['club.css', 'text/css; charset=utf-8']],
@@ -167,7 +170,7 @@ export async function serveStatic(req, res, pathname) {
       'x-content-type-options': 'nosniff',
       'x-frame-options': 'DENY',
       'referrer-policy': asset[0] === 'dossier-public.html' ? 'no-referrer' : 'same-origin',
-      'content-security-policy': `default-src 'self'; script-src 'self'; style-src 'self'; img-src ${images}; connect-src 'self'; frame-src https://www.google.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`
+      'content-security-policy': `default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self'; img-src ${images}; connect-src 'self'; frame-src ${asset[0] === 'client-portal.html' ? "'none'" : 'https://www.google.com'}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
     });
     res.end(req.method === 'HEAD' ? undefined : data);
   } catch (error) {

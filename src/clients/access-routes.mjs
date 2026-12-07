@@ -154,7 +154,7 @@ export function createClientAccessAdminRouter({ accessStore, clientStore, assist
   };
 }
 
-export function createClientPortalRouter({ accessStore, assistanceStore, clientStore, workspaceStore, documentRequests, avatarStore, newsFeed, newsLikesStore, secureCookies = true, clock = () => Date.now() }) {
+export function createClientPortalRouter({ accessStore, assistanceStore, clientStore, workspaceStore, documentRequests, avatarStore, newsFeed, newsLikesStore, marketingStoriesStore, secureCookies = true, clock = () => Date.now() }) {
   const cookieName = secureCookies ? '__Secure-maximumClient' : 'maximumClient';
   const assistCookieName = secureCookies ? '__Secure-maximumAssist' : 'maximumAssist';
 
@@ -303,6 +303,41 @@ export function createClientPortalRouter({ accessStore, assistanceStore, clientS
       const photo = validateClientAvatar(await readBody(req, 800_000));
       await avatarStore.save(auth.client.id, photo);
       return send(res, 200, { ok: true });
+    }
+    // Stories editoriais são publicados exclusivamente pelo Marketing. Todas as
+    // operações abaixo usam a empresa da sessão e nunca aceitam clientId do navegador.
+    if ((route === 'stories' || route === 'stories/likes'
+      || /^stories\/[0-9a-f-]{36}\/image$/i.test(route)) && ['GET','HEAD','POST'].includes(req.method)) {
+      const auth = await currentSession(req);
+      if (!auth) noSession();
+      if (auth.session.purpose === 'activation') fail(403,'STORY_FORBIDDEN','Ative sua conta para ver os stories.');
+      if (!marketingStoriesStore) fail(503,'STORIES_UNAVAILABLE','Stories temporariamente indisponíveis.');
+      if (req.method==='GET' && route==='stories') {
+        return send(res,200,{items:await marketingStoriesStore.listPublished()});
+      }
+      if (route==='stories/likes') {
+        if (req.method==='GET') return send(res,200,{likes:await marketingStoriesStore.likes(auth.client.id)});
+        if (req.method==='POST') {
+          if (auth.assisted) fail(403,'CLIENT_ASSIST_READ_ONLY','O suporte assistido é somente leitura.');
+          if (!safeEqualHex(auth.session.csrfToken, req.headers['x-csrf-token'])) fail(403,'CSRF','Token de proteção inválido.');
+          const input=await readBody(req,2048);
+          return send(res,200,await marketingStoriesStore.setLike(auth.client.id,input.storyId,input.liked));
+        }
+      }
+      const image=/^stories\/([0-9a-f-]{36})\/image$/i.exec(route);
+      if (image && ['GET','HEAD'].includes(req.method)) {
+        const result=await marketingStoriesStore.image(image[1],{publishedOnly:true});
+        if (!result) fail(404,'STORY_IMAGE_NOT_FOUND','Imagem não encontrada.');
+        res.writeHead(200,{
+          'content-type':result.mimeType,'cache-control':'private, no-store',
+          'x-content-type-options':'nosniff','content-disposition':'inline',
+          'cross-origin-resource-policy':'same-origin',
+          'content-security-policy':"default-src 'none'; sandbox",
+        });
+        res.end(req.method==='HEAD'?undefined:result.bytes);
+        return true;
+      }
+      fail(404,'STORY_NOT_FOUND','Story não encontrado.');
     }
     if (req.method === 'GET' && route === 'news') {
       const auth = await currentSession(req);

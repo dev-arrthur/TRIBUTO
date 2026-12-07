@@ -92,8 +92,10 @@ test('portal apresenta stories de notícias logo abaixo do header e resumo sem f
   assert.ok(html.indexOf('id="atualizacoes"') < html.indexOf('id="clientWorkspace"'));
   assert.doesNotMatch(html,/id="clientFeedList"|id="clientFeedNews"|class="client-feed-tabs"/);
   assert.match(html,/id="clientFeedRequests"/);
+  assert.match(html,/id="clientDeadlineAlert"/);
+  assert.doesNotMatch(html,/client-home-metrics|clientStatBills|clientStatOpen/);
   assert.match(html,/id="clientFeedGuides"/);
-  assert.match(html,/Cobranças em aberto/);
+  assert.match(html,/Boletos a pagar/);
   assert.match(js,/hydrateClientFeed/);
   assert.match(js,/renderClientBilling/);
   assert.match(js,/renderDocumentRequests/);

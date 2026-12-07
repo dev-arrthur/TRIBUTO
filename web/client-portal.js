@@ -1,4 +1,3 @@
-import { hydrateClientDashboard } from './client-dashboard.js';
 import { hydrateClientFeed, closeClientStories } from './client-feed-ui.js';
 import { renderClientBilling } from './client-billing.js';
 import { renderDocumentRequests } from './client-document-requests.js';
@@ -827,6 +826,7 @@ function renderModule(module, data) {
 
 async function openModule(module, page, focus, notice = '') {
   $('atualizacoes').hidden = true;
+  $('clientDeadlineAlert').hidden = true;
   closeClientStories();
   const version = ++moduleVersion;
   $('clientOverview').hidden = true;
@@ -914,13 +914,13 @@ function showAccountRoute(focus = false) {
     return;
   }
   $('atualizacoes').hidden = false;
+  $('clientDeadlineAlert').hidden = true;
   const version = ++moduleVersion;
   $('clientHeaderSection').textContent = 'Visão geral';
   updateSidebarActive();
   $('clientModule').hidden = true;
   $('clientModuleData').replaceChildren();
   $('clientOverview').hidden = false;
-  void hydrateClientDashboard({ modules: session.modules ?? [], request, isCurrent: () => view === 'account' && version === moduleVersion });
   void hydrateClientFeed({
     modules: session.modules ?? [], request, clientId: session.client.id, assisted: Boolean(session.assisted),
     isCurrent: () => view === 'account' && version === moduleVersion,
