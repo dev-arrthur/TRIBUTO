@@ -292,6 +292,8 @@ function renderModuleLinks() {
 
 function closeQuickMenu({ focus = false } = {}) {
   $('clientQuickMenu').hidden = true;
+  $('clientContactPanel').hidden = true;
+  $('clientQuickContact').setAttribute('aria-expanded', 'false');
   $('clientQuickTrigger').setAttribute('aria-expanded', 'false');
   if (focus && view === 'account') $('clientQuickTrigger').focus();
 }
@@ -451,10 +453,26 @@ async function loadNotifications() {
 
 $('clientQuickTrigger').addEventListener('click', () => {
   const menu = $('clientQuickMenu');
-  const open = menu.hidden;
+  const open = menu.hidden && $('clientContactPanel').hidden;
   closeHeaderPopovers();
   menu.hidden = !open;
   $('clientQuickTrigger').setAttribute('aria-expanded', String(open));
+});
+$('clientQuickContact').addEventListener('click', () => {
+  $('clientQuickMenu').hidden = true;
+  $('clientContactPanel').hidden = false;
+  $('clientQuickContact').setAttribute('aria-expanded', 'true');
+  $('clientQuickTrigger').setAttribute('aria-expanded', 'true');
+  $('clientContactBack').focus();
+});
+$('clientContactBack').addEventListener('click', () => {
+  $('clientContactPanel').hidden = true;
+  $('clientQuickMenu').hidden = false;
+  $('clientQuickContact').setAttribute('aria-expanded', 'false');
+  $('clientQuickContact').focus();
+});
+$('clientContactPanel').addEventListener('click', event => {
+  if (event.target.closest('a')) closeQuickMenu();
 });
 $('clientQuickMenu').addEventListener('click', event => {
   if (event.target.closest('a')) closeQuickMenu();
@@ -475,7 +493,10 @@ $('clientNotifyReadAll').addEventListener('click', () => {
 
 function closeProfileMenu({ focus = false } = {}) {
   const menu = $('clientProfileMenu');
+  if (!menu.hidden) profileVersion++;
   menu.hidden = true;
+  $('clientProfileDetails').hidden = true;
+  $('clientProfileViewDetails').setAttribute('aria-expanded', 'false');
   $('clientProfileTrigger').setAttribute('aria-expanded', 'false');
   if (focus && view === 'account') $('clientProfileTrigger').focus();
 }
@@ -546,9 +567,16 @@ $('clientProfileTrigger').addEventListener('click', () => {
   menu.hidden = !open;
   $('clientProfileTrigger').setAttribute('aria-expanded', String(open));
   if (open) {
-    void loadProfileDetails();
-    $('clientProfileClose').focus();
+    $('clientProfileViewDetails').focus();
   }
+});
+$('clientProfileViewDetails').addEventListener('click', () => {
+  const details = $('clientProfileDetails');
+  const open = details.hidden;
+  details.hidden = !open;
+  $('clientProfileViewDetails').setAttribute('aria-expanded', String(open));
+  if (open) void loadProfileDetails();
+  else profileVersion++;
 });
 $('clientProfileClose').addEventListener('click', () => closeProfileMenu({ focus: true }));
 document.addEventListener('pointerdown', event => {
@@ -560,7 +588,7 @@ document.addEventListener('pointerdown', event => {
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
   if (!$('clientProfileMenu').hidden) { event.preventDefault(); closeProfileMenu({ focus: true }); }
-  else if (!$('clientQuickMenu').hidden) { event.preventDefault(); closeQuickMenu({ focus: true }); }
+  else if (!$('clientQuickMenu').hidden || !$('clientContactPanel').hidden) { event.preventDefault(); closeQuickMenu({ focus: true }); }
   else if (!$('clientNotifyPanel').hidden) { event.preventDefault(); closeNotificationPanel({ focus: true }); }
 });
 

@@ -123,7 +123,12 @@
                     <div><strong id="clientProfileFullName">Minha empresa</strong><small id="clientProfileDocument"></small></div>
                     <button id="clientProfileClose" class="client-panel-close" type="button" aria-label="Fechar perfil"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
                   </div>
-                  <section class="client-profile-details" aria-labelledby="clientProfileDetailsTitle">
+                  <button id="clientProfileViewDetails" class="client-profile-action client-profile-view-details" type="button" aria-controls="clientProfileDetails" aria-expanded="false">
+                    <i class="bi bi-buildings" aria-hidden="true"></i>
+                    <span>Ver dados da empresa</span>
+                    <i class="bi bi-chevron-down client-profile-disclosure-icon" aria-hidden="true"></i>
+                  </button>
+                  <section id="clientProfileDetails" class="client-profile-details" aria-labelledby="clientProfileDetailsTitle" hidden>
                     <div class="client-profile-section-title"><i class="bi bi-buildings" aria-hidden="true"></i><strong id="clientProfileDetailsTitle">Dados da empresa</strong></div>
                     <p id="clientProfileDataStatus" class="client-profile-data-status" role="status">Carregando dados da empresa…</p>
                     <dl id="clientProfileData" class="client-profile-data-grid"></dl>
@@ -149,16 +154,45 @@
             <div class="client-portal-actions">
               <span id="clientRoleTag" class="client-header-badge"><i class="bi bi-shield-lock" aria-hidden="true"></i> Área segura</span>
               <div id="clientQuickWrap" class="client-top-action-wrap">
-                <button id="clientQuickTrigger" class="client-top-icon-button" type="button" aria-label="Ações rápidas" title="Ações rápidas" aria-expanded="false" aria-controls="clientQuickMenu">
+                <button id="clientQuickTrigger" class="client-top-icon-button" type="button" aria-label="Ações rápidas" title="Ações rápidas" aria-expanded="false" aria-controls="clientQuickMenu clientContactPanel">
                   <span class="client-quick-plus" aria-hidden="true">+</span>
                 </button>
                 <div id="clientQuickMenu" class="client-top-popover client-quick-menu" hidden>
                   <strong>Acesso rápido</strong>
+                  <button id="clientQuickContact" class="client-quick-contact-trigger" type="button" aria-controls="clientContactPanel" aria-expanded="false">
+                    <i class="bi bi-chat-dots" aria-hidden="true"></i>
+                    <span>Falar com a Maximum</span>
+                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                  </button>
+                  <div class="client-quick-divider" role="separator"></div>
                   <a id="clientQuickDocuments" href="#modulo-documentos"><i class="bi bi-file-earmark" aria-hidden="true"></i> Enviar documentos</a>
                   <a id="clientQuickFinance" href="#modulo-financeiro"><i class="bi bi-receipt" aria-hidden="true"></i> Boletos e cobranças</a>
                   <a id="clientQuickGuides" href="#modulo-guias"><i class="bi bi-calculator" aria-hidden="true"></i> Guias e impostos</a>
-                  <a href="mailto:maximum@maximumcontabil.com.br"><i class="bi bi-envelope" aria-hidden="true"></i> Falar com a Maximum</a>
                 </div>
+                <section id="clientContactPanel" class="client-top-popover client-contact-panel" aria-labelledby="clientContactTitle" hidden>
+                  <div class="client-contact-heading">
+                    <button id="clientContactBack" class="client-contact-back" type="button" aria-label="Voltar às ações rápidas"><i class="bi bi-arrow-left" aria-hidden="true"></i></button>
+                    <div><small>ATENDIMENTO MAXIMUM</small><h2 id="clientContactTitle">Falar com a Maximum</h2></div>
+                  </div>
+                  <p class="client-contact-description">Escolha o canal de atendimento mais conveniente para sua empresa.</p>
+                  <div class="client-contact-options">
+                    <a id="clientContactEmail" class="client-contact-option" href="mailto:maximum@maximumcontabil.com.br?subject=Atendimento%20Maximum">
+                      <span class="client-contact-symbol"><i class="bi bi-envelope" aria-hidden="true"></i></span>
+                      <span class="client-contact-option-copy"><strong>E-mail</strong><small>maximum@maximumcontabil.com.br</small></span>
+                      <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+                    </a>
+                    <a id="clientContactPhone" class="client-contact-option" href="https://wa.me/5532988748436" target="_blank" rel="noopener noreferrer">
+                      <span class="client-contact-symbol"><i class="bi bi-whatsapp" aria-hidden="true"></i></span>
+                      <span class="client-contact-option-copy"><strong>Telefone / WhatsApp</strong><small>(32) 98874-8436 · Enviar mensagem</small></span>
+                      <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+                    </a>
+                    <a id="clientContactCall" class="client-contact-option" href="tel:+553232125584">
+                      <span class="client-contact-symbol"><i class="bi bi-telephone" aria-hidden="true"></i></span>
+                      <span class="client-contact-option-copy"><strong>Ligar agora</strong><small>(32) 3212-5584 · Escritório Maximum</small></span>
+                      <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+                    </a>
+                  </div>
+                </section>
               </div>
               <div id="clientNotifyWrap" class="client-top-action-wrap">
                 <button id="clientNotifyTrigger" class="client-top-icon-button" type="button" aria-label="Notificações da empresa" title="Notificações" aria-expanded="false" aria-controls="clientNotifyPanel">

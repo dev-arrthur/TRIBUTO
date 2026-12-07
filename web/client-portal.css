@@ -843,3 +843,99 @@
 @media (prefers-reduced-motion: reduce) {
   .client-top-icon-button { transition: none; }
 }
+
+
+/* Header refinado: a logo está geometricamente centralizada, independente da largura das ações. */
+.client-shell .client-portal-header-content { position: relative; }
+.client-shell .client-mobile-brand {
+  position: absolute; left: 50%; top: 50%; z-index: 1;
+  transform: translate(-50%, -50%); margin: 0;
+  width: clamp(108px, 11vw, 150px); min-width: 0;
+}
+.client-shell .client-header-identity { min-width: 0; }
+.client-shell .client-header-path { max-width: min(28vw, 250px); }
+.client-shell .client-portal-actions, .client-shell .client-profile-wrap { z-index: 2; }
+.client-shell .client-portal-actions { position: relative; }
+.client-profile-details[hidden] { display: none !important; }
+.client-profile-view-details {
+  background: #f8ecef; color: #6a1d34; margin-top: 10px;
+  border: 1px solid #eed8de; justify-content: flex-start; font-weight: 750;
+}
+.client-profile-view-details:hover { background: #f1dfe5; }
+.client-profile-view-details > span { flex: 1; }
+.client-profile-view-details .client-profile-disclosure-icon {
+  width: auto; margin-left: auto; font-size: 13px;
+  transition: transform .22s ease;
+}
+.client-profile-view-details[aria-expanded="true"] .client-profile-disclosure-icon { transform: rotate(180deg); }
+.client-profile-details { padding-top: 7px; animation: clientProfileDetailsReveal .22s ease-out both; }
+@keyframes clientProfileDetailsReveal {
+  from { opacity: .4; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* O + abre ações e o card de contato, com os três canais oficiais. */
+.client-quick-contact-trigger {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  border: 1px solid #edd9df; border-radius: 12px; background: #faf0f2;
+  padding: 13px 12px; color: #6a1d34; cursor: pointer;
+  font-size: 12px; text-align: left; font-weight: 750;
+}
+.client-quick-contact-trigger:hover { background: #f4e4e9; }
+.client-quick-contact-trigger > span { flex: 1; }
+.client-quick-contact-trigger .bi { color: #8c334b; font-size: 16px; }
+.client-quick-contact-trigger .bi:last-child { font-size: 12px; }
+.client-quick-divider { height: 1px; margin: 10px 5px; background: #f0e5e7; }
+.client-contact-panel {
+  width: min(346px, calc(100vw - 24px)); padding: 17px;
+  max-height: min(77dvh, 610px); overflow: auto; overscroll-behavior: contain;
+  animation: clientContactReveal .24s cubic-bezier(.22,1,.36,1) both;
+}
+.client-contact-heading { display: flex; align-items: center; gap: 10px; }
+.client-contact-back {
+  flex: 0 0 36px; display: grid; place-items: center;
+  width: 36px; height: 36px; border-radius: 12px; border: 1px solid #eedfe2;
+  background: #fff; color: #752b42; cursor: pointer;
+}
+.client-contact-back:hover { background: #faf0f3; }
+.client-contact-heading small { display: block; color: #a16b7d; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
+.client-contact-heading h2 { margin: 4px 0 0; color: #482635; font-size: 17px; letter-spacing: -.025em; }
+.client-contact-description { margin: 12px 0 17px; color: #8a777e; font-size: 11px; line-height: 1.6; }
+.client-contact-options { display: grid; gap: 8px; }
+.client-contact-option {
+  display: flex; align-items: center; gap: 11px; padding: 12px 10px;
+  min-height: 69px; border: 1px solid #f1e6e9; border-radius: 14px;
+  color: #452e39; background: #fff; text-decoration: none;
+  transition: background .18s, border-color .18s, transform .18s;
+}
+.client-contact-option:hover { background: #fdf5f7; border-color: #e9cbd5; transform: translateY(-1px); color: #652039; }
+.client-contact-symbol {
+  display: grid; place-items: center; width: 40px; height: 40px; flex: 0 0 40px;
+  border-radius: 13px; background: #f6e8ed; color: #822940; font-size: 18px;
+}
+.client-contact-option-copy { display: grid; gap: 5px; flex: 1; min-width: 0; }
+.client-contact-option-copy strong { font-size: 12px; font-weight: 750; }
+.client-contact-option-copy small { color: #927e85; font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; }
+.client-contact-option > .bi { color: #957b85; font-size: 12px; }
+@keyframes clientContactReveal {
+  from { opacity: .35; transform: translateY(-7px) scale(.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (max-width: 900px) {
+  .client-shell .client-mobile-brand { width: clamp(88px, 24vw, 118px); }
+  .client-shell .client-header-identity { min-width: 0; }
+  .client-contact-panel { position: fixed; top: 73px; right: 12px; width: min(338px, calc(100vw - 24px)); }
+}
+@media (max-width: 600px) {
+  .client-shell .client-mobile-brand { width: clamp(88px, 26vw, 110px); }
+  .client-contact-panel { top: 70px; }
+}
+@media (max-width: 350px) {
+  .client-shell .client-mobile-brand { width: 86px; }
+  .client-contact-panel { top: 67px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .client-profile-details, .client-contact-panel { animation: none !important; }
+  .client-profile-view-details .client-profile-disclosure-icon,
+  .client-contact-option { transition: none !important; }
+}
