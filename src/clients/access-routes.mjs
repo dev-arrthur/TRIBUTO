@@ -266,6 +266,16 @@ export function createClientPortalRouter({ accessStore, assistanceStore, clientS
       const auth = await currentSession(req);
       return send(res, 200, auth ? sessionView(auth.client, auth.session) : NO_SESSION);
     }
+    // O perfil sempre é da empresa autenticada na sessão, nunca escolhido pelo navegador.
+    // Acesso assistido continua limitado ao administrador autorizado e ao modo leitura.
+    if (req.method === 'GET' && route === 'profile') {
+      const auth = await currentSession(req);
+      if (!auth) noSession();
+      if (auth.session.purpose === 'activation') {
+        fail(403, 'CLIENT_PROFILE_FORBIDDEN', 'Defina sua senha antes de consultar o perfil.');
+      }
+      return send(res, 200, { profile: portalIdentity(auth.client) });
+    }
     if (route === 'avatar' && ['GET', 'HEAD', 'POST', 'DELETE'].includes(req.method)) {
       const auth = await currentSession(req);
       if (!auth) noSession();

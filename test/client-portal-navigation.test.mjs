@@ -78,7 +78,7 @@ test('barra larga tem seletor deslizante, animações de interação e modo redu
   assert.match(css, /@keyframes clientDockRipple/);
   assert.match(css, /@keyframes clientDockPageReveal/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.client-dock-ripple \{ display: none !important; \}/);
-  assert.match(js, /dockIndicatorGeometry\(dockNav\.getBoundingClientRect\(\), target\.getBoundingClientRect\(\)\)/);
+  assert.match(js, /dockIndicatorGeometry\(dockNav\.getBoundingClientRect\(\), target\.getBoundingClientRect\(\), diameter\)/);
   assert.match(js, /new ResizeObserver\(scheduleDockIndicator\)\.observe\(dockNav\)/);
   assert.match(js, /window\.visualViewport\?\.addEventListener\('resize', scheduleDockIndicator/);
   assert.match(js, /dockNav\.addEventListener\('pointerdown'/);

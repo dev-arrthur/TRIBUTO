@@ -108,15 +108,7 @@
       <div class="client-shell-main">
         <header class="client-portal-header">
           <div class="client-portal-header-content">
-            <div class="client-header-identity">
-              <a class="client-mobile-brand" href="#inicio" aria-label="Maximum Contábil · Início">
-                <img src="/maximum-logo.png" width="512" height="107" alt="Maximum Contábil">
-              </a>
-              <div class="client-header-path"><span>Área do cliente</span><i class="bi bi-chevron-right" aria-hidden="true"></i><strong id="clientHeaderSection">Visão geral</strong></div>
-            </div>
-            <div class="client-portal-actions">
-              <span id="clientRoleTag" class="client-header-badge"><i class="bi bi-shield-lock" aria-hidden="true"></i> Área segura</span>
-              <div id="clientProfileWrap" class="client-profile-wrap">
+            <div id="clientProfileWrap" class="client-profile-wrap">
                 <button id="clientProfileTrigger" class="client-profile-trigger" type="button" aria-expanded="false" aria-controls="clientProfileMenu" aria-label="Abrir perfil da empresa">
                   <span class="client-profile-avatar" aria-hidden="true">
                     <img id="clientProfilePhoto" alt="" hidden>
@@ -129,7 +121,14 @@
                   <div class="client-profile-menu-heading">
                     <span class="client-profile-menu-avatar"><i class="bi bi-buildings" aria-hidden="true"></i></span>
                     <div><strong id="clientProfileFullName">Minha empresa</strong><small id="clientProfileDocument"></small></div>
+                    <button id="clientProfileClose" class="client-panel-close" type="button" aria-label="Fechar perfil"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
                   </div>
+                  <section class="client-profile-details" aria-labelledby="clientProfileDetailsTitle">
+                    <div class="client-profile-section-title"><i class="bi bi-buildings" aria-hidden="true"></i><strong id="clientProfileDetailsTitle">Dados da empresa</strong></div>
+                    <p id="clientProfileDataStatus" class="client-profile-data-status" role="status">Carregando dados da empresa…</p>
+                    <dl id="clientProfileData" class="client-profile-data-grid"></dl>
+                    <div id="clientProfileContacts" class="client-profile-contact-list"></div>
+                  </section>
                   <p id="clientPhotoStatus" class="client-photo-status" role="status" hidden></p>
                   <div id="clientPhotoActions" class="client-photo-actions">
                     <button id="clientUploadPhoto" class="client-profile-action client-profile-upload" type="button"><i class="bi bi-person-circle" aria-hidden="true"></i> Alterar foto da empresa</button>
@@ -140,6 +139,43 @@
                   <button id="clientEditPassword" class="client-profile-action" type="button"><i class="bi bi-key" aria-hidden="true"></i> Alterar senha</button>
                   <button id="clientAccountLogout" class="client-profile-action client-profile-logout" type="button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sair da conta</button>
                 </div>
+              </div>
+            <div class="client-header-identity">
+              <a class="client-mobile-brand" href="#inicio" aria-label="Maximum Contábil · Início">
+                <img src="/maximum-logo.png" width="512" height="107" alt="Maximum Contábil">
+              </a>
+              <div class="client-header-path"><span>Área do cliente</span><i class="bi bi-chevron-right" aria-hidden="true"></i><strong id="clientHeaderSection">Visão geral</strong></div>
+            </div>
+            <div class="client-portal-actions">
+              <span id="clientRoleTag" class="client-header-badge"><i class="bi bi-shield-lock" aria-hidden="true"></i> Área segura</span>
+              <div id="clientQuickWrap" class="client-top-action-wrap">
+                <button id="clientQuickTrigger" class="client-top-icon-button" type="button" aria-label="Ações rápidas" title="Ações rápidas" aria-expanded="false" aria-controls="clientQuickMenu">
+                  <span class="client-quick-plus" aria-hidden="true">+</span>
+                </button>
+                <div id="clientQuickMenu" class="client-top-popover client-quick-menu" hidden>
+                  <strong>Acesso rápido</strong>
+                  <a id="clientQuickDocuments" href="#modulo-documentos"><i class="bi bi-file-earmark" aria-hidden="true"></i> Enviar documentos</a>
+                  <a id="clientQuickFinance" href="#modulo-financeiro"><i class="bi bi-receipt" aria-hidden="true"></i> Boletos e cobranças</a>
+                  <a id="clientQuickGuides" href="#modulo-guias"><i class="bi bi-calculator" aria-hidden="true"></i> Guias e impostos</a>
+                  <a href="mailto:maximum@maximumcontabil.com.br"><i class="bi bi-envelope" aria-hidden="true"></i> Falar com a Maximum</a>
+                </div>
+              </div>
+              <div id="clientNotifyWrap" class="client-top-action-wrap">
+                <button id="clientNotifyTrigger" class="client-top-icon-button" type="button" aria-label="Notificações da empresa" title="Notificações" aria-expanded="false" aria-controls="clientNotifyPanel">
+                  <i class="bi bi-bell" aria-hidden="true"></i>
+                  <span id="clientNotifyDot" class="client-notify-dot" hidden></span>
+                </button>
+                <section id="clientNotifyPanel" class="client-top-popover client-notify-panel" aria-labelledby="clientNotifyTitle" hidden>
+                  <div class="client-notify-heading">
+                    <div><small>MINHA EMPRESA</small><h2 id="clientNotifyTitle">Notificações</h2></div>
+                    <button id="clientNotifyRefresh" class="client-panel-close" type="button" title="Atualizar" aria-label="Atualizar notificações">
+                      <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                  <p id="clientNotifySummary" class="client-notify-summary" role="status">Carregando notificações…</p>
+                  <div id="clientNotifyList" class="client-notify-list"></div>
+                  <button id="clientNotifyReadAll" class="client-notify-read-all" type="button" hidden>Marcar todas como lidas</button>
+                </section>
               </div>
             </div>
           </div>

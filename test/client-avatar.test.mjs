@@ -93,11 +93,11 @@ async function harness(t) {
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => { server.closeAllConnections(); server.close(); });
-  async function request(method, { body, assisted = false, csrfHeader = csrf, headers = {} } = {}) {
+  async function request(method, { body, assisted = false, csrfHeader = csrf, headers = {}, path = '/v1/client/avatar' } = {}) {
     const cookie = assisted
       ? 'maximumAssist=' + assistToken + '; tributo_session=' + platformToken
       : 'maximumClient=' + normalToken;
-    const response = await fetch('http://127.0.0.1:' + server.address().port + '/v1/client/avatar', {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + path, {
       method,
       headers: {
         cookie,
@@ -142,4 +142,21 @@ test('suporte assistido pode ver a foto, mas não enviá-la nem removê-la', asy
   const remove = await request('DELETE', { assisted: true });
   assert.equal(remove.response.status, 403);
   assert.equal(remove.data.error, 'CLIENT_ASSIST_READ_ONLY');
+});
+
+test('perfil devolve somente dados da empresa da sessão, inclusive no suporte assistido', async t => {
+  const { request } = await harness(t);
+  const own = await request('GET', { path: '/v1/client/profile' });
+  assert.equal(own.response.status, 200);
+  assert.equal(own.data.profile.document, client.document);
+  assert.equal(own.data.profile.type, client.type);
+  assert.ok(!('passwordHash' in own.data.profile));
+  const assisted = await request('GET', { path: '/v1/client/profile', assisted: true });
+  assert.equal(assisted.response.status, 200);
+  assert.equal(assisted.data.profile.document, client.document);
+  const chosen = await request('GET', { path: '/v1/client/profile?clientId=qualquer-outro' });
+  assert.equal(chosen.response.status, 200);
+  assert.equal(chosen.data.profile.document, client.document);
+  const denied = await request('GET', { path: '/v1/client/profile', headers: { cookie: 'maximumClient=' + '0'.repeat(64) } });
+  assert.equal(denied.response.status, 401);
 });
