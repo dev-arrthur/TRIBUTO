@@ -364,26 +364,43 @@
   .client-shell .client-portal-header { position: sticky; top: 0; z-index: 35; }
   .client-mobile-wordmark { display: block; }
   .client-shell .client-portal-content { padding-bottom: calc(115px + env(safe-area-inset-bottom, 0px)); }
+  /* Dock flutuante: cápsula escura e ícone ativo em círculo claro, como a referência. */
   .client-bottom-nav {
-    position: fixed; inset: auto 0 0 0; z-index: 40;
-    display: flex; align-items: stretch; justify-content: center;
-    min-height: 70px; padding: 7px max(10px, env(safe-area-inset-right, 0px))
-      calc(7px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
-    background: #fffefd; border-top: 1px solid #eedee2;
-    box-shadow: 0 -10px 30px #49202a12;
+    position: fixed;
+    inset: auto auto calc(16px + env(safe-area-inset-bottom, 0px)) 50%;
+    z-index: 40;
+    transform: translateX(-50%);
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+    width: max-content; max-width: calc(100vw - 24px); min-height: 58px;
+    padding: 5px; border: 1px solid #4b4b50; border-radius: 999px;
+    background: linear-gradient(145deg, #353437, #222226);
+    box-shadow: 0 15px 42px #251b273d, inset 0 1px 0 #ffffff19;
+    isolation: isolate;
   }
   .client-bottom-module-links { display: contents; }
   .client-bottom-item {
-    min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 6px; padding: 5px 3px; border: 0; border-radius: 14px; background: transparent;
-    color: #977c85; text-decoration: none; text-align: center; font-size: 10px; font-weight: 650;
-    transition: background .15s, color .15s;
+    position: relative; flex: 0 0 46px; width: 46px; height: 46px; min-width: 46px;
+    display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; color: #ecebed; text-decoration: none;
+    cursor: pointer; transition: background .18s ease, color .18s ease, transform .18s ease;
   }
-  .client-bottom-item > .bi { font-size: 21px; line-height: 1; }
-  .client-bottom-item > span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .client-bottom-item:hover, .client-bottom-item.active { color: #7c1b2e; background: #faedf1; }
-  .client-bottom-item.active > .bi { color: #8a1821; }
-  .client-bottom-item:focus-visible { outline: 2px solid #8a1821; outline-offset: -2px; }
+  .client-bottom-item > .bi { display: block; width: 22px; text-align: center; font-size: 21px; line-height: 1; }
+  /* Texto visualmente oculto; acessível via leitor de tela e rótulos dos links. */
+  .client-bottom-item > span {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; white-space: nowrap; border: 0; clip-path: inset(50%);
+  }
+  .client-bottom-item:hover:not(.active):not([aria-expanded="true"]) { color: #fff; background: #49494d; }
+  .client-bottom-item.active, .client-bottom-item[aria-expanded="true"] {
+    color: #27252a; background: #fffefd; box-shadow: 0 2px 7px #11111554;
+  }
+  .client-bottom-item.active > .bi, .client-bottom-item[aria-expanded="true"] > .bi { color: #29262a; }
+  .client-bottom-item.active::after, .client-bottom-item[aria-expanded="true"]::after {
+    content: ""; position: absolute; top: 0; right: -1px; width: 8px; height: 8px;
+    border: 2px solid #343337; border-radius: 50%; background: #c4d77d;
+  }
+  .client-bottom-item:focus-visible { outline: 3px solid #c4d77d; outline-offset: 2px; }
+  .client-bottom-item[hidden] { display: none !important; }
   .client-profile-trigger-copy { max-width: 122px; }
 }
 @media(max-width: 600px) {
@@ -395,8 +412,6 @@
   .client-profile-trigger-copy, .client-profile-trigger > .bi { display: none; }
   .client-header-badge { display: none; }
   .client-shell .client-portal-actions { gap: 5px; }
-  .client-bottom-item { font-size: 9px; }
-  .client-bottom-item > .bi { font-size: 20px; }
 }
 @media(prefers-reduced-motion: reduce) {
   .client-profile-trigger, .client-bottom-item { transition: none; }

@@ -11,9 +11,11 @@ export function bottomNavigationModules(modules = []) {
     ...FAVORITES.map(id => records.find(item => item.id === id)).filter(Boolean),
     ...records.filter(item => !FAVORITES.includes(item.id)),
   ];
-  const primary = preferred.filter((item, index, all) => all.findIndex(other => other.id === item.id) === index).slice(0, 3);
-  const primaryIds = new Set(primary.map(item => item.id));
-  return { primary, other: records.filter(item => !primaryIds.has(item.id)) };
+  const unique = preferred.filter((item, index, all) => all.findIndex(other => other.id === item.id) === index);
+  // Quatro ícones no total (Início + dois atalhos + Mais), como a dock de referência.
+  // Se houver três módulos ou menos, exibir todos sem adicionar o botão Mais.
+  const visibleCount = unique.length > 3 ? 2 : 3;
+  return { primary: unique.slice(0, visibleCount), other: unique.slice(visibleCount) };
 }
 
 export function clientProfileInitials(name) {
