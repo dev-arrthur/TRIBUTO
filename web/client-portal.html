@@ -108,11 +108,37 @@
       <div class="client-shell-main">
         <header class="client-portal-header">
           <div class="client-portal-header-content">
-            <div class="client-header-path"><span>Área do cliente</span><i class="bi bi-chevron-right" aria-hidden="true"></i><strong id="clientHeaderSection">Visão geral</strong></div>
+            <div class="client-header-identity">
+              <span class="client-mobile-wordmark">maximum<span>contábil.</span></span>
+              <div class="client-header-path"><span>Área do cliente</span><i class="bi bi-chevron-right" aria-hidden="true"></i><strong id="clientHeaderSection">Visão geral</strong></div>
+            </div>
             <div class="client-portal-actions">
               <span id="clientRoleTag" class="client-header-badge"><i class="bi bi-shield-lock" aria-hidden="true"></i> Área segura</span>
-              <button id="clientEditPassword" class="button button-quiet" type="button"><i class="bi bi-key" aria-hidden="true"></i> Alterar senha</button>
-              <button id="clientAccountLogout" class="button button-quiet" type="button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sair</button>
+              <div id="clientProfileWrap" class="client-profile-wrap">
+                <button id="clientProfileTrigger" class="client-profile-trigger" type="button" aria-expanded="false" aria-controls="clientProfileMenu" aria-label="Abrir perfil da empresa">
+                  <span class="client-profile-avatar" aria-hidden="true">
+                    <img id="clientProfilePhoto" alt="" hidden>
+                    <span id="clientProfileInitials">MC</span>
+                  </span>
+                  <span class="client-profile-trigger-copy"><strong id="clientProfileShortName">Minha empresa</strong><small>Meu perfil</small></span>
+                  <i class="bi bi-chevron-down" aria-hidden="true"></i>
+                </button>
+                <div id="clientProfileMenu" class="client-profile-menu" aria-label="Opções do perfil" hidden>
+                  <div class="client-profile-menu-heading">
+                    <span class="client-profile-menu-avatar"><i class="bi bi-buildings" aria-hidden="true"></i></span>
+                    <div><strong id="clientProfileFullName">Minha empresa</strong><small id="clientProfileDocument"></small></div>
+                  </div>
+                  <p id="clientPhotoStatus" class="client-photo-status" role="status" hidden></p>
+                  <div id="clientPhotoActions" class="client-photo-actions">
+                    <button id="clientUploadPhoto" class="client-profile-action client-profile-upload" type="button"><i class="bi bi-person-circle" aria-hidden="true"></i> Alterar foto da empresa</button>
+                    <input id="clientPhotoFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                    <button id="clientRemovePhoto" class="client-profile-action" type="button" hidden><i class="bi bi-x-lg" aria-hidden="true"></i> Remover foto</button>
+                    <small>PNG, JPG ou WebP · até 512 KB</small>
+                  </div>
+                  <button id="clientEditPassword" class="client-profile-action" type="button"><i class="bi bi-key" aria-hidden="true"></i> Alterar senha</button>
+                  <button id="clientAccountLogout" class="client-profile-action client-profile-logout" type="button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sair da conta</button>
+                </div>
+              </div>
             </div>
           </div>
         </header>
@@ -172,6 +198,24 @@
           </section>
         </div>
       </div>
+      <nav id="clientBottomNav" class="client-bottom-nav" aria-label="Navegação inferior do portal">
+        <a id="clientBottomHome" class="client-bottom-item" href="#inicio">
+          <i class="bi bi-house-door" aria-hidden="true"></i><span>Início</span>
+        </a>
+        <div id="clientBottomModuleLinks" class="client-bottom-module-links"></div>
+        <button id="clientMoreModules" class="client-bottom-item" type="button" aria-haspopup="dialog" aria-controls="clientMoreDialog" aria-expanded="false" hidden>
+          <i class="bi bi-grid" aria-hidden="true"></i><span>Mais</span>
+        </button>
+      </nav>
+      <dialog id="clientMoreDialog" class="client-more-dialog" aria-labelledby="clientMoreHeading">
+        <div class="client-more-heading">
+          <div><span>ÁREA DO CLIENTE</span><h2 id="clientMoreHeading">Todos os serviços</h2></div>
+          <button id="clientMoreClose" type="button" class="client-more-close" aria-label="Fechar lista de serviços">
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div id="clientMoreLinks" class="client-more-links"></div>
+      </dialog>
     </div>
   </main>
 </body>

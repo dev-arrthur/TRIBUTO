@@ -1,5 +1,6 @@
 import { CLIENT_REGIMES } from './client-registration.js';
 import { hydrateClientDashboard } from './client-dashboard.js';
+import { bottomNavigationModules, clientProfileInitials } from './client-navigation.js';
 import { openClientAssistance } from './client-assist.js';
 
 const assistMode = new URLSearchParams(window.location.search).get('assist') === '1';
@@ -19,6 +20,9 @@ const noteStatuses = { active: 'Ativa', cancelled: 'Cancelada', substituted: 'Su
 let session;
 let view;
 let moduleVersion = 0;
+let avatarVersion = 0;
+let avatarObjectUrl = null;
+let overflowModuleIds = new Set();
 let adminCsrfToken = null;
 let adminCompanies = [];
 let adminNavigating = false;
@@ -162,15 +166,19 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   $('clientName').textContent = isActive ? session.client.name : '';
   $('clientModuleLinks').replaceChildren();
   $('clientModuleData').replaceChildren();
+  closeProfileMenu();
   feedback('clientNotice', notice);
   feedback('clientError', error);
   feedback('clientAccountError', isActive ? error : '');
   if (isActive) {
     renderModuleLinks();
+    renderProfileIdentity();
+    void loadProfilePhoto();
     $('clientGreeting').textContent = new Date().getHours() < 12 ? 'Bom dia!' : new Date().getHours() < 18 ? 'Boa tarde!' : 'Boa noite!';
     showAccountRoute(focus);
     return;
   }
+  resetProfilePhoto();
   if (focus) $('clientTitle').focus();
 }
 
@@ -197,6 +205,17 @@ function renderModuleLinks() {
     return link;
   }));
   $('clientHeroQuickAction').hidden = !modules.some(module => module.id === 'guias');
+  const { primary, other } = bottomNavigationModules(modules);
+  overflowModuleIds = new Set(other.map(item => item.id));
+  const bottomItem = ({ id, label, icon }, className = 'client-bottom-item') => {
+    const link = element('a', '', className);
+    link.href = '#modulo-' + id;
+    link.append(glyph(icon), element('span', label));
+    return link;
+  };
+  $('clientBottomModuleLinks').replaceChildren(...primary.map(item => bottomItem(item)));
+  $('clientMoreLinks').replaceChildren(...other.map(item => bottomItem(item, 'client-more-link')));
+  $('clientMoreModules').hidden = other.length === 0;
   $('clientModuleLinks').replaceChildren(...modules.map(({ id, label, icon, description }) => {
     const link = element('a', '', 'client-module-link');
     link.href = '#modulo-' + id;
@@ -206,6 +225,152 @@ function renderModuleLinks() {
     return link;
   }));
 }
+
+
+function closeProfileMenu({ focus = false } = {}) {
+  const menu = $('clientProfileMenu');
+  menu.hidden = true;
+  $('clientProfileTrigger').setAttribute('aria-expanded', 'false');
+  if (focus && view === 'account') $('clientProfileTrigger').focus();
+}
+
+function renderProfileIdentity() {
+  const name = session?.client?.name || 'Sua empresa';
+  $('clientProfileShortName').textContent = name;
+  $('clientProfileFullName').textContent = name;
+  $('clientProfileDocument').textContent = session?.client?.username || '';
+  $('clientProfileInitials').textContent = clientProfileInitials(name);
+  $('clientPhotoActions').hidden = Boolean(session?.assisted);
+  $('clientEditPassword').hidden = Boolean(session?.assisted);
+  feedback('clientPhotoStatus', '');
+}
+
+function resetProfilePhoto() {
+  avatarVersion++;
+  if (avatarObjectUrl) URL.revokeObjectURL(avatarObjectUrl);
+  avatarObjectUrl = null;
+  const picture = $('clientProfilePhoto');
+  picture.hidden = true;
+  picture.removeAttribute('src');
+  $('clientProfileInitials').hidden = false;
+  $('clientRemovePhoto').hidden = true;
+}
+
+async function loadProfilePhoto() {
+  resetProfilePhoto();
+  if (!session?.client || session.mustChangePassword) return;
+  const version = avatarVersion;
+  try {
+    const response = await fetch('/v1/client/avatar', {
+      method: 'GET', credentials: 'same-origin', cache: 'no-store',
+      headers: assistMode ? { 'x-client-assist': '1' } : {},
+    });
+    if (!response.ok) return; // Sem foto cadastrada: manter as iniciais.
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(response.headers.get('content-type'))) return;
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    if (version !== avatarVersion || view !== 'account') {
+      URL.revokeObjectURL(url);
+      return;
+    }
+    avatarObjectUrl = url;
+    const picture = $('clientProfilePhoto');
+    picture.src = url;
+    picture.hidden = false;
+    $('clientProfileInitials').hidden = true;
+    $('clientRemovePhoto').hidden = Boolean(session?.assisted);
+  } catch {
+    // A ausência de foto não bloqueia o painel nem o acesso assistido.
+  }
+}
+
+async function fileBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Não foi possível ler a imagem selecionada.'));
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.readAsDataURL(file);
+  });
+}
+
+$('clientProfileTrigger').addEventListener('click', () => {
+  const menu = $('clientProfileMenu');
+  const open = menu.hidden;
+  menu.hidden = !open;
+  $('clientProfileTrigger').setAttribute('aria-expanded', String(open));
+  if (open) $('clientProfileMenu').querySelector('.client-profile-action:not([hidden])')?.focus();
+});
+document.addEventListener('pointerdown', event => {
+  if (view === 'account' && !$('clientProfileWrap').contains(event.target)) closeProfileMenu();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('clientProfileMenu').hidden) {
+    event.preventDefault();
+    closeProfileMenu({ focus: true });
+  }
+});
+
+$('clientUploadPhoto').addEventListener('click', () => {
+  if (view === 'account' && !session?.assisted) $('clientPhotoFile').click();
+});
+
+$('clientPhotoFile').addEventListener('change', async event => {
+  const input = event.currentTarget;
+  const file = input.files?.[0];
+  if (!file || session?.assisted || view !== 'account') return;
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)
+    || file.size === 0 || file.size > 512 * 1024) {
+    feedback('clientPhotoStatus', 'Escolha uma imagem PNG, JPG ou WebP de até 512 KB.');
+    input.value = '';
+    return;
+  }
+  input.disabled = true;
+  feedback('clientPhotoStatus', 'Salvando foto da empresa…');
+  try {
+    await request('avatar', { mimeType: file.type, base64: await fileBase64(file) });
+    await loadProfilePhoto();
+    feedback('clientPhotoStatus', 'Foto atualizada com sucesso.');
+  } catch (error) {
+    feedback('clientPhotoStatus', error.message || 'Falha ao salvar a foto.');
+  } finally {
+    input.disabled = false;
+    input.value = '';
+  }
+});
+
+$('clientRemovePhoto').addEventListener('click', async () => {
+  if (session?.assisted || view !== 'account') return;
+  $('clientRemovePhoto').disabled = true;
+  feedback('clientPhotoStatus', 'Removendo foto…');
+  try {
+    const response = await fetch('/v1/client/avatar', {
+      method: 'DELETE', credentials: 'same-origin', redirect: 'error',
+      headers: { 'x-csrf-token': session.csrfToken, ...(assistMode ? { 'x-client-assist': '1' } : {}) },
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(result?.message || 'Não foi possível remover a foto.');
+    resetProfilePhoto();
+    feedback('clientPhotoStatus', 'Foto removida. As iniciais serão exibidas.');
+  } catch (error) {
+    feedback('clientPhotoStatus', error.message);
+  } finally {
+    $('clientRemovePhoto').disabled = false;
+  }
+});
+
+$('clientMoreModules').addEventListener('click', () => {
+  const dialog = $('clientMoreDialog');
+  if (dialog.open) return;
+  $('clientMoreModules').setAttribute('aria-expanded', 'true');
+  dialog.showModal();
+});
+$('clientMoreClose').addEventListener('click', () => $('clientMoreDialog').close());
+$('clientMoreDialog').addEventListener('close', () => {
+  $('clientMoreModules').setAttribute('aria-expanded', 'false');
+});
+$('clientMoreLinks').addEventListener('click', event => {
+  if (event.target.closest('a') && $('clientMoreDialog').open) $('clientMoreDialog').close();
+});
 
 function fieldRows(rows) {
   const details = element('dl', '', 'client-module-fields');
@@ -443,6 +608,16 @@ async function refreshAfterPermissionChange(version, message) {
 
 function updateSidebarActive(moduleId = null) {
   $('clientSidebarDashboard').classList.toggle('active', !moduleId);
+  $('clientBottomHome').classList.toggle('active', !moduleId);
+  if (!moduleId) $('clientBottomHome').setAttribute('aria-current', 'page');
+  else $('clientBottomHome').removeAttribute('aria-current');
+  for (const link of $('clientBottomModuleLinks').querySelectorAll('a')) {
+    const active = link.getAttribute('href') === '#modulo-' + moduleId;
+    link.classList.toggle('active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  $('clientMoreModules').classList.toggle('active', Boolean(moduleId && overflowModuleIds.has(moduleId)));
   for (const link of $('clientSidebarModuleLinks').querySelectorAll('a')) {
     const active = link.getAttribute('href') === '#modulo-' + moduleId;
     link.classList.toggle('active', active);
@@ -455,6 +630,8 @@ function updateSidebarActive(moduleId = null) {
 
 function showAccountRoute(focus = false) {
   if (view !== 'account') return;
+  if ($('clientMoreDialog').open) $('clientMoreDialog').close();
+  closeProfileMenu();
   const selected = window.location.hash.slice('#modulo-'.length);
   const module = window.location.hash.startsWith('#modulo-') && session.modules?.find(item => item.id === selected);
   if (module) {
@@ -582,6 +759,8 @@ $('clientSkip').addEventListener('click', event => {
 window.addEventListener('hashchange', () => showAccountRoute(true));
 $('clientRetry').addEventListener('click', restoreSession);
 async function leave() {
+  closeProfileMenu();
+  if ($('clientMoreDialog').open) $('clientMoreDialog').close();
   logout.disabled = accountLogout.disabled = true;
   try {
     await request('logout', {});
