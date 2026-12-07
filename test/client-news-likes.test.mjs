@@ -15,7 +15,7 @@ test('curtidas não aceitam fontes externas, protocolo inseguro ou URLs com cred
   for(const invalid of [
     'javascript:alert(1)','http://www.gov.br/receitafederal/','https://malicioso.example/noticia',
     'https://www.gov.br.evil.example/noticia','https://user:pass@www.gov.br/receitafederal',
-    'https://www.gov.br/','x'.repeat(701),
+    'https://www.gov.br/','https://www.gov.br:4443/receitafederal/noticias','x'.repeat(701),
   ]) {
     assert.throws(() => normalizeStoryUrl(invalid),{code:'STORY_URL_INVALID'});
   }

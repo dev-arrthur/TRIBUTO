@@ -46,6 +46,7 @@ export async function hydrateClientFeed({ modules, request, isCurrent, clientId,
 
   // Notícias oficiais são os únicos stories; não criar cards de notícia falsos.
   await storyController.setStories(loaded.news, { clientId, assisted });
+  if (!isCurrent()) return;
 
   const guides = $('clientFeedGuides');
   guides.replaceChildren();

@@ -9,7 +9,7 @@ export function normalizeStoryUrl(value) {
   try {
     const url = new URL(value);
     if (url.protocol !== 'https:' || !ALLOWED_SOURCES.has(url.hostname)
-      || url.username || url.password || !url.pathname || url.pathname === '/') {
+      || url.username || url.password || url.port || !url.pathname || url.pathname === '/') {
       throw new Error('Fonte inválida');
     }
     url.hash = '';
