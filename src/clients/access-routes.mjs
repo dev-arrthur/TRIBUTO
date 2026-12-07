@@ -186,6 +186,13 @@ export function createClientPortalRouter({ accessStore, assistanceStore, clientS
       if (!/^[a-f0-9]{64}$/.test(token || '')) return null;
       const session = await assistanceStore.get(sha256(token), new Date(clock()));
       if (!session) return null;
+      // O cookie de suporte não é suficiente sozinho: exige login interno ativo do mesmo administrador.
+      const platformEntry = (req.headers.cookie || '').split(';').map(value => value.trim())
+        .find(value => value.startsWith('tributo_session='));
+      const platformToken = platformEntry?.slice('tributo_session='.length);
+      if (!/^[a-f0-9]{64}$/.test(platformToken || '')) return null;
+      const platformSession = await assistanceStore.platformStore.findSession(sha256(platformToken));
+      if (!platformSession || platformSession.userId !== session.actorId) return null;
       const client = await clientStore.get(session.clientId);
       if (!client?.active || await clientStore.isRestricted?.(client.id)) return null;
       const actor = await assistanceStore.platformStore.scopeUser?.(session.actor) ?? session.actor;

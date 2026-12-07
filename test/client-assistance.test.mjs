@@ -20,8 +20,14 @@ async function createHarness(t) {
   let now = Date.parse('2026-12-07T15:00:00Z');
   const state = { active: null, ended: [], starts: [], restricted: false, actorActive: true };
   const pool = { execute: async () => [[]] };
+  const platformToken = 'e'.repeat(64);
+  state.platformLoggedIn = true;
   const assistanceStore = {
-    pool, platformStore: { scopeUser: user => user },
+    pool, platformStore: {
+      scopeUser: user => user,
+      findSession: async hashed => state.platformLoggedIn && hashed === sha256(platformToken)
+        ? { userId: admin._id } : null,
+    },
     async start(record, user, reason, verifyScope, clock) {
       await verifyScope();
       const token = 'f'.repeat(64);
@@ -122,7 +128,7 @@ test('suporte acessa apenas módulos liberados em modo leitura e não muda a sen
   const { request, state } = await createHarness(t);
   const path = '/clients/' + client.id + '/access/assist';
   const result = await request(path, { method: 'POST', body: { reason: 'Conferir publicação de guias' }, headers: { 'test-admin': '1' } });
-  const cookie = result.cookie.split(';')[0];
+  const cookie = result.cookie.split(';')[0] + '; tributo_session=' + 'e'.repeat(64);
   const customerView = await request('/v1/client/session', { headers: { cookie } });
   assert.equal(customerView.data.client, null, 'suporte não deve ativar uma sessão normal do cliente');
   const headers = { cookie, 'x-client-assist': '1' };
@@ -160,7 +166,10 @@ test('sessão assistida expira em 15 minutos, exige papel de admin e respeita re
   const result = await request('/clients/' + client.id + '/access/assist', {
     method: 'POST', headers: { 'test-admin': '1' }, body: { reason: 'Revisão assistida do cadastro' },
   });
-  const headers = { cookie: result.cookie.split(';')[0], 'x-client-assist': '1' };
+  const headers = { cookie: result.cookie.split(';')[0] + '; tributo_session=' + 'e'.repeat(64), 'x-client-assist': '1' };
+  state.platformLoggedIn = false;
+  assert.equal((await request('/v1/client/session', { headers })).data.client, null, 'O logout interno deve encerrar o suporte');
+  state.platformLoggedIn = true;
   state.actorActive = false;
   assert.equal((await request('/v1/client/session', { headers })).data.client, null);
   state.actorActive = true;
