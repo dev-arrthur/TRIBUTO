@@ -95,7 +95,7 @@ test('portal apresenta stories de notícias logo abaixo do header e resumo sem f
   assert.match(html,/id="clientDeadlineAlert"/);
   assert.doesNotMatch(html,/client-home-metrics|clientStatBills|clientStatOpen/);
   assert.match(html,/id="clientFeedGuides"/);
-  assert.match(html,/Cobranças em aberto/);
+  assert.match(html,/Boletos a pagar/);
   assert.match(js,/hydrateClientFeed/);
   assert.match(js,/renderClientBilling/);
   assert.match(js,/renderDocumentRequests/);

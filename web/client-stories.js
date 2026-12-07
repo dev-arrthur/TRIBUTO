@@ -145,8 +145,8 @@ export function createClientStories({request}){
     sourceButton=null;
   });
   dialog.addEventListener('keydown',event=>{
-    if(event.key==='ArrowRight'){event.preventDefault();step(1);}
-    if(event.key==='ArrowLeft'){event.preventDefault();step(-1);}
+    if(event.key === 'ArrowRight'){event.preventDefault();step(1);}
+    if(event.key === 'ArrowLeft'){event.preventDefault();step(-1);}
   });
   canvas.addEventListener('pointerdown',event=>{
     pointerStart=event.target.closest('button,a')?null:{x:event.clientX,y:event.clientY};

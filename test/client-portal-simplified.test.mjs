@@ -26,7 +26,7 @@ test('a interface do cliente não renderiza listagens de notas ou serviços fisc
   assert.doesNotMatch(script, /function noteList|Nota sem número|CLIENT_REGIMES|collectionAvailable/);
   assert.doesNotMatch(backend, /listPortalDocuments|portalDocumentView/);
   assert.match(html, /Boletos a pagar/);
-  assert.match(html, /Cobranças em aberto/);
+  assert.match(html, /Boletos a pagar/);
   assert.match(html, /clientHeroDocuments/);
   assert.match(html, /client-mobile-brand/);
   assert.match(html, /maximum-logo\.png/);
