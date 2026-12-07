@@ -442,12 +442,17 @@ async function loadNotifications() {
   notificationErrors = false;
   const loaded = {};
   const errors = [];
-  await Promise.all(ids.map(async id => {
+  const tasks = ids.map(async id => {
     try {
       const result = await request('modules/' + id);
       loaded[id] = result.data;
     } catch (error) { errors.push(error); }
-  }));
+  });
+  if (allowed.has('documentos')) tasks.push((async () => {
+    try { loaded.requests = await request('document-requests'); }
+    catch (error) { errors.push(error); }
+  })());
+  await Promise.all(tasks);
   if (version !== notificationVersion || view !== 'account' || session?.client?.id !== companyId) return;
   notificationItems = buildClientNotifications(loaded, todayInSaoPaulo());
   notificationErrors = errors.length > 0;

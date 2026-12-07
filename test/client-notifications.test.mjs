@@ -72,3 +72,16 @@ test('header segue referência: avatar esquerdo, mais e sino; popovers e dock di
   assert.match(js, /const allowed = new Set\(\(session\.modules \?\? \[\]\)\.map/);
   assert.match(js, /if \(!session\?\.client\?\.id \|\| session\.assisted\) return;/);
 });
+
+test('a central do sino mostra os pedidos pendentes e não notifica os concluídos', () => {
+  const data = { requests: { items: [
+    {id:'r1',title:'Documentação para folha',department:'dp',status:'pendente',createdAt:'2026-12-07T15:00:00Z'},
+    {id:'r2',title:'Finalizado',department:'fiscal',status:'concluido',createdAt:'2026-12-07T15:00:00Z'},
+  ] } };
+  const notices = buildClientNotifications(data, today);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].id, 'solicitacao:r1');
+  assert.equal(notices[0].title, 'Documento solicitado');
+  assert.match(notices[0].message, /Departamento Pessoal/);
+  assert.equal(notices[0].href, '#modulo-documentos');
+});
