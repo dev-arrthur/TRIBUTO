@@ -578,3 +578,111 @@
   .client-help-strip > a { width:100%; justify-content:center; }
 }
 @media(prefers-reduced-motion:reduce) { .client-stat-card { transition:none; } .client-stat-card:hover { transform:none; } }
+
+
+/* Maximum Motion Dock · largura estendida e seletor deslizante. */
+@media (max-width: 900px) {
+  .client-bottom-nav {
+    --dock-x: 16px; --dock-y: 10px;
+    width: min(424px, calc(100vw - 28px)); height: 80px; min-height: 80px;
+    padding: 9px 13px; gap: 5px;
+    border: 1px solid #59565a;
+    background: linear-gradient(155deg, #353235, #262429 62%, #211f24);
+    box-shadow: 0 19px 45px #28192250, 0 5px 14px #25161d28, inset 0 1px 0 #ffffff32;
+    animation: clientDockArrive .68s cubic-bezier(.2, 1.15, .3, 1) both;
+  }
+  .client-bottom-nav::before {
+    content: ""; position: absolute; inset: 2px; z-index: 0; border-radius: inherit;
+    background: linear-gradient(115deg, #ffffff0c, transparent 44%, #ffffff08 78%, transparent);
+    pointer-events: none;
+  }
+  .client-dock-indicator {
+    position: absolute; left: 0; top: 0; z-index: 1; width: 58px; height: 58px;
+    border-radius: 50%; border: 1px solid #ffffffdf;
+    background: linear-gradient(145deg, #fff, #f5f2f2);
+    box-shadow: 0 3px 12px #0e0c1266, inset 0 2px 0 #fff;
+    transform: translate3d(var(--dock-x), var(--dock-y), 0);
+    opacity: 0; pointer-events: none;
+    transition: transform .62s cubic-bezier(.19, 1.25, .3, 1), opacity .2s ease;
+    will-change: transform;
+  }
+  .client-bottom-nav[data-dock-ready="true"] .client-dock-indicator { opacity: 1; }
+  .client-bottom-item {
+    position: relative; z-index: 2; flex: 1 1 0; min-width: 0; width: auto; height: 60px;
+    padding: 0; border: 0; border-radius: 999px; background: transparent;
+    color: #f1eef0; cursor: pointer; -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    transition: color .28s ease, transform .34s cubic-bezier(.2, 1.3, .3, 1);
+  }
+  .client-bottom-item > .bi {
+    width: 24px; font-size: 23px; line-height: 1;
+    transition: transform .36s cubic-bezier(.2, 1.4, .3, 1), color .24s ease;
+  }
+  .client-bottom-item:hover:not(.active):not([aria-expanded="true"]) {
+    color: #fff; background: transparent; transform: translateY(-4px);
+  }
+  .client-bottom-item:hover:not(.active):not([aria-expanded="true"]) > .bi { transform: scale(1.12); }
+  .client-bottom-item:active { transform: scale(.9); }
+  .client-bottom-item.active, .client-bottom-item[aria-expanded="true"] {
+    color: #29252a; background: transparent; box-shadow: none;
+  }
+  .client-bottom-nav:not([data-dock-ready="true"]) .client-bottom-item.active { background: #fffefd; }
+  .client-bottom-item.active > .bi, .client-bottom-item[aria-expanded="true"] > .bi {
+    color: #29252a; animation: clientDockIconPop .47s cubic-bezier(.22, 1.3, .3, 1) both;
+  }
+  .client-bottom-item.active::after, .client-bottom-item[aria-expanded="true"]::after {
+    top: 2px; right: auto; left: calc(50% + 18px);
+    background: #c4d77d; box-shadow: 0 0 0 2px #c4d77d1e;
+    animation: clientDockDotPop .44s cubic-bezier(.2, 1.4, .3, 1) both;
+  }
+  .client-bottom-item:focus-visible { outline: 3px solid #c4d77d; outline-offset: -2px; }
+  .client-dock-ripple {
+    position: absolute; inset: 5px; z-index: -1; border-radius: 50%;
+    background: #c4d77d55; pointer-events: none;
+    animation: clientDockRipple .63s ease-out forwards;
+  }
+  .client-shell .client-portal-content { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+  .client-help-strip { padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px)); }
+  .client-more-dialog[open] { animation: clientDockSheetRise .3s cubic-bezier(.22, 1, .36, 1) both; }
+  .client-more-dialog[open]::backdrop { animation: clientDockBackdropFade .24s ease-out both; }
+  #clientOverview:not([hidden]), #clientModule:not([hidden]) { animation: clientDockPageReveal .34s ease-out both; }
+}
+@media (max-width: 650px) {
+  .client-help-strip { padding-bottom: calc(143px + env(safe-area-inset-bottom, 0px)); }
+}
+@keyframes clientDockArrive {
+  from { opacity: 0; transform: translate(-50%, 30px) scale(.92); filter: blur(4px); }
+  70% { opacity: 1; filter: blur(0); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); filter: blur(0); }
+}
+@keyframes clientDockIconPop {
+  0% { transform: translateY(7px) scale(.72); }
+  58% { transform: translateY(-5px) scale(1.17); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes clientDockDotPop {
+  from { opacity: 0; transform: translate(-4px, 5px) scale(.35); }
+  to { opacity: 1; transform: translate(0, 0) scale(1); }
+}
+@keyframes clientDockRipple {
+  0% { opacity: .8; transform: scale(.28); }
+  100% { opacity: 0; transform: scale(1.5); }
+}
+@keyframes clientDockSheetRise {
+  from { opacity: .6; transform: translateY(25px) scale(.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes clientDockBackdropFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes clientDockPageReveal {
+  from { opacity: .65; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .client-bottom-nav, .client-bottom-item.active > .bi,
+  .client-bottom-item[aria-expanded="true"] > .bi,
+  .client-bottom-item.active::after, .client-bottom-item[aria-expanded="true"]::after,
+  .client-more-dialog[open], .client-more-dialog[open]::backdrop,
+  #clientOverview:not([hidden]), #clientModule:not([hidden]) { animation: none !important; }
+  .client-dock-indicator, .client-bottom-item, .client-bottom-item > .bi { transition: none !important; }
+  .client-dock-ripple { display: none !important; }
+}

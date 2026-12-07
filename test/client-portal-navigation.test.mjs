@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { bottomNavigationModules, clientProfileInitials } from '../web/client-navigation.js';
+import { bottomNavigationModules, clientProfileInitials, dockIndicatorGeometry } from '../web/client-navigation.js';
 
 const modules = ['cadastro', 'fiscal', 'guias', 'financeiro', 'documentos', 'nfse', 'societario']
   .map(id => ({ id, label: id, icon: 'file-earmark' }));
@@ -50,4 +50,38 @@ test('página integra foto à direita, menu de conta e navbar inferior responsiv
   assert.match(html, /id="clientMoreModules"[^>]+aria-label="Mais serviços"/);
   assert.match(js, /link\.setAttribute\('aria-label', label\)/);
   assert.match(js, /clientMoreModules'\)\.setAttribute\('aria-pressed'/);
+});
+
+
+test('indicador móvel é centralizado em itens mesmo com mudanças de largura e posição', () => {
+  const dock = { left: 20, top: 400 };
+  const first = dockIndicatorGeometry(dock, { left: 35, top: 410, width: 86, height: 60 });
+  assert.deepEqual(first, { x: 29, y: 11 });
+  const second = dockIndicatorGeometry(dock, { left: 296, top: 410, width: 86, height: 60 });
+  assert.deepEqual(second, { x: 290, y: 11 });
+  const resized = dockIndicatorGeometry({ left: 10, top: 500 }, { left: 220, top: 509, width: 64, height: 56 }, 54);
+  assert.deepEqual(resized, { x: 215, y: 10 });
+  assert.equal(dockIndicatorGeometry(dock, { left: 50, top: 410, width: 0, height: 60 }), null);
+  assert.equal(dockIndicatorGeometry(dock, { left: 50, top: 410, width: NaN, height: 60 }), null);
+});
+
+test('barra larga tem seletor deslizante, animações de interação e modo reduzido', async () => {
+  const html = await readFile(new URL('../web/client-portal.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../web/client-portal.css', import.meta.url), 'utf8');
+  const js = await readFile(new URL('../web/client-portal.js', import.meta.url), 'utf8');
+  assert.match(html, /id="clientDockIndicator" class="client-dock-indicator" aria-hidden="true"/);
+  assert.match(css, /width: min\(424px, calc\(100vw - 28px\)\)/);
+  assert.match(css, /transform: translate3d\(var\(--dock-x\), var\(--dock-y\), 0\)/);
+  assert.match(css, /transition: transform \.62s cubic-bezier/);
+  assert.match(css, /@keyframes clientDockArrive/);
+  assert.match(css, /@keyframes clientDockIconPop/);
+  assert.match(css, /@keyframes clientDockRipple/);
+  assert.match(css, /@keyframes clientDockPageReveal/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.client-dock-ripple \{ display: none !important; \}/);
+  assert.match(js, /dockIndicatorGeometry\(dockNav\.getBoundingClientRect\(\), target\.getBoundingClientRect\(\)\)/);
+  assert.match(js, /new ResizeObserver\(scheduleDockIndicator\)\.observe\(dockNav\)/);
+  assert.match(js, /window\.visualViewport\?\.addEventListener\('resize', scheduleDockIndicator/);
+  assert.match(js, /dockNav\.addEventListener\('pointerdown'/);
+  assert.match(js, /window\.matchMedia\?\.\('\(prefers-reduced-motion: reduce\)'\)/);
+  assert.match(js, /dockNav\.dataset\.dockReady = 'true'/);
 });
