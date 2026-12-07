@@ -50,10 +50,8 @@ export class ClientAssistanceStore {
       if (!Number(staff?.active) || staff.role !== 'admin') {
         throw new ApiError(403, 'FORBIDDEN', 'Somente administradores ativos podem prestar acesso assistido.');
       }
-      const [[restricted]] = await connection.execute(
-        'SELECT 1 FROM platform_client_restrictions WHERE client_id = ? LOCK IN SHARE MODE', [current.id],
-      );
-      if (restricted) throw new ApiError(403, 'CLIENT_RESTRICTED', 'Este cadastro está restrito.');
+      // verifyScope já consulta os participantes autorizados, dentro da mesma
+      // transação: visibilidade restrita não significa bloqueio ao participante.
       // A fresh session replaces any previous assistance from the same administrator.
       await connection.execute('DELETE FROM platform_client_assistance WHERE actor_id = ?', [actor._id]);
       await connection.execute(

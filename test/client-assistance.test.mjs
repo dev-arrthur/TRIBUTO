@@ -18,8 +18,13 @@ function reply(res, status, value) {
 
 async function createHarness(t) {
   let now = Date.parse('2026-12-07T15:00:00Z');
-  const state = { active: null, ended: [], starts: [], restricted: false, actorActive: true };
-  const pool = { execute: async () => [[]] };
+  const state = { active: null, ended: [], starts: [], restricted: false, memberAllowed: true, actorActive: true };
+  const pool = { execute: async sql => {
+    if (sql.includes('FROM platform_client_restrictions r')) {
+      return [state.restricted && !state.memberAllowed ? [{ denied: 1 }] : []];
+    }
+    return [[]];
+  } };
   const platformToken = 'e'.repeat(64);
   state.platformLoggedIn = true;
   const assistanceStore = {
@@ -29,7 +34,7 @@ async function createHarness(t) {
         ? { userId: admin._id } : null,
     },
     async start(record, user, reason, verifyScope, clock) {
-      await verifyScope();
+      await verifyScope(pool);
       const token = 'f'.repeat(64);
       const expiresAt = new Date(clock.getTime() + ASSISTANCE_LIFETIME_MS);
       state.active = {
@@ -179,8 +184,29 @@ test('sessão assistida expira em 15 minutos, exige papel de admin e respeita re
   state.actorActive = true;
   assert.equal((await request('/v1/client/session', { headers })).data.assisted, true);
   state.restricted = true;
-  assert.equal((await request('/v1/client/session', { headers })).data.client, null);
+  assert.equal((await request('/v1/client/session', { headers })).data.assisted, true,
+    'o participante autorizado mantém acesso mesmo com visibilidade restrita');
+  state.memberAllowed = false;
+  assert.equal((await request('/v1/client/session', { headers })).data.client, null,
+    'a remoção da lista de participantes interrompe a sessão assistida');
   state.restricted = false;
   advance(ASSISTANCE_LIFETIME_MS + 1);
   assert.equal((await request('/v1/client/session', { headers })).data.client, null);
+});
+
+test('a empresa restrita permite suporte a administrador participante, sem liberar terceiros', async t => {
+  const { request, state } = await createHarness(t);
+  state.restricted = true;
+  const path = '/clients/' + client.id + '/access/assist';
+  const headers = { 'test-admin': '1' };
+  const authorized = await request(path, { method: 'POST', body: {}, headers });
+  assert.equal(authorized.status, 200);
+  const cookies = { cookie: authorized.cookie.split(';')[0] + '; tributo_session=' + 'e'.repeat(64), 'x-client-assist': '1' };
+  assert.equal((await request('/v1/client/session', { headers: cookies })).data.assisted, true);
+  assert.equal((await request('/v1/client/modules/guias', { headers: cookies })).status, 200);
+  state.memberAllowed = false;
+  const denied = await request(path, { method: 'POST', body: {}, headers });
+  assert.equal(denied.status, 404);
+  assert.equal(denied.data.error, 'CLIENT_NOT_FOUND');
+  assert.equal((await request('/v1/client/modules/guias', { headers: cookies })).status, 401);
 });
