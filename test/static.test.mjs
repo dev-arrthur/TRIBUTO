@@ -27,6 +27,9 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
       assert.equal(dashboard.status, 200);
       assert.match(await dashboard.text(), /id="appView"/);
     }
+    const portal = await fetch(origin + '/cliente');
+    assert.equal(portal.status, 200);
+    assert.match(portal.headers.get('content-security-policy'), /img-src 'self' data: blob:/);
     const sectorHead = await fetch(`${origin}/setor/tecnologia`, { method: 'HEAD' });
     assert.equal(sectorHead.status, 200);
     assert.match(sectorHead.headers.get('content-type'), /text\/html/);

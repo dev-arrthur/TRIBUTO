@@ -153,7 +153,8 @@ export async function serveStatic(req, res, pathname) {
   const file = new URL(`../../web/${asset[0]}`, import.meta.url);
   try {
     const data = await readFile(file);
-    const images = pathname === '/setor/marketing' ? "'self' data: https:" : "'self' data:";
+    const images = pathname === '/setor/marketing' ? "'self' data: https:"
+      : asset[0] === 'client-portal.html' ? "'self' data: blob:" : "'self' data:";
     res.writeHead(200, {
       'content-type': asset[1],
       'cache-control': pathname.startsWith('/assets/') ? 'public, max-age=86400' : 'no-store',
