@@ -289,3 +289,115 @@
 .client-admin-company > .bi { color: #8a1821; font-size: 13px; }
 .client-admin-empty { margin: 0; padding: 23px 12px; font-size: 12px; color: #86757b; line-height: 1.65; }
 @media(max-width:580px) { .client-admin-company { padding: 12px 8px; } .client-admin-companies { max-height: 54vh; } }
+
+/* Cabeçalho do portal com foto/identidade da empresa e menu de conta. */
+.client-header-identity { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.client-mobile-wordmark { display: none; color: #641622; font-size: 15px; font-weight: 800; letter-spacing: -.055em; white-space: nowrap; }
+.client-mobile-wordmark span { display: block; margin-top: -3px; color: #9f7a82; font-size: 9px; font-weight: 650; letter-spacing: .01em; }
+.client-profile-wrap { position: relative; flex: none; }
+.client-profile-trigger {
+  display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 5px 8px 5px 5px;
+  border: 1px solid transparent; border-radius: 17px; background: transparent; color: #3d2a31; text-align: left;
+}
+.client-profile-trigger:hover, .client-profile-trigger[aria-expanded="true"] { background: #f8edef; border-color: #f1e0e4; }
+.client-profile-avatar {
+  width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; overflow: hidden;
+  border-radius: 50%; border: 2px solid white; box-shadow: 0 0 0 2px #eccdd3;
+  background: linear-gradient(140deg,#6d1421,#a84562); color: white;
+  font-size: 13px; font-weight: 800; letter-spacing: .015em;
+}
+.client-profile-avatar img { width: 100%; height: 100%; display: block; object-fit: cover; border-radius: inherit; }
+.client-profile-trigger-copy { min-width: 0; max-width: 170px; display: grid; gap: 3px; }
+.client-profile-trigger-copy strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.client-profile-trigger-copy small { font-size: 10px; color: #9a8288; }
+.client-profile-trigger > .bi { color: #8d6570; font-size: 12px; }
+.client-profile-menu {
+  position: absolute; top: calc(100% + 10px); right: 0; z-index: 50;
+  width: min(332px, calc(100vw - 24px)); padding: 10px;
+  border: 1px solid #efdee2; border-radius: 20px;
+  box-shadow: 0 22px 48px #36152026; background: #fff;
+}
+.client-profile-menu-heading { display: flex; align-items: center; gap: 12px; padding: 10px 10px 15px; border-bottom: 1px solid #f2e9e9; }
+.client-profile-menu-avatar { flex: 0 0 42px; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px; background: #f9e9ed; color: #7e2035; font-size: 18px; }
+.client-profile-menu-heading > div { display: grid; min-width: 0; gap: 5px; }
+.client-profile-menu-heading strong { max-width: 232px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.client-profile-menu-heading small { font-size: 10px; color: #8e7a7e; overflow-wrap: anywhere; }
+.client-profile-action {
+  display: flex; align-items: center; width: 100%; min-height: 43px; gap: 12px;
+  padding: 10px 12px; border: 0; border-radius: 11px; background: transparent;
+  color: #4e323d; text-align: left; text-decoration: none; font-size: 12px; font-weight: 650; cursor: pointer;
+}
+.client-profile-action .bi { width: 19px; color: #8a2539; font-size: 16px; }
+.client-profile-action:hover { color: #6c1725; background: #faeff1; }
+.client-profile-logout { margin-top: 7px; border-top: 1px solid #f0e5e8; border-radius: 0 0 11px 11px; }
+.client-photo-actions { padding: 8px 0; border-bottom: 1px solid #f2e9e9; }
+.client-photo-actions small { display: block; margin: 0 12px 8px; font-size: 10px; color: #96858a; }
+.client-photo-status { margin: 9px 4px 2px; padding: 10px 12px; border-radius: 10px; background: #f7eeee; color: #6c3744; font-size: 11px; line-height: 1.5; }
+.client-profile-menu :focus-visible { outline-color: #8a1821; }
+.client-bottom-nav { display: none; }
+
+/* A folha de serviços mantém o acesso aos módulos menos frequentes. */
+.client-more-dialog {
+  width: min(440px, calc(100vw - 24px)); max-height: 78dvh; margin: auto auto 0;
+  padding: 21px 18px calc(24px + env(safe-area-inset-bottom, 0px));
+  overflow: auto; overscroll-behavior: contain; border: 1px solid #e6cdd4;
+  border-radius: 24px 24px 0 0; background: #fffcfa; color: #35272c;
+  box-shadow: 0 -16px 60px #30131f36;
+}
+.client-more-dialog::backdrop { background: #170d14aa; }
+.client-more-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 15px; gap: 10px; }
+.client-more-heading span { font-size: 10px; color: #8e3749; font-weight: 750; letter-spacing: .11em; }
+.client-more-heading h2 { margin: 4px 0 0; font-size: 21px; letter-spacing: -.04em; }
+.client-more-close { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border: 1px solid #e9d7db; border-radius: 12px; background: #fff; color: #6d303d; }
+.client-more-links { display: grid; gap: 7px; }
+.client-more-link {
+  min-height: 52px; display: flex; align-items: center; gap: 12px;
+  border: 1px solid #f1e7e6; border-radius: 13px; padding: 11px 13px;
+  text-decoration: none; color: #51313e; font-size: 13px; font-weight: 650; background: white;
+}
+.client-more-link:hover, .client-more-link:focus-visible { background: #f9edf0; color: #7d1931; }
+.client-more-link .bi { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 10px; background: #f7ebee; color: #852237; font-size: 16px; }
+
+@media(max-width: 900px) {
+  /* No celular e tablet pequeno, a navegação principal migra para a barra inferior. */
+  .client-shell .client-sidebar { display: none; }
+  .client-shell .client-portal-header { position: sticky; top: 0; z-index: 35; }
+  .client-mobile-wordmark { display: block; }
+  .client-shell .client-portal-content { padding-bottom: calc(115px + env(safe-area-inset-bottom, 0px)); }
+  .client-bottom-nav {
+    position: fixed; inset: auto 0 0 0; z-index: 40;
+    display: flex; align-items: stretch; justify-content: center;
+    min-height: 70px; padding: 7px max(10px, env(safe-area-inset-right, 0px))
+      calc(7px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+    background: #fffefd; border-top: 1px solid #eedee2;
+    box-shadow: 0 -10px 30px #49202a12;
+  }
+  .client-bottom-module-links { display: contents; }
+  .client-bottom-item {
+    min-width: 0; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; padding: 5px 3px; border: 0; border-radius: 14px; background: transparent;
+    color: #977c85; text-decoration: none; text-align: center; font-size: 10px; font-weight: 650;
+    transition: background .15s, color .15s;
+  }
+  .client-bottom-item > .bi { font-size: 21px; line-height: 1; }
+  .client-bottom-item > span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .client-bottom-item:hover, .client-bottom-item.active { color: #7c1b2e; background: #faedf1; }
+  .client-bottom-item.active > .bi { color: #8a1821; }
+  .client-bottom-item:focus-visible { outline: 2px solid #8a1821; outline-offset: -2px; }
+  .client-profile-trigger-copy { max-width: 122px; }
+}
+@media(max-width: 600px) {
+  .client-shell .client-portal-header-content { min-height: 66px; padding-inline: 14px; }
+  .client-header-identity { display: grid; gap: 0; }
+  .client-header-path { font-size: 10px; }
+  .client-profile-trigger { min-height: 46px; gap: 5px; padding: 3px; }
+  .client-profile-avatar { width: 40px; height: 40px; flex-basis: 40px; }
+  .client-profile-trigger-copy, .client-profile-trigger > .bi { display: none; }
+  .client-header-badge { display: none; }
+  .client-shell .client-portal-actions { gap: 5px; }
+  .client-bottom-item { font-size: 9px; }
+  .client-bottom-item > .bi { font-size: 20px; }
+}
+@media(prefers-reduced-motion: reduce) {
+  .client-profile-trigger, .client-bottom-item { transition: none; }
+}

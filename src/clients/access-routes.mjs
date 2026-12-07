@@ -6,6 +6,7 @@ import { WORKSPACE_MODULES, WORKSPACE_BODY_LIMIT } from './workspace-store.mjs';
 import { grantedClientModules } from './profile-fields.mjs';
 import { requireDirectoryClient } from './directory-admin.mjs';
 import { assistanceReason } from './assistance-store.mjs';
+import { validateClientAvatar } from './avatar-store.mjs';
 
 const PREFIX = '/v1/client/';
 const ADMIN_ACCESS = /^\/clients\/([a-f0-9-]{36}|\d{11}|[A-Za-z0-9]{12}\d{2})\/access(\/reset|\/assist)?$/i;
@@ -172,7 +173,7 @@ export function createClientAccessAdminRouter({ accessStore, clientStore, assist
   };
 }
 
-export function createClientPortalRouter({ accessStore, assistanceStore, clientStore, workspaceStore, secureCookies = true, clock = () => Date.now() }) {
+export function createClientPortalRouter({ accessStore, assistanceStore, clientStore, workspaceStore, avatarStore, secureCookies = true, clock = () => Date.now() }) {
   const cookieName = secureCookies ? '__Secure-maximumClient' : 'maximumClient';
   const assistCookieName = secureCookies ? '__Secure-maximumAssist' : 'maximumAssist';
 
@@ -278,11 +279,39 @@ export function createClientPortalRouter({ accessStore, assistanceStore, clientS
   return async function handleClientPortal(req, res, pathname) {
     if (!pathname.startsWith(PREFIX)) return false;
     const route = pathname.slice(PREFIX.length);
-    if (req.method === 'POST' && !sameOrigin(req)) fail(403, 'INVALID_ORIGIN', 'Origem da solicitação inválida.');
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !sameOrigin(req)) fail(403, 'INVALID_ORIGIN', 'Origem da solicitação inválida.');
     if (req.method === 'POST' && route === 'login') return login(req, res);
     if (req.method === 'GET' && route === 'session') {
       const auth = await currentSession(req);
       return send(res, 200, auth ? sessionView(auth.client, auth.session) : NO_SESSION);
+    }
+    if (route === 'avatar' && ['GET', 'HEAD', 'POST', 'DELETE'].includes(req.method)) {
+      const auth = await currentSession(req);
+      if (!auth) noSession();
+      if (auth.session.purpose === 'activation') {
+        fail(403, 'CLIENT_AVATAR_FORBIDDEN', 'Defina sua senha antes de personalizar o perfil.');
+      }
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        const avatar = await avatarStore.get(auth.client.id);
+        if (!avatar) fail(404, 'CLIENT_AVATAR_NOT_FOUND', 'Nenhuma foto cadastrada.');
+        res.writeHead(200, {
+          'content-type': avatar.mimeType, 'cache-control': 'private, no-store',
+          'x-content-type-options': 'nosniff', 'content-disposition': 'inline',
+        });
+        res.end(req.method === 'HEAD' ? undefined : avatar.bytes);
+        return true;
+      }
+      if (auth.assisted) fail(403, 'CLIENT_ASSIST_READ_ONLY', 'O suporte assistido permite somente leitura.');
+      if (!safeEqualHex(auth.session.csrfToken, req.headers['x-csrf-token'])) {
+        fail(403, 'CSRF', 'Token de proteção inválido.');
+      }
+      if (req.method === 'DELETE') {
+        await avatarStore.remove(auth.client.id);
+        return send(res, 200, { ok: true });
+      }
+      const photo = validateClientAvatar(await readBody(req, 800_000));
+      await avatarStore.save(auth.client.id, photo);
+      return send(res, 200, { ok: true });
     }
     const moduleRoute = PORTAL_MODULE.exec(route);
     const fileRoute = /^modules\/(guias|financeiro|documentos)\/([a-f\d-]{36})\/arquivo$/i.exec(route);
