@@ -55,3 +55,5 @@
 .bi-diagram-3::before { content: "\f2ee"; }
 .bi-arrow-clockwise::before { content: "\f116"; }
 .bi-envelope::before { content: "\f32f"; }
+
+.bi-telephone::before { content: "\f5c1"; }
