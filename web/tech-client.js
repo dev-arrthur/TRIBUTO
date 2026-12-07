@@ -1,5 +1,6 @@
 import { companyGroups, fillGroupFilter, matchesCompanyGroup } from './company-groups.js';
 import { CLIENT_MODULES } from './client-modules.js';
+import { openClientAssistance } from './client-assist.js';
 
 const workModules = {guias:'Guias', financeiro:'Financeiro', documentos:'Documentação'};
 const money = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'});
@@ -51,8 +52,8 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
   const shell = el('section','tech-app');
   const heading = el('header','tech-app-head');
   heading.append(el(clientId ? 'h2' : 'h1','','APP Cliente'));
-  const portal = el('a','button button-quiet','Abrir portal do cliente');
-  portal.href = '/cliente'; portal.target = '_blank'; portal.rel = 'noopener';
+  const portal = el('a','button button-quiet','Escolher cliente para acessar');
+  portal.href = '/cliente';
   heading.append(portal);
   const grid = el('div','tech-app-grid');
   const directory = el('aside','tech-app-directory');
@@ -155,7 +156,22 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
   function drawAccess(panel,ticket) {
     const access = el('div','tech-access-status');
     const state = statusMessage('Consultando acesso…');
-    access.append(state, action('Gerenciar acesso', async () => {
+    const assist = action('Entrar no painel deste cliente', async () => {
+      if (assist.disabled) return;
+      assist.disabled = true;
+      assistFeedback.textContent = 'Abrindo painel do cliente…';
+      try {
+        await openClientAssistance(request, detail.id);
+      } catch (error) {
+        assistFeedback.textContent = error.message || 'Não foi possível abrir o painel.';
+        assist.disabled = false;
+      }
+    }, true);
+    assist.disabled = !detail.active;
+    const assistFeedback = statusMessage(detail.active
+      ? 'Acesso imediato, sem senha do cliente. Apenas leitura por 15 minutos.'
+      : 'Ative a empresa antes de iniciar o acesso assistido.');
+    access.append(state, assist, assistFeedback, action('Gerenciar acesso', async () => {
       const opening = openAccess(detail);
       const dialog = document.getElementById('clientWizardDialog');
       if (dialog?.open) dialog.addEventListener('close', () => { if (active(ticket)) loadAccess(); }, {once:true});

@@ -265,3 +265,27 @@
   .client-overview-card-header h2 { font-size: 15px; }
 }
 @media(prefers-reduced-motion:reduce) { .client-side-link { transition: none; } }
+
+
+/* Atalho de suporte: o administrador já conectado seleciona uma empresa sem credenciais do cliente. */
+.client-admin-access { display: grid; gap: 12px; }
+.client-admin-description { display: flex; gap: 10px; color: #634751; line-height: 1.65; margin: 0 0 4px; font-size: 12px; }
+.client-admin-description .bi { flex: none; color: #8a1821; font-size: 17px; }
+.client-admin-access .field { margin: 2px 0 0; }
+.client-admin-status { color: #775d66; font-size: 11px; margin: 0 0 3px; line-height: 1.5; }
+.client-admin-companies { max-height: min(48vh, 425px); overflow-y: auto; border: 1px solid #eee1e3; border-radius: 16px; padding: 6px; background: #fff; }
+.client-admin-company {
+  width: 100%; display: flex; align-items: center; gap: 12px; background: transparent;
+  border: 0; border-bottom: 1px solid #f3e9eb; padding: 13px 11px; border-radius: 10px;
+  color: #33242a; text-align: left; cursor: pointer; transition: background .14s;
+}
+.client-admin-company:last-child { border-bottom: 0; }
+.client-admin-company:hover { background: #faeff0; }
+.client-admin-company:focus-visible { outline-color: #8a1821; }
+.client-admin-company-icon { flex: 0 0 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; color: #8a1821; background: #f7e9ec; font-size: 16px; }
+.client-admin-company-copy { min-width: 0; flex: 1; display: grid; gap: 5px; }
+.client-admin-company-copy strong { font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
+.client-admin-company-copy small { color: #8a757c; font-size: 10px; overflow-wrap: anywhere; }
+.client-admin-company > .bi { color: #8a1821; font-size: 13px; }
+.client-admin-empty { margin: 0; padding: 23px 12px; font-size: 12px; color: #86757b; line-height: 1.65; }
+@media(max-width:580px) { .client-admin-company { padding: 12px 8px; } .client-admin-companies { max-height: 54vh; } }

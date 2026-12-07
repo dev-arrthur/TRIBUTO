@@ -31,6 +31,16 @@
           <p id="clientNotice" class="client-access-notice" role="status" hidden></p>
           <p id="clientError" class="form-message" role="alert" hidden></p>
           <button id="clientRetry" class="button button-quiet" type="button" hidden>Tentar novamente</button>
+          <section id="clientAdminAccess" class="client-admin-access" aria-label="Acesso direto do administrador" hidden>
+            <p class="client-admin-description"><i class="bi bi-shield-check" aria-hidden="true"></i> Você já está conectado à Central Maximum. Selecione a empresa e entre diretamente, sem usar a senha ou o código do cliente.</p>
+            <div class="field">
+              <label for="clientAdminSearch">Buscar empresa</label>
+              <input id="clientAdminSearch" type="search" autocomplete="off" placeholder="Nome, código, CNPJ ou CPF" aria-controls="clientAdminCompanies">
+            </div>
+            <p id="clientAdminStatus" class="client-admin-status" role="status"></p>
+            <div id="clientAdminCompanies" class="client-admin-companies" aria-label="Empresas disponíveis"></div>
+            <a class="client-assist-return" href="/painel">Voltar à Central Maximum</a>
+          </section>
           <form id="clientLogin" method="post" action="/v1/client/login" hidden>
             <div class="field">
               <label for="clientUsername">CNPJ, CPF ou CAEPF</label>
@@ -64,7 +74,7 @@
             <button id="clientLogout" class="button button-quiet" type="button">Sair</button>
           </div>
           <a id="clientAdminReturn" class="client-assist-return" href="/painel" hidden>Voltar ao painel administrativo</a>
-          <div class="client-login-help">
+          <div id="clientLoginHelp" class="client-login-help">
             <i class="bi bi-shield-check" aria-hidden="true"></i>
             <span>Primeiro acesso? Seu código é de uso único e vale por 24 horas. Caso não funcione, solicite um novo à Maximum.</span>
           </div>

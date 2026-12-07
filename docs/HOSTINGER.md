@@ -83,3 +83,18 @@ Duas rotas-isca devolvem valores fictícios e registram a sondagem no log do ser
 Para receber exportações locais de NF-e, NFC-e, CT-e ou pendências, vincule os CNPJs e fontes no painel e instale o agente Windows com o token de registro. A conexão do agente com a API usa HTTPS de saída. A origem de CNDs e pendências da Maximum ainda depende da integração com o provedor escolhido. [Instalação no Windows](WINDOWS-INSTALL.md)
 
 Confira a cota do MySQL contratada e acompanhe o crescimento de notas, eventos, índices e auditoria. Configure backups periódicos e teste a restauração do banco com a chave do cofre disponível. Monitore o processo Node, a fila de cada empresa, o espaço do banco e o último heartbeat de agentes Windows utilizados. Use os diretórios do deploy apenas para o código e os arquivos estáticos.
+
+
+## Acesso assistido de um clique — operação e atualização (07/12/2026)
+
+**Depois de integrar alterações na `main`, publique/reimplante o Web App na Hostinger.** Um merge no GitHub não garante que o processo Node em produção tenha reiniciado ou que os arquivos `web/` tenham sido atualizados. Confira no hPanel o commit implantado e faça restart/redeploy do Web App com a branch `main`.
+
+Para um administrador já autenticado na Central Maximum, existem dois caminhos:
+1. No setor **Tecnologia → APP Cliente**, selecione a empresa e clique **Entrar no painel deste cliente**. A Central abre `/cliente?assist=1` na própria aba, sem senha ou código do cliente.
+2. Abra **/cliente** normalmente enquanto sua sessão administrativa está ativa. Em vez do login do cliente, o portal mostra a seleção de empresas autorizadas; clique na desejada para entrar diretamente.
+
+O acesso assistido mantém o papel de administrador, a verificação do escopo da empresa, registro de auditoria, sessão curta de **15 minutos** e modo **somente leitura**. Não funciona quando o administrador está desconectado, para empresas inativas ou restritas, nem substitui o login normal dos clientes. Não se deve remover a autenticação administrativa.
+
+**Verificação pós-deploy:** (1) abrir `/healthz`; (2) confirmar que `/client-assist.js` responde 200; (3) na conta admin, testar os dois caminhos acima; (4) confirmar o banner "Acesso assistido Maximum"; (5) testar que trocar senha e enviar arquivos são bloqueados no modo assistido; (6) testar que cliente comum segue usando suas credenciais, inclusive o fluxo de ativação original.
+
+Se ainda aparecer o erro "Usuário ou senha incorretos" ao usar o **acesso assistido**, confira se realmente foi publicado o commit contendo `web/client-assist.js` e `src/clients/access-routes.mjs`; a mensagem pertence exclusivamente à rota de login tradicional `POST /v1/client/login`.

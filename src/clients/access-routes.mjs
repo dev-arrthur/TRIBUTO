@@ -146,8 +146,12 @@ export function createClientAccessAdminRouter({ accessStore, clientStore, assist
         if (!client.active) fail(409, 'CLIENT_INACTIVE', 'Ative o cadastro antes de iniciar o suporte.');
         if (!sameOrigin(req)) fail(403, 'INVALID_ORIGIN', 'Origem inválida.');
         const input = await readBody(req, 1024);
-        const reason = assistanceReason(input.reason);
-        if (!reason) fail(400, 'ASSISTANCE_REASON', 'Informe o motivo do suporte (10 a 300 caracteres).');
+        // A identidade do administrador e a empresa selecionada já identificam o atendimento.
+        // O motivo detalhado continua opcional, mas é auditado quando informado.
+        const reason = input.reason === undefined
+          ? 'Acesso direto do administrador ao painel do cliente'
+          : assistanceReason(input.reason);
+        if (!reason) fail(400, 'ASSISTANCE_REASON', 'O motivo opcional deve conter de 10 a 300 caracteres.');
         const assistance = await assistanceStore.start(client, user, reason, verifyScope, new Date(clock()));
         const cookie = secureCookies ? '__Secure-maximumAssist' : 'maximumAssist';
         res.setHeader('set-cookie', cookie + '=' + assistance.token

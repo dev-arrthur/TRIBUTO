@@ -1,6 +1,7 @@
 import { companyGroups, groupPicker } from './company-groups.js';
 import { CLIENT_REGIMES as regimes, formatCaepf, validCaepf } from './client-registration.js';
 import { CLIENT_MODULES } from './client-modules.js';
+import { openClientAssistance } from './client-assist.js';
 
 const states = new Map([
   ['AC', 'Acre'], ['AL', 'Alagoas'], ['AP', 'Amapá'], ['AM', 'Amazonas'], ['BA', 'Bahia'], ['CE', 'Ceará'],
@@ -945,7 +946,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
         feedback.textContent = 'Copie o código selecionado.';
       }
     });
-    const loginLink = el('a', 'button button-quiet', 'Abrir portal do cliente');
+    const loginLink = el('a', 'button button-quiet', 'Ver tela de entrada do cliente');
     loginLink.href = '/cliente';
     loginLink.target = '_blank';
     loginLink.rel = 'noopener';
@@ -1004,35 +1005,26 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
         renderAccess(access);
       });
       controls.append(reset, revoke, cancelAction);
-      if (isAdmin() && client?.active) {
-        const assist = button('Iniciar acesso assistido', { glyph: 'eye' });
-        assist.title = 'Abre o portal em modo somente leitura por 15 minutos.';
-        const assistFeedback = el('p', 'client-wizard-note');
-        assistFeedback.setAttribute('role', 'status');
-        assist.addEventListener('click', async () => {
-          const reason = window.prompt('Qual é o motivo do suporte? (10 a 300 caracteres)');
-          if (reason === null) return;
-          if (reason.trim().length < 10 || reason.trim().length > 300) {
-            assistFeedback.textContent = 'Informe um motivo de 10 a 300 caracteres.';
-            return;
-          }
-          assist.disabled = true;
-          assistFeedback.textContent = 'Iniciando sessão de suporte…';
-          try {
-            const result = await request(clientPath(client) + '/access/assist', {method: 'POST', body: {reason}});
-            assistFeedback.replaceChildren(el('span', '', 'Sessão de 15 minutos, somente leitura. '));
-            const link = el('a', '', 'Abrir painel do cliente em nova aba');
-            link.href = result.portalUrl;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            assistFeedback.append(link);
-          } catch (error) {
-            assistFeedback.textContent = error.message || 'Não foi possível iniciar o suporte.';
-          } finally { assist.disabled = false; }
-        });
-        controls.append(assist);
-        refs.accessPanel.append(controls, message, assistFeedback);
-      } else refs.accessPanel.append(controls, message);
+      refs.accessPanel.append(controls, message);
+    }
+    if (isAdmin() && client?.active) {
+      const assist = button('Entrar no painel do cliente', { primary: true, glyph: 'eye' });
+      assist.title = 'Abre diretamente o painel em modo somente leitura, sem senha ou código do cliente.';
+      const assistFeedback = el('p', 'client-wizard-note');
+      assistFeedback.setAttribute('role', 'status');
+      assistFeedback.textContent = 'Acesso assistido por 15 minutos. Não altera o login do cliente.';
+      assist.addEventListener('click', async () => {
+        if (assist.disabled) return;
+        assist.disabled = true;
+        assistFeedback.textContent = 'Abrindo painel do cliente…';
+        try {
+          await openClientAssistance(request, client.id);
+        } catch (error) {
+          assistFeedback.textContent = error.message || 'Não foi possível abrir o painel.';
+          assist.disabled = false;
+        }
+      });
+      refs.accessPanel.append(assist, assistFeedback);
     }
     heading.focus({ preventScroll: true });
   }
