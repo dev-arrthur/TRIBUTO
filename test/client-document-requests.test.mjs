@@ -24,7 +24,9 @@ test('pedidos aceitam apenas setor, finalidade e prazo válidos', () => {
 
 test('criação, resposta e conclusão preservam auditoria e escopo da empresa', async () => {
   const executed=[];const audits=[];let record={id:requestId,status:'pendente'};
-  const conn={async execute(sql,params=[]){
+  const conn={
+    async query(sql){ executed.push({sql,params:[]}); },
+    async execute(sql,params=[]){
     executed.push({sql,params});
     if(sql.startsWith('SELECT id,status FROM platform_client_document_requests'))return [[record]];
     if(sql.startsWith('SELECT id, status FROM platform_client_document_requests'))return [[record]];
