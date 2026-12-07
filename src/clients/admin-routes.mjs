@@ -57,7 +57,7 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
       if (route === '/clients/app' || route.startsWith('/clients/app/')) {
         return handleTechClientApp(context, clients, workspaceStore);
       }
-      if (/^\/clients\/[^/]+\/access(?:\/reset)?$/.test(route)) {
+      if (/^\/clients\/[^/]+\/access(?:\/reset|\/assist)?$/.test(route)) {
         const result = await accessAdmin.handleHttp({ ...context, requireAdmin: requireClientAppManager });
         if (result !== false) return result;
       }

@@ -1004,7 +1004,35 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
         renderAccess(access);
       });
       controls.append(reset, revoke, cancelAction);
-      refs.accessPanel.append(controls, message);
+      if (isAdmin() && client?.active) {
+        const assist = button('Iniciar acesso assistido', { glyph: 'eye' });
+        assist.title = 'Abre o portal em modo somente leitura por 15 minutos.';
+        const assistFeedback = el('p', 'client-wizard-note');
+        assistFeedback.setAttribute('role', 'status');
+        assist.addEventListener('click', async () => {
+          const reason = window.prompt('Qual é o motivo do suporte? (10 a 300 caracteres)');
+          if (reason === null) return;
+          if (reason.trim().length < 10 || reason.trim().length > 300) {
+            assistFeedback.textContent = 'Informe um motivo de 10 a 300 caracteres.';
+            return;
+          }
+          assist.disabled = true;
+          assistFeedback.textContent = 'Iniciando sessão de suporte…';
+          try {
+            const result = await request(clientPath(client) + '/access/assist', {method: 'POST', body: {reason}});
+            assistFeedback.replaceChildren(el('span', '', 'Sessão de 15 minutos, somente leitura. '));
+            const link = el('a', '', 'Abrir painel do cliente em nova aba');
+            link.href = result.portalUrl;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            assistFeedback.append(link);
+          } catch (error) {
+            assistFeedback.textContent = error.message || 'Não foi possível iniciar o suporte.';
+          } finally { assist.disabled = false; }
+        });
+        controls.append(assist);
+        refs.accessPanel.append(controls, message, assistFeedback);
+      } else refs.accessPanel.append(controls, message);
     }
     heading.focus({ preventScroll: true });
   }

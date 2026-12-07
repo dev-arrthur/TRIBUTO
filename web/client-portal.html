@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#790e16">
+  <meta name="theme-color" content="#670c14">
+  <meta name="description" content="Portal Maximum: documentos, guias, finanças e informações da sua empresa em um só lugar.">
   <title>Portal do Cliente | Maximum Contábil</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/icons.css">
@@ -11,17 +12,20 @@
   <script type="module" src="/client-portal.js"></script>
 </head>
 <body>
+  <a id="clientSkip" class="skip-link" href="#clientContent">Pular para o conteúdo</a>
   <main class="auth-screen" aria-label="Portal do Cliente Maximum">
-    <a id="clientSkip" class="skip-link" href="#clientContent">Pular para o conteúdo</a>
     <div id="clientAuthLayout" class="auth-layout">
       <div class="auth-intro">
         <img class="auth-logo" src="/maximum-logo.png" width="512" height="107" alt="Maximum Assessoria Contábil">
         <div class="auth-intro-copy">
-          <h1>Portal do Cliente</h1>
+          <span class="eyebrow eyebrow-light">SUA EMPRESA, MAIS PERTO.</span>
+          <h1>Mais clareza para a rotina da sua empresa.</h1>
+          <p>Documentos, impostos e informações importantes organizados em um só lugar.</p>
         </div>
       </div>
       <div id="clientContent" class="auth-panel" tabindex="-1">
         <section class="auth-card client-access-card" aria-labelledby="clientTitle">
+          <span class="client-login-eyebrow">BEM-VINDO À MAXIMUM</span>
           <h2 id="clientTitle" tabindex="-1">Portal do Cliente</h2>
           <p id="clientDescription" class="muted">Verificando seu acesso…</p>
           <p id="clientNotice" class="client-access-notice" role="status" hidden></p>
@@ -37,7 +41,7 @@
               <label for="clientPassword">Senha ou código temporário</label>
               <input id="clientPassword" name="password" type="password" required maxlength="128" autocomplete="current-password">
             </div>
-            <button class="button button-primary button-full" type="submit">Entrar</button>
+            <button class="button button-primary button-full" type="submit">Acessar meu painel <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
           </form>
           <form id="clientChange" method="post" action="/v1/client/change-password" hidden>
             <div id="clientCurrentField" class="field">
@@ -53,50 +57,110 @@
               <label for="clientConfirmPassword">Confirmar nova senha</label>
               <input id="clientConfirmPassword" type="password" required minlength="15" maxlength="128" autocomplete="new-password">
             </div>
-            <button class="button button-primary button-full" type="submit">Salvar senha</button>
+            <button class="button button-primary button-full" type="submit">Salvar minha senha</button>
           </form>
           <div id="clientActions" class="client-access-actions" hidden>
             <button id="clientBackToAccount" class="button button-quiet" type="button" hidden>Voltar ao portal</button>
             <button id="clientLogout" class="button button-quiet" type="button">Sair</button>
           </div>
+          <a id="clientAdminReturn" class="client-assist-return" href="/painel" hidden>Voltar ao painel administrativo</a>
+          <div class="client-login-help">
+            <i class="bi bi-shield-check" aria-hidden="true"></i>
+            <span>Primeiro acesso? Seu código é de uso único e vale por 24 horas. Caso não funcione, solicite um novo à Maximum.</span>
+          </div>
           <noscript><p>Ative o JavaScript para acessar o portal.</p></noscript>
         </section>
       </div>
     </div>
-    <div id="clientAccount" class="client-portal" hidden>
-      <header class="client-portal-header">
-        <div class="client-portal-header-content">
-          <a class="client-portal-brand" href="#inicio" aria-label="Início do Portal do Cliente">
-            <img src="/maximum-logo.png" width="512" height="107" alt="Maximum Assessoria Contábil">
-          </a>
-          <div class="client-portal-actions">
-            <button id="clientEditPassword" class="button button-quiet" type="button"><i class="bi bi-key" aria-hidden="true"></i> Alterar senha</button>
-            <button id="clientAccountLogout" class="button button-quiet" type="button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sair</button>
-          </div>
+    <div id="clientAccount" class="client-shell" hidden>
+      <aside class="client-sidebar" aria-label="Navegação do portal">
+        <a class="client-sidebar-logo" href="#inicio" aria-label="Maximum | Visão geral">
+          <img src="/maximum-logo.png" width="512" height="107" alt="Maximum Assessoria Contábil">
+        </a>
+        <div class="client-sidebar-inner">
+          <span class="client-sidebar-caption">SEU ESPAÇO</span>
+          <nav class="client-sidebar-nav" aria-label="Módulos do cliente">
+            <a id="clientSidebarDashboard" href="#inicio" class="client-side-link"><i class="bi bi-grid-1x2" aria-hidden="true"></i><span>Visão geral</span></a>
+            <span class="client-sidebar-caption client-sidebar-caption-secondary">SERVIÇOS & DOCUMENTOS</span>
+            <div id="clientSidebarModuleLinks" class="client-side-modules"></div>
+          </nav>
         </div>
-      </header>
-      <div id="clientWorkspace" class="client-portal-content" tabindex="-1">
-        <p id="clientAccountError" class="form-message" role="alert" hidden></p>
-        <div id="clientOverview">
-          <div class="client-portal-hero">
-            <p>Portal do Cliente</p>
-            <h1 id="clientName" tabindex="-1"></h1>
+        <div class="client-sidebar-footer">
+          <div class="client-sidebar-support">
+            <span class="client-support-icon"><i class="bi bi-chat-dots" aria-hidden="true"></i></span>
+            <strong>Precisa de ajuda?</strong>
+            <small>O time Maximum está aqui para você.</small>
+            <a href="mailto:maximum@maximumcontabil.com.br">Falar com a Maximum <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
           </div>
-          <section aria-labelledby="clientModulesHeading" class="client-portal-modules">
-            <h2 id="clientModulesHeading">Seus módulos</h2>
-            <div id="clientModuleLinks" class="client-module-grid"></div>
-            <p id="clientNoModules" class="client-portal-empty" hidden>Nenhum módulo foi liberado para este acesso. Entre em contato com a Maximum para solicitar acesso.</p>
+          <span class="client-sidebar-signature">Maximum Contábil · Área segura</span>
+        </div>
+      </aside>
+      <div class="client-shell-main">
+        <header class="client-portal-header">
+          <div class="client-portal-header-content">
+            <div class="client-header-path"><span>Área do cliente</span><i class="bi bi-chevron-right" aria-hidden="true"></i><strong id="clientHeaderSection">Visão geral</strong></div>
+            <div class="client-portal-actions">
+              <span id="clientRoleTag" class="client-header-badge"><i class="bi bi-shield-lock" aria-hidden="true"></i> Área segura</span>
+              <button id="clientEditPassword" class="button button-quiet" type="button"><i class="bi bi-key" aria-hidden="true"></i> Alterar senha</button>
+              <button id="clientAccountLogout" class="button button-quiet" type="button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sair</button>
+            </div>
+          </div>
+        </header>
+        <div id="clientAssistedNotice" class="client-assist-banner" role="status" hidden>
+          <i class="bi bi-eye" aria-hidden="true"></i>
+          <div><strong>Acesso assistido Maximum</strong><p>Você está visualizando o painel em modo somente leitura. Operações de envio e mudança de senha estão desabilitadas.</p>
+          <small id="clientAssistName"></small></div>
+        </div>
+        <div id="clientWorkspace" class="client-portal-content" tabindex="-1">
+          <p id="clientAccountError" class="form-message" role="alert" hidden></p>
+          <div id="clientOverview">
+            <div class="client-portal-hero">
+              <div class="client-hero-copy">
+                <span class="client-hero-overline"><i class="bi bi-stars" aria-hidden="true"></i> SEU CENTRO DE CONTROLE</span>
+                <p id="clientGreeting" class="client-greeting">Bem-vindo de volta,</p>
+                <h1 id="clientName" tabindex="-1"></h1>
+                <p class="client-hero-description">O que importa na sua contabilidade, de um jeito simples e organizado.</p>
+                <a href="#modulo-guias" id="clientHeroQuickAction" class="client-hero-action">Ver minhas guias <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+              </div>
+              <div class="client-hero-art" aria-hidden="true">
+                <span class="client-art-circle client-art-circle-large"></span>
+                <span class="client-art-circle client-art-circle-small"></span>
+                <div class="client-hero-art-card"><i class="bi bi-graph-up-arrow"></i><strong>Você no controle.</strong><small>Informação que gera tranquilidade.</small></div>
+              </div>
+            </div>
+            <section class="client-stats-section" aria-labelledby="clientStatsHeading">
+              <div class="client-section-heading"><h2 id="clientStatsHeading">Visão rápida</h2><span>Resumo dos registros mais recentes</span></div>
+              <div class="client-dashboard-stats">
+                <article class="client-stat-card tone-rose"><div class="client-stat-top"><span>Guias em aberto</span><i class="bi bi-receipt" aria-hidden="true"></i></div><strong id="clientStatOpen">—</strong><small id="clientStatOpenCaption">Consultando guias</small></article>
+                <article class="client-stat-card tone-sand"><div class="client-stat-top"><span>Próximos 7 dias</span><i class="bi bi-calendar-event" aria-hidden="true"></i></div><strong id="clientStatUpcoming">—</strong><small id="clientStatUpcomingCaption">Vencimentos a acompanhar</small></article>
+                <article class="client-stat-card tone-lilac"><div class="client-stat-top"><span>Documentos recentes</span><i class="bi bi-folder2-open" aria-hidden="true"></i></div><strong id="clientStatDocuments">—</strong><small id="clientStatDocumentsCaption">Enviados e recebidos</small></article>
+                <article class="client-stat-card tone-blue"><div class="client-stat-top"><span>Financeiro</span><i class="bi bi-wallet2" aria-hidden="true"></i></div><strong id="clientStatFinance">—</strong><small id="clientStatFinanceCaption">Lançamentos recentes</small></article>
+              </div>
+              <p id="clientOverviewStatus" class="client-overview-status" role="status"></p>
+            </section>
+            <div class="client-overview-columns">
+              <section class="client-overview-card" aria-labelledby="clientUpcomingHeading">
+                <div class="client-overview-card-header"><div><span class="client-micro-label">Fique em dia</span><h2 id="clientUpcomingHeading">Vencimentos das guias</h2></div><a href="#modulo-guias">Ver todas <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
+                <div id="clientUpcomingList" class="client-activity-list"><p class="client-overview-placeholder">Carregando os vencimentos…</p></div>
+              </section>
+              <section class="client-overview-card" aria-labelledby="clientRecentHeading">
+                <div class="client-overview-card-header"><div><span class="client-micro-label">Tudo organizado</span><h2 id="clientRecentHeading">Últimos documentos</h2></div><a href="#modulo-documentos">Ver arquivos <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
+                <div id="clientRecentDocuments" class="client-activity-list"><p class="client-overview-placeholder">Carregando documentos…</p></div>
+              </section>
+            </div>
+            <section aria-labelledby="clientModulesHeading" class="client-portal-modules">
+              <div class="client-section-heading"><h2 id="clientModulesHeading">Acesso rápido</h2><span>Serviços liberados para sua empresa</span></div>
+              <div id="clientModuleLinks" class="client-module-grid"></div>
+              <p id="clientNoModules" class="client-portal-empty" hidden>Nenhum módulo foi liberado para este acesso. Entre em contato com a Maximum para solicitar acesso.</p>
+            </section>
+          </div>
+          <section id="clientModule" class="client-module-page" aria-labelledby="clientModuleTitle" hidden>
+            <a class="client-portal-return" href="#inicio"><i class="bi bi-arrow-left" aria-hidden="true"></i> Voltar ao painel</a>
+            <div class="client-module-page-heading"><span class="client-micro-label">ÁREA DO CLIENTE</span><h1 id="clientModuleTitle" tabindex="-1"></h1><p id="clientModuleDescription"></p></div>
+            <p id="clientModuleStatus" class="client-portal-empty" role="status" hidden></p>
+            <div id="clientModuleData"></div>
           </section>
         </div>
-        <section id="clientModule" class="client-module-page" aria-labelledby="clientModuleTitle" hidden>
-          <a class="client-portal-return" href="#inicio"><i class="bi bi-arrow-left" aria-hidden="true"></i> Seus módulos</a>
-          <div class="client-module-page-heading">
-            <h1 id="clientModuleTitle" tabindex="-1"></h1>
-            <p id="clientModuleDescription"></p>
-          </div>
-          <p id="clientModuleStatus" class="client-portal-empty" role="status" hidden></p>
-          <div id="clientModuleData"></div>
-        </section>
       </div>
     </div>
   </main>

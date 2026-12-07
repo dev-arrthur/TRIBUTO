@@ -5,15 +5,16 @@ import { sendAttachment } from '../chat/attachments.mjs';
 import { WORKSPACE_MODULES, WORKSPACE_BODY_LIMIT } from './workspace-store.mjs';
 import { grantedClientModules } from './profile-fields.mjs';
 import { requireDirectoryClient } from './directory-admin.mjs';
+import { assistanceReason } from './assistance-store.mjs';
 
 const PREFIX = '/v1/client/';
-const ADMIN_ACCESS = /^\/clients\/([a-f0-9-]{36}|\d{11}|[A-Za-z0-9]{12}\d{2})\/access(\/reset)?$/i;
+const ADMIN_ACCESS = /^\/clients\/([a-f0-9-]{36}|\d{11}|[A-Za-z0-9]{12}\d{2})\/access(\/reset|\/assist)?$/i;
 const PORTAL_MODULE = /^modules\/([a-z]+)$/;
 const DOCUMENTS_PER_PAGE = 25;
 const PASSWORD_MIN = 15;
 const SHORT_SESSION_MS = 20 * 60_000;
 const FULL_SESSION_MS = 8 * 60 * 60_000;
-const NO_SESSION = { client: null, csrfToken: null, mustChangePassword: false };
+const NO_SESSION = { client: null, csrfToken: null, mustChangePassword: false, assisted: false };
 const MISSING_CLIENT = '00000000-0000-0000-0000-000000000000';
 const DUMMY_HASH = `scrypt$16384$8$1$${Buffer.alloc(16, 97).toString('base64')}$${Buffer.alloc(64, 189).toString('base64')}`;
 const RAW_DOCUMENT = /^(?:\d{11}|[A-Z0-9]{12}\d{2})$/;
@@ -70,9 +71,11 @@ function send(res, status, data) {
 
 function sessionView(client, session) {
   const mustChangePassword = session.purpose === 'activation';
+  const assisted = session.purpose === 'assisted';
   return {
     client: { id: client.id, name: client.nickname || client.name, username: client.document },
-    csrfToken: session.csrfToken, mustChangePassword,
+    csrfToken: session.csrfToken, mustChangePassword, assisted,
+    ...(assisted ? { assistance: { actorName: session.actorName, expiresAt: session.expiresAt, readOnly: true } } : {}),
     ...(mustChangePassword ? {} : { modules: grantedClientModules(client) }),
   };
 }
@@ -125,17 +128,32 @@ async function moduleData(req, clientStore, client, id) {
 function invalidLogin() { fail(401, 'INVALID_CREDENTIALS', 'Usuário ou senha incorretos. Se o código temporário já foi usado ou venceu, peça um novo à Maximum.'); }
 function noSession() { fail(401, 'UNAUTHORIZED', 'Sua sessão expirou. Entre novamente.'); }
 
-export function createClientAccessAdminRouter({ accessStore, clientStore }) {
+export function createClientAccessAdminRouter({ accessStore, clientStore, assistanceStore, secureCookies = true, clock = () => Date.now() }) {
   return {
     async handleHttp({ req, res, route, user, send: reply, requireAdmin }) {
       const match = ADMIN_ACCESS.exec(route);
       if (!match) return false;
-      const [, id, resetting] = match;
-      if (!(resetting ? req.method === 'POST' : ['GET', 'DELETE'].includes(req.method))) return false;
+      const [, id, action] = match;
+      const resetting = action === '/reset';
+      const assisting = action === '/assist';
+      if (!(resetting || assisting ? req.method === 'POST' : ['GET', 'DELETE'].includes(req.method))) return false;
       requireAdmin(user);
       const client = await clientStore.get(id);
       const verifyScope = (connection, current = client) => requireDirectoryClient(clientStore, user, current, connection);
       await verifyScope();
+      if (assisting) {
+        if (user.role !== 'admin' || !user.active) fail(403, 'FORBIDDEN', 'Somente administradores podem iniciar o acesso assistido.');
+        if (!client.active) fail(409, 'CLIENT_INACTIVE', 'Ative o cadastro antes de iniciar o suporte.');
+        if (!sameOrigin(req)) fail(403, 'INVALID_ORIGIN', 'Origem inválida.');
+        const input = await readBody(req, 1024);
+        const reason = assistanceReason(input.reason);
+        if (!reason) fail(400, 'ASSISTANCE_REASON', 'Informe o motivo do suporte (10 a 300 caracteres).');
+        const assistance = await assistanceStore.start(client, user, reason, verifyScope, new Date(clock()));
+        const cookie = secureCookies ? '__Secure-maximumAssist' : 'maximumAssist';
+        res.setHeader('set-cookie', cookie + '=' + assistance.token
+          + '; Path=/v1/client; HttpOnly; SameSite=Strict; Max-Age=900' + (secureCookies ? '; Secure' : ''));
+        return reply(res, 200, { portalUrl: '/cliente?assist=1', expiresAt: assistance.expiresAt.toISOString(), readOnly: true });
+      }
       if (resetting) {
         if (!client.active) fail(409, 'CLIENT_INACTIVE', 'Ative o cadastro para gerar um acesso.');
         const activation = prepareClientActivation();
@@ -150,14 +168,40 @@ export function createClientAccessAdminRouter({ accessStore, clientStore }) {
   };
 }
 
-export function createClientPortalRouter({ accessStore, clientStore, workspaceStore, secureCookies = true, clock = () => Date.now() }) {
+export function createClientPortalRouter({ accessStore, assistanceStore, clientStore, workspaceStore, secureCookies = true, clock = () => Date.now() }) {
   const cookieName = secureCookies ? '__Secure-maximumClient' : 'maximumClient';
+  const assistCookieName = secureCookies ? '__Secure-maximumAssist' : 'maximumAssist';
 
   function sessionCookie(res, token, lifeMs = 0) {
     res.setHeader('set-cookie', `${cookieName}=${token}; Path=/v1/client; HttpOnly; SameSite=Strict; Max-Age=${Math.ceil(lifeMs / 1000)}${secureCookies ? '; Secure' : ''}`);
   }
 
   async function currentSession(req) {
+    const assistedRequested = req.headers['x-client-assist'] === '1'
+      || new URL(req.url, 'http://localhost').searchParams.get('assist') === '1';
+    if (assistedRequested) {
+      const entry = (req.headers.cookie || '').split(';').map(value => value.trim())
+        .find(value => value.startsWith(assistCookieName + '='));
+      const token = entry?.slice(assistCookieName.length + 1);
+      if (!/^[a-f0-9]{64}$/.test(token || '')) return null;
+      const session = await assistanceStore.get(sha256(token), new Date(clock()));
+      if (!session) return null;
+      // O cookie de suporte não é suficiente sozinho: exige login interno ativo do mesmo administrador.
+      const platformEntry = (req.headers.cookie || '').split(';').map(value => value.trim())
+        .find(value => value.startsWith('tributo_session='));
+      const platformToken = platformEntry?.slice('tributo_session='.length);
+      if (!/^[a-f0-9]{64}$/.test(platformToken || '')) return null;
+      const platformSession = await assistanceStore.platformStore.findSession(sha256(platformToken));
+      if (!platformSession || platformSession.userId !== session.actorId) return null;
+      const client = await clientStore.get(session.clientId);
+      if (!client?.active || await clientStore.isRestricted?.(client.id)) return null;
+      const actor = await assistanceStore.platformStore.scopeUser?.(session.actor) ?? session.actor;
+      try { await requireDirectoryClient(clientStore, actor, client, assistanceStore.pool); }
+      catch { return null; }
+      return { client, account: null, assisted: true, session: {
+        ...session, purpose: 'assisted', actorName: actor.name,
+      } };
+    }
     const entry = (req.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith(`${cookieName}=`));
     const token = entry?.slice(cookieName.length + 1);
     if (!/^[a-f0-9]{64}$/.test(token || '')) return null;
@@ -243,7 +287,7 @@ export function createClientPortalRouter({ accessStore, clientStore, workspaceSt
       const auth = await currentSession(req);
       if (!auth) noSession();
       const moduleId = upload ? 'documentos' : (download || listModule)[1];
-      const module = auth.session.purpose === 'active' && grantedClientModules(auth.client).find(item => item.id === moduleId);
+      const module = auth.session.purpose !== 'activation' && grantedClientModules(auth.client).find(item => item.id === moduleId);
       if (!module) fail(403, 'CLIENT_MODULE_FORBIDDEN', 'Este módulo não está disponível para o seu acesso.');
       if (download) {
         const file = await workspaceStore.getFile(auth.client.id, module.id, download[2]);
@@ -251,6 +295,7 @@ export function createClientPortalRouter({ accessStore, clientStore, workspaceSt
         return sendAttachment(res, file, req.method === 'HEAD');
       }
       if (upload) {
+        if (auth.assisted) fail(403, 'CLIENT_ASSIST_READ_ONLY', 'O suporte assistido permite somente leitura.');
         if (!safeEqualHex(auth.session.csrfToken, req.headers['x-csrf-token'])) fail(403, 'CSRF', 'Token de proteção inválido.');
         const input = await readBody(req, WORKSPACE_BODY_LIMIT);
         return send(res, 201, { item: await workspaceStore.upload(auth.client.id, input) });
@@ -265,9 +310,15 @@ export function createClientPortalRouter({ accessStore, clientStore, workspaceSt
       if (!auth) noSession();
       const csrf = req.headers['x-csrf-token'];
       if (!safeEqualHex(auth.session.csrfToken, csrf)) fail(403, 'CSRF', 'Token de proteção inválido.');
+      if (auth.assisted && route === 'change-password') fail(403, 'CLIENT_ASSIST_READ_ONLY', 'O suporte não pode alterar senhas.');
       if (route === 'change-password') return changePassword(req, res, auth);
-      await accessStore.deleteSession(auth.session.id);
-      sessionCookie(res, '');
+      if (auth.assisted) {
+        await assistanceStore.end(auth.session.id);
+        res.setHeader('set-cookie', assistCookieName + '=; Path=/v1/client; HttpOnly; SameSite=Strict; Max-Age=0' + (secureCookies ? '; Secure' : ''));
+      } else {
+        await accessStore.deleteSession(auth.session.id);
+        sessionCookie(res, '');
+      }
       return send(res, 200, { ok: true });
     }
     return send(res, 404, { error: 'NOT_FOUND', message: 'Rota inexistente.' });
