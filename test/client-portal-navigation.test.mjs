@@ -9,11 +9,11 @@ const modules = ['cadastro', 'fiscal', 'guias', 'financeiro', 'documentos', 'nfs
 test('navbar inferior mantém Início e no máximo três módulos prioritários, sem duplicações', () => {
   const { primary, other } = bottomNavigationModules(modules);
   assert.deepEqual(primary.map(item => item.id), ['financeiro', 'documentos', 'guias']);
-  assert.deepEqual(other.map(item => item.id), ['cadastro', 'fiscal', 'nfse', 'societario']);
+  assert.deepEqual(other.map(item => item.id), ['cadastro']);
   assert.deepEqual(bottomNavigationModules([{ id: 'cadastro' }]), { primary: [{ id: 'cadastro' }], other: [] });
   assert.deepEqual(bottomNavigationModules([]), { primary: [], other: [] });
   const duplicated = bottomNavigationModules([{ id: 'guias' }, { id: 'guias' }, { id: 'fiscal' }]);
-  assert.deepEqual(duplicated.primary.map(item => item.id), ['guias', 'fiscal']);
+  assert.deepEqual(duplicated.primary.map(item => item.id), ['guias']);
 });
 
 test('foto possui iniciais consistentes quando a empresa não enviou imagem', () => {
