@@ -198,8 +198,10 @@ export function createClientPortalRouter({ accessStore, assistanceStore, clientS
       const platformSession = await assistanceStore.platformStore.findSession(sha256(platformToken));
       if (!platformSession || platformSession.userId !== session.actorId) return null;
       const client = await clientStore.get(session.clientId);
-      if (!client?.active || await clientStore.isRestricted?.(client.id)) return null;
+      if (!client?.active) return null;
       const actor = await assistanceStore.platformStore.scopeUser?.(session.actor) ?? session.actor;
+      // Acesso assistido depende da participação do administrador na
+      // visibilidade da empresa, não da simples existência de restrição.
       try { await requireDirectoryClient(clientStore, actor, client, assistanceStore.pool); }
       catch { return null; }
       return { client, account: null, assisted: true, session: {
