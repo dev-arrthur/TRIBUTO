@@ -154,7 +154,7 @@ export function createClientAccessAdminRouter({ accessStore, clientStore, assist
   };
 }
 
-export function createClientPortalRouter({ accessStore, assistanceStore, clientStore, workspaceStore, documentRequests, avatarStore, newsFeed, secureCookies = true, clock = () => Date.now() }) {
+export function createClientPortalRouter({ accessStore, assistanceStore, clientStore, workspaceStore, documentRequests, avatarStore, newsFeed, newsLikesStore, secureCookies = true, clock = () => Date.now() }) {
   const cookieName = secureCookies ? '__Secure-maximumClient' : 'maximumClient';
   const assistCookieName = secureCookies ? '__Secure-maximumAssist' : 'maximumAssist';
 
@@ -308,6 +308,22 @@ export function createClientPortalRouter({ accessStore, assistanceStore, clientS
       const auth = await currentSession(req);
       if (!auth || auth.session.purpose === 'activation') noSession();
       return send(res, 200, { items: newsFeed ? await newsFeed.list() : [] });
+    }
+    if (route === 'news/likes' && ['GET', 'POST'].includes(req.method)) {
+      const auth = await currentSession(req);
+      if (!auth) noSession();
+      if (auth.session.purpose === 'activation') {
+        fail(403, 'CLIENT_NEWS_FORBIDDEN', 'Ative sua conta antes de curtir notícias.');
+      }
+      if (!newsLikesStore) fail(503, 'STORY_LIKES_UNAVAILABLE', 'Curtidas indisponíveis.');
+      if (req.method === 'GET') return send(res, 200, { likes: await newsLikesStore.list(auth.client.id) });
+      if (auth.assisted) fail(403, 'CLIENT_ASSIST_READ_ONLY', 'O acesso assistido é somente leitura.');
+      if (!safeEqualHex(auth.session.csrfToken, req.headers['x-csrf-token'])) {
+        fail(403, 'CSRF', 'Token de proteção inválido.');
+      }
+      const input = await readBody(req, 2048);
+      const result = await newsLikesStore.set(auth.client.id, input.url, input.liked);
+      return send(res, 200, result);
     }
     const requestsRoute = /^document-requests(?:\/([a-f\d-]{36})(?:\/(respond|arquivo))?)?$/i.exec(route);
     if (requestsRoute && (['GET', 'HEAD', 'POST'].includes(req.method))) {

@@ -57,3 +57,5 @@
 .bi-envelope::before { content: "\f32f"; }
 
 .bi-telephone::before { content: "\f5c1"; }
+
+.bi-heart::before { content: "\f417"; }

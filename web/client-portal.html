@@ -214,6 +214,19 @@
             </div>
           </div>
         </header>
+        <section id="atualizacoes" class="client-stories-strip" aria-labelledby="clientStoriesHeading" hidden>
+          <div class="client-stories-topline">
+            <div class="client-stories-title"><span class="client-story-kicker">MAXIMUM INFORMA</span><h2 id="clientStoriesHeading">Atualizações <span class="client-story-live" aria-hidden="true"></span></h2></div>
+            <div class="client-stories-tools">
+              <span id="clientStoriesCount" class="client-stories-count" role="status">Buscando notícias…</span>
+              <button id="clientStoriesBack" class="client-stories-arrow" type="button" aria-label="Rolar notícias para a esquerda"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+              <button id="clientStoriesForward" class="client-stories-arrow" type="button" aria-label="Rolar notícias para a direita"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+            </div>
+          </div>
+          <div id="clientStoriesTrack" class="client-stories-track" role="region" tabindex="0" aria-label="Notícias em stories, deslize horizontalmente">
+            <p class="client-stories-empty">Carregando atualizações…</p>
+          </div>
+        </section>
         <div id="clientAssistedNotice" class="client-assist-banner" role="status" hidden>
           <i class="bi bi-eye" aria-hidden="true"></i>
           <div><strong>Acesso assistido Maximum</strong><p>Você está visualizando o painel em modo somente leitura. Operações de envio e mudança de senha estão desabilitadas.</p>
@@ -221,95 +234,48 @@
         </div>
         <div id="clientWorkspace" class="client-portal-content" tabindex="-1">
           <p id="clientAccountError" class="form-message" role="alert" hidden></p>
-          <div id="clientOverview">
-            <div class="client-portal-hero client-portal-hero-service">
-              <div class="client-hero-copy">
-                <span class="client-hero-overline"><i class="bi bi-shield-lock" aria-hidden="true"></i> SEU ESPAÇO MAXIMUM</span>
-                <p id="clientGreeting" class="client-greeting">Boas-vindas ao seu portal,</p>
+          <div id="clientOverview" class="client-home-clean">
+            <section class="client-home-greeting" aria-label="Boas-vindas">
+              <div>
+                <span class="client-home-hello" id="clientGreeting">Olá!</span>
                 <h1 id="clientName" tabindex="-1"></h1>
-                <p class="client-hero-description">Acompanhe o que precisa pagar, encontre seus arquivos e cuide da rotina da empresa com mais facilidade.</p>
-                <div class="client-hero-actions">
-                  <a href="#modulo-financeiro" id="clientHeroQuickAction" class="client-hero-action">Ver boletos a pagar <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
-                  <a href="#modulo-documentos" id="clientHeroDocuments" class="client-hero-secondary"><i class="bi bi-file-earmark" aria-hidden="true"></i> Meus documentos</a>
-                </div>
               </div>
-              <div class="client-hero-art" aria-hidden="true">
-                <span class="client-art-circle client-art-circle-large"></span>
-                <span class="client-art-circle client-art-circle-small"></span>
-                <div class="client-hero-art-card client-hero-brand-card">
-                  <span class="client-hero-brand-mark"><img src="/maximum-logo.png" width="512" height="107" alt=""></span>
-                  <div class="client-hero-brand-icon"><i class="bi bi-folder2-open"></i><i class="bi bi-receipt"></i><i class="bi bi-check2"></i></div>
-                  <strong>Simplificamos a sua rotina.</strong>
-                  <small>Conte com a Maximum para estar sempre por dentro do que importa.</small>
-                </div>
-              </div>
-            </div>
-            <a id="clientUpdatesButton" class="client-updates-pill" href="#atualizacoes" aria-label="Ver últimas atualizações disponíveis">
-              <span class="client-updates-pill-icon"><i class="bi bi-broadcast" aria-hidden="true"></i></span>
-              <span class="client-updates-pill-copy"><small>NOVIDADES NO SEU PORTAL</small><strong>Últimas atualizações disponíveis</strong></span>
-              <span id="clientUpdatesCount" class="client-updates-pill-count">Consultando…</span>
-              <span class="client-updates-pill-arrow"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></span>
-            </a>
-            <section id="atualizacoes" class="client-feed-section" aria-labelledby="clientFeedHeading">
-              <div class="client-section-heading client-feed-top-heading">
-                <div><span class="client-section-eyebrow">SEU DIA A DIA COM A MAXIMUM</span><h2 id="clientFeedHeading">Seu feed de atualizações</h2></div>
-                <span>Novidades, pendências e informações em um só lugar</span>
-              </div>
-              <div class="client-feed-layout">
-                <div class="client-feed-main">
-                  <div class="client-feed-tabs" role="group" aria-label="Filtrar atualizações">
-                    <button class="client-feed-filter active" type="button" data-feed-filter="todos" aria-pressed="true">Tudo</button>
-                    <button class="client-feed-filter" type="button" data-feed-filter="financeiro" aria-pressed="false">Boletos</button>
-                    <button class="client-feed-filter" type="button" data-feed-filter="guias" aria-pressed="false">Guias</button>
-                    <button class="client-feed-filter" type="button" data-feed-filter="documentos" aria-pressed="false">Documentos</button>
-                    <button class="client-feed-filter" type="button" data-feed-filter="noticias" aria-pressed="false">Notícias</button>
-                  </div>
-                  <p id="clientFeedStatus" class="client-feed-message" role="status">Preparando suas últimas atualizações…</p>
-                  <div id="clientFeedList" class="client-feed-list"></div>
-                </div>
-                <aside class="client-feed-rail" aria-label="Informações importantes">
-                  <section class="client-feed-rail-card">
-                    <div class="client-rail-heading"><span class="client-rail-heading-icon"><i class="bi bi-calculator" aria-hidden="true"></i></span><div><small>NÃO PERCA OS PRAZOS</small><h3>Guias a pagar</h3></div></div>
-                    <div id="clientFeedGuides" class="client-rail-list"><p class="client-feed-message">Consultando guias…</p></div>
-                    <a href="#modulo-guias" id="clientFeedGuidesLink" class="client-rail-footer">Ver todas as guias <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
-                  </section>
-                  <section class="client-feed-rail-card client-rail-documents">
-                    <div class="client-rail-heading"><span class="client-rail-heading-icon"><i class="bi bi-folder2-open" aria-hidden="true"></i></span><div><small>PENDÊNCIAS POR SETOR</small><h3>Documentos solicitados</h3></div></div>
-                    <div id="clientFeedRequests" class="client-rail-list"><p class="client-feed-message">Verificando solicitações…</p></div>
-                    <a href="#modulo-documentos" id="clientFeedRequestsLink" class="client-rail-footer">Acompanhar solicitações <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
-                  </section>
-                  <section class="client-feed-rail-card client-rail-news">
-                    <div class="client-rail-heading"><span class="client-rail-heading-icon"><i class="bi bi-megaphone" aria-hidden="true"></i></span><div><small>FONTES OFICIAIS</small><h3>Notícias para sua empresa</h3></div></div>
-                    <div id="clientFeedNews" class="client-rail-list"><p class="client-feed-message">Buscando notícias recentes…</p></div>
-                    <small class="client-rail-note">Informações de fontes públicas. Consulte a Maximum sobre impactos na sua empresa.</small>
-                  </section>
-                </aside>
+              <div class="client-home-shortcuts">
+                <a id="clientHeroQuickAction" href="#modulo-financeiro"><i class="bi bi-receipt" aria-hidden="true"></i> Boletos</a>
+                <a id="clientHeroDocuments" href="#modulo-documentos"><i class="bi bi-file-earmark" aria-hidden="true"></i> Documentos</a>
               </div>
             </section>
-            <section class="client-stats-section" aria-labelledby="clientStatsHeading">
-              <div class="client-section-heading"><div><span class="client-section-eyebrow">TUDO EM UM SÓ LUGAR</span><h2 id="clientStatsHeading">Resumo da sua empresa</h2></div><span>Acompanhe os registros disponibilizados pela Maximum</span></div>
-              <div class="client-dashboard-stats">
-                <article class="client-stat-card tone-rose"><div class="client-stat-top"><span>Boletos a pagar</span><i class="bi bi-receipt" aria-hidden="true"></i></div><strong id="clientStatBills">—</strong><small id="clientStatBillsCaption">Verificando cobranças</small></article>
-                <article class="client-stat-card tone-sand"><div class="client-stat-top"><span>Vencem em 7 dias</span><i class="bi bi-clock-history" aria-hidden="true"></i></div><strong id="clientStatDueSoon">—</strong><small id="clientStatDueSoonCaption">Cobranças próximas</small></article>
-                <article class="client-stat-card tone-lilac"><div class="client-stat-top"><span>Documentos recentes</span><i class="bi bi-folder2-open" aria-hidden="true"></i></div><strong id="clientStatDocuments">—</strong><small id="clientStatDocumentsCaption">Arquivos disponíveis</small></article>
-                <article class="client-stat-card tone-blue"><div class="client-stat-top"><span>Guias em aberto</span><i class="bi bi-calculator" aria-hidden="true"></i></div><strong id="clientStatOpen">—</strong><small id="clientStatOpenCaption">Guias publicadas</small></article>
+            <section class="client-stats-section client-home-summary" aria-labelledby="clientStatsHeading">
+              <h2 id="clientStatsHeading" class="client-home-heading">Em resumo</h2>
+              <div class="client-dashboard-stats client-home-metrics">
+                <article class="client-stat-card tone-rose"><div class="client-stat-top"><span>Boletos a pagar</span><i class="bi bi-receipt" aria-hidden="true"></i></div><strong id="clientStatBills">—</strong><small id="clientStatBillsCaption">Em aberto</small></article>
+                <article class="client-stat-card tone-sand"><div class="client-stat-top"><span>Próximos 7 dias</span><i class="bi bi-clock-history" aria-hidden="true"></i></div><strong id="clientStatDueSoon">—</strong><small id="clientStatDueSoonCaption">Vencimentos</small></article>
+                <article class="client-stat-card tone-lilac"><div class="client-stat-top"><span>Documentos</span><i class="bi bi-folder2-open" aria-hidden="true"></i></div><strong id="clientStatDocuments">—</strong><small id="clientStatDocumentsCaption">Arquivos</small></article>
+                <article class="client-stat-card tone-blue"><div class="client-stat-top"><span>Guias</span><i class="bi bi-calculator" aria-hidden="true"></i></div><strong id="clientStatOpen">—</strong><small id="clientStatOpenCaption">Em aberto</small></article>
               </div>
-              <p id="clientOverviewStatus" class="client-overview-status" role="status"></p>
+              <p id="clientOverviewStatus" class="client-overview-status" role="status" hidden></p>
             </section>
-            <div class="client-overview-columns">
-              <section class="client-overview-card" aria-labelledby="clientUpcomingHeading">
-                <div class="client-overview-card-header"><div><span class="client-micro-label">PAGAMENTOS</span><h2 id="clientUpcomingHeading">Cobranças em aberto</h2></div><a id="clientAllBills" href="#modulo-financeiro">Ver boletos <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
-                <div id="clientUpcomingList" class="client-activity-list"><p class="client-overview-placeholder">Carregando cobranças…</p></div>
-              </section>
-              <section class="client-overview-card" aria-labelledby="clientRecentHeading">
-                <div class="client-overview-card-header"><div><span class="client-micro-label">SEUS ARQUIVOS</span><h2 id="clientRecentHeading">Documentos recentes</h2></div><a id="clientAllDocuments" href="#modulo-documentos">Ver arquivos <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
-                <div id="clientRecentDocuments" class="client-activity-list"><p class="client-overview-placeholder">Carregando documentos…</p></div>
-              </section>
-            </div>
-            <section aria-labelledby="clientModulesHeading" class="client-portal-modules">
-              <div class="client-section-heading"><div><span class="client-section-eyebrow">SERVIÇOS MAXIMUM</span><h2 id="clientModulesHeading">O que você precisa?</h2></div><span>Acesse somente os serviços habilitados para sua empresa</span></div>
+            <section class="client-home-follow" aria-labelledby="clientFollowHeading">
+              <h2 id="clientFollowHeading" class="client-home-heading">Para acompanhar</h2>
+              <div class="client-home-panels">
+                <article class="client-home-panel">
+                  <div class="client-home-panel-header"><h3>Cobranças em aberto</h3><a id="clientAllBills" href="#modulo-financeiro" aria-label="Ver todas as cobranças"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
+                  <div id="clientUpcomingList" class="client-activity-list"><p class="client-overview-placeholder">Carregando…</p></div>
+                </article>
+                <article class="client-home-panel">
+                  <div class="client-home-panel-header"><h3>Guias a pagar</h3><a id="clientFeedGuidesLink" href="#modulo-guias" aria-label="Ver todas as guias"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
+                  <div id="clientFeedGuides" class="client-rail-list"><p class="client-feed-message">Carregando…</p></div>
+                </article>
+                <article class="client-home-panel">
+                  <div class="client-home-panel-header"><h3>Documentos solicitados</h3><a id="clientFeedRequestsLink" href="#modulo-documentos" aria-label="Ver pedidos de documentos"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
+                  <div id="clientFeedRequests" class="client-rail-list"><p class="client-feed-message">Carregando…</p></div>
+                </article>
+              </div>
+            </section>
+            <section aria-labelledby="clientModulesHeading" class="client-portal-modules client-home-services">
+              <h2 id="clientModulesHeading" class="client-home-heading">Acesso rápido</h2>
               <div id="clientModuleLinks" class="client-module-grid"></div>
-              <p id="clientNoModules" class="client-portal-empty" hidden>Os boletos e documentos aparecem quando a Maximum habilita os serviços para sua empresa. Entre em contato com o escritório para solicitar a liberação.</p>
+              <p id="clientNoModules" class="client-portal-empty" hidden>Nenhum serviço liberado. Fale com a Maximum.</p>
             </section>
           </div>
           <section id="clientModule" class="client-module-page" aria-labelledby="clientModuleTitle" hidden>
@@ -343,6 +309,30 @@
           </button>
         </div>
         <div id="clientMoreLinks" class="client-more-links"></div>
+      </dialog>
+      <dialog id="clientStoryDialog" class="client-story-dialog" aria-label="Visualizador de notícias">
+        <article id="clientStoryCanvas" class="client-story-canvas" tabindex="-1">
+          <div id="clientStoryProgress" class="client-story-progress" aria-hidden="true"></div>
+          <header class="client-story-header">
+            <span class="client-story-publisher"><span class="client-story-publisher-avatar"><i class="bi bi-megaphone" aria-hidden="true"></i></span><strong id="clientStorySource">Maximum Informa</strong></span>
+            <button id="clientStoryClose" class="client-story-close" type="button" aria-label="Fechar story"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+          </header>
+          <div class="client-story-visual" aria-hidden="true"><span class="client-story-orbit"></span><i class="bi bi-broadcast"></i></div>
+          <div class="client-story-body">
+            <span id="clientStoryCategory" class="client-story-category">NOTÍCIAS</span>
+            <h2 id="clientStoryTitle">Atualizações Maximum</h2>
+            <p id="clientStoryDescription"></p>
+            <small id="clientStoryDate"></small>
+          </div>
+          <footer class="client-story-footer">
+            <button id="clientStoryLike" class="client-story-like" type="button" aria-pressed="false" aria-label="Curtir notícia"><i class="bi bi-heart" aria-hidden="true"></i><span>Curtir</span></button>
+            <a id="clientStoryOpenArticle" class="client-story-read" target="_blank" rel="noopener noreferrer" href="#"><span>Ler notícia completa</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+          </footer>
+          <p id="clientStoryFeedback" class="client-story-feedback" role="status"></p>
+          <button id="clientStoryPrevious" class="client-story-step client-story-step-prev" type="button" aria-label="Notícia anterior"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+          <button id="clientStoryNext" class="client-story-step client-story-step-next" type="button" aria-label="Próxima notícia"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+          <span id="clientStoryPosition" class="client-story-position" aria-live="polite"></span>
+        </article>
       </dialog>
     </div>
   </main>

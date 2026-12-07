@@ -81,21 +81,24 @@ test('feed público usa cache e não gera notícias quando a fonte falha', async
   assert.deepEqual(await empty.list(),[]);
 });
 
-test('portal implementa feed, faturas detalhadas, solicitações por setor e layout desktop', async () => {
+test('portal apresenta stories de notícias logo abaixo do header e resumo sem feed longo', async () => {
   const html=await readFile(new URL('../web/client-portal.html',import.meta.url),'utf8');
   const js=await readFile(new URL('../web/client-portal.js',import.meta.url),'utf8');
   const css=await readFile(new URL('../web/client-portal.css',import.meta.url),'utf8');
-  assert.match(html,/id="clientUpdatesButton" class="client-updates-pill"/);
-  assert.match(html,/id="atualizacoes" class="client-feed-section"/);
-  assert.match(html,/id="clientFeedNews"/);
+  assert.match(html,/class="client-stories-strip"/);
+  assert.match(html,/id="clientStoriesTrack"/);
+  assert.match(html,/id="clientStoryDialog"/);
+  assert.match(html,/id="clientStoryLike"/);
+  assert.ok(html.indexOf('id="atualizacoes"') < html.indexOf('id="clientWorkspace"'));
+  assert.doesNotMatch(html,/id="clientFeedList"|id="clientFeedNews"|class="client-feed-tabs"/);
   assert.match(html,/id="clientFeedRequests"/);
   assert.match(html,/id="clientFeedGuides"/);
+  assert.match(html,/Cobranças em aberto/);
   assert.match(js,/hydrateClientFeed/);
   assert.match(js,/renderClientBilling/);
   assert.match(js,/renderDocumentRequests/);
-  assert.match(css,/border-radius:50px/);
-  assert.match(css,/client-feed-layout \{ display:grid/);
+  assert.match(css,/client-home-panels/);
   assert.match(css,/client-billing-grid/);
   assert.match(css,/client-document-requests/);
-  assert.match(css,/@media\(max-width:1050px\)/);
+  assert.match(css,/client-story-dialog/);
 });

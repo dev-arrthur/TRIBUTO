@@ -31,6 +31,7 @@ const ALLOWED = new Map([
   ['/client-dashboard.js', ['client-dashboard.js', 'text/javascript; charset=utf-8']],
   ['/client-feed.js', ['client-feed.js', 'text/javascript; charset=utf-8']],
   ['/client-feed-ui.js', ['client-feed-ui.js', 'text/javascript; charset=utf-8']],
+  ['/client-stories.js', ['client-stories.js', 'text/javascript; charset=utf-8']],
   ['/client-billing.js', ['client-billing.js', 'text/javascript; charset=utf-8']],
   ['/client-document-requests.js', ['client-document-requests.js', 'text/javascript; charset=utf-8']],
   ['/client-notifications.js', ['client-notifications.js', 'text/javascript; charset=utf-8']],

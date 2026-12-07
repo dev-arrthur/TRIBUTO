@@ -1,5 +1,5 @@
 import { hydrateClientDashboard } from './client-dashboard.js';
-import { hydrateClientFeed } from './client-feed-ui.js';
+import { hydrateClientFeed, closeClientStories } from './client-feed-ui.js';
 import { renderClientBilling } from './client-billing.js';
 import { renderDocumentRequests } from './client-document-requests.js';
 import { bottomNavigationModules, clientProfileInitials, dockIndicatorGeometry } from './client-navigation.js';
@@ -174,6 +174,7 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   $('clientModuleData').replaceChildren();
   closeHeaderPopovers();
   if (!isActive) {
+    closeClientStories();
     notificationVersion++;
     notificationItems = [];
   }
@@ -263,7 +264,7 @@ function renderModuleLinks() {
   $('clientHeroQuickAction').hidden = !has('financeiro');
   $('clientHeroDocuments').hidden = !has('documentos');
   $('clientAllBills').hidden = !has('financeiro');
-  $('clientAllDocuments').hidden = !has('documentos');
+  // A página inicial usa um único atalho de documentos para evitar duplicidade.
   $('clientQuickDocuments').hidden = !has('documentos');
   $('clientQuickFinance').hidden = !has('financeiro');
   $('clientQuickGuides').hidden = !has('guias');
@@ -825,6 +826,8 @@ function renderModule(module, data) {
 }
 
 async function openModule(module, page, focus, notice = '') {
+  $('atualizacoes').hidden = true;
+  closeClientStories();
   const version = ++moduleVersion;
   $('clientOverview').hidden = true;
   $('clientModule').hidden = false;
@@ -910,6 +913,7 @@ function showAccountRoute(focus = false) {
     void openModule(module, 1, focus);
     return;
   }
+  $('atualizacoes').hidden = false;
   const version = ++moduleVersion;
   $('clientHeaderSection').textContent = 'Visão geral';
   updateSidebarActive();
@@ -917,7 +921,10 @@ function showAccountRoute(focus = false) {
   $('clientModuleData').replaceChildren();
   $('clientOverview').hidden = false;
   void hydrateClientDashboard({ modules: session.modules ?? [], request, isCurrent: () => view === 'account' && version === moduleVersion });
-  void hydrateClientFeed({ modules: session.modules ?? [], request, isCurrent: () => view === 'account' && version === moduleVersion });
+  void hydrateClientFeed({
+    modules: session.modules ?? [], request, clientId: session.client.id, assisted: Boolean(session.assisted),
+    isCurrent: () => view === 'account' && version === moduleVersion,
+  });
   if (window.location.hash === '#atualizacoes') {
     requestAnimationFrame(() => $('atualizacoes').scrollIntoView({ behavior: 'smooth', block: 'start' }));
   } else if (focus) $('clientName').focus();
