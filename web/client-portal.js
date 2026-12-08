@@ -66,6 +66,7 @@ const documentAlerts=mountClientDocumentAlerts({
     const docs=session?.modules?.find(item=>item.id==='documentos');
     if(docs && location.hash==='#modulo-documentos')
       await openModule(docs,1,false,'Documento enviado com sucesso.');
+    else if(view==='account')showAccountRoute(false);
   },
 });
 
@@ -432,9 +433,18 @@ function renderNotifications() {
     copy.append(element('strong', item.title), element('small', item.message));
     link.append(mark, copy);
     if (unreadIds.has(item.id)) link.append(element('i', '', 'client-notify-unread-mark'));
-    link.addEventListener('click', () => {
+    link.addEventListener('click', event => {
       saveSeenNotificationIds([...seenNotificationIds(), item.id]);
       closeHeaderPopovers();
+      const requestId=/^solicitacao:([a-f0-9-]{36}):/i.exec(item.id)?.[1];
+      if(requestId && view==='account' && session?.client?.id) {
+        event.preventDefault();
+        void request('document-requests/'+encodeURIComponent(requestId))
+          .then(data=>{
+            if(view==='account'&&data?.item)documentAlerts.open(data.item,session.client.id);
+          })
+          .catch(()=>{window.location.hash='#modulo-documentos';});
+      }
     });
     list.append(link);
   }
