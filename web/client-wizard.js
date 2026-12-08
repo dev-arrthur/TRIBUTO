@@ -2,6 +2,7 @@ import { companyGroups, groupPicker } from './company-groups.js';
 import { CLIENT_REGIMES as regimes, formatCaepf, validCaepf } from './client-registration.js';
 import { CLIENT_MODULES } from './client-modules.js';
 import { openClientAssistance } from './client-assist.js';
+import { CLIENT_PORTAL_LOGIN_PATH, clientPortalLoginUrl, clientAccessInvitation, clientAccessEmailHref } from './client-access-invite.js';
 
 const states = new Map([
   ['AC', 'Acre'], ['AL', 'Alagoas'], ['AP', 'Amapá'], ['AM', 'Amazonas'], ['BA', 'Bahia'], ['CE', 'Ceará'],
@@ -947,7 +948,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
       }
     });
     const loginLink = el('a', 'button button-quiet', 'Ver tela de entrada do cliente');
-    loginLink.href = '/cliente';
+    loginLink.href = CLIENT_PORTAL_LOGIN_PATH;
     loginLink.target = '_blank';
     loginLink.rel = 'noopener';
     const expires = formatTime(access?.activationExpiresAt);
@@ -956,6 +957,53 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
     appendDetails(loginDetails, [['Login', access?.username || record.document || record.cnpj]]);
     copyRow.append(field('Código de ativação', code), copy);
     refs.accessPanel.append(el('p', 'client-wizard-description', caption), loginDetails, copyRow, loginLink, feedback);
+  }
+
+  // Compartilhamento explícito pelo colaborador. O link abre o login real,
+  // sem usar cookies de suporte e sem incluir o código de ativação na URL.
+  function appendAccessInvite(access, activationCode = '') {
+    const portalUrl=clientPortalLoginUrl(window.location.origin);
+    const login=access?.username || client?.document || client?.cnpj || '';
+    const email=client?.contacts?.find(contact=>typeof contact.email==='string'&&contact.email.includes('@'))?.email || '';
+    const title=el('h4','','Enviar acesso ao aplicativo');
+    const help=el('p','client-wizard-note',
+      'Envie o endereço abaixo para o cliente acessar com seu CNPJ/CPF/CAEPF e senha pessoal.'
+      + (activationCode ? ' O código de primeiro acesso é válido por tempo limitado e deve ser entregue somente ao destinatário.' :
+        ' Se o cliente ainda não tem senha, gere um código de ativação antes de enviar.'));
+    const url=el('input','client-wizard-invite-link');
+    url.type='text';url.readOnly=true;url.value=portalUrl;
+    url.setAttribute('aria-label','Link de acesso do cliente');
+    const actions=el('div','client-wizard-access-invite-actions');
+    const copyLink=button('Copiar link',{glyph:'link-45deg'});
+    const copyInvite=button(activationCode?'Copiar convite com código':'Copiar instruções',{glyph:'clipboard'});
+    const emailLink=el('a','button button-quiet','Enviar convite por e-mail');
+    emailLink.href=clientAccessEmailHref({to:email,name:client?.name||client?.nickname,username:login,url:portalUrl});
+    emailLink.setAttribute('title','Abre o e-mail para revisão e envio. O código de ativação não será incluído automaticamente.');
+    const direct=el('a','button button-quiet','Abrir login do cliente');
+    direct.href=CLIENT_PORTAL_LOGIN_PATH;
+    direct.target='_blank';direct.rel='noopener noreferrer';
+    const note=el('p','client-wizard-note');note.setAttribute('role','status');
+    async function copyText(value) {
+      try { await navigator.clipboard.writeText(value); note.textContent='Copiado. Confira o destinatário antes de enviar.'; }
+      catch {
+        const manual=el('textarea','client-wizard-invite-manual');
+        manual.value=value;manual.readOnly=true;manual.rows=5;
+        note.textContent='Não foi possível copiar automaticamente. Selecione o texto abaixo.';
+        note.after(manual);manual.focus();manual.select();
+      }
+    }
+    copyLink.addEventListener('click',()=>void copyText(portalUrl));
+    copyInvite.addEventListener('click',()=>{
+      const invitation=clientAccessInvitation({
+        name:client?.name||client?.nickname,username:login,url:portalUrl,
+        activationCode,expiresAt:formatTime(access?.activationExpiresAt),
+      });
+      void copyText(invitation);
+    });
+    actions.append(copyLink,copyInvite,emailLink,direct);
+    const section=el('section','client-wizard-access-invite');
+    section.append(title,help,url,actions,note);
+    refs.accessPanel.append(section);
   }
 
   let accessGuard = false;
@@ -1007,8 +1055,9 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
       controls.append(reset, revoke, cancelAction);
       refs.accessPanel.append(controls, message);
     }
+    appendAccessInvite(access,activationCode);
     if (isAdmin() && client?.active) {
-      const assist = button('Entrar no painel do cliente', { primary: true, glyph: 'eye' });
+      const assist = button('Visualizar como suporte (somente leitura)', { primary: true, glyph: 'eye' });
       assist.title = 'Abre diretamente o painel em modo somente leitura, sem senha ou código do cliente.';
       const assistFeedback = el('p', 'client-wizard-note');
       assistFeedback.setAttribute('role', 'status');
