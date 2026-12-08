@@ -893,6 +893,13 @@ function updateSidebarActive(moduleId = null) {
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
+  // O módulo selecionado no menu Mais também deve destacar a opção correta.
+  for (const link of $('clientMoreLinks').querySelectorAll('a')) {
+    const active = link.getAttribute('href') === '#modulo-' + moduleId;
+    link.classList.toggle('active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
   if (!moduleId) $('clientSidebarDashboard').setAttribute('aria-current', 'page');
   else $('clientSidebarDashboard').removeAttribute('aria-current');
   scheduleDockIndicator();

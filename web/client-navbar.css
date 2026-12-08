@@ -213,3 +213,221 @@ html[data-client-theme="dark"] .client-accent-option[aria-pressed="true"] {
     outline:2px solid Highlight;outline-offset:1px;
   }
 }
+
+
+/* FIX: aplicar a cor escolhida à navbar INTEIRA, não somente ao círculo ativo.
+ * Cascata final intencional: client-navbar.css é carregado após tema e desktop.
+ * Tokens garantem Vinho/Ameixa/Azul tanto em Claro quanto em Escuro.
+ */
+html[data-client-accent="wine"],html:not([data-client-accent]) {
+  --client-nav-panel-from:#492337;
+  --client-nav-panel-to:#221620;
+  --client-nav-panel-glow:#a94f6c52;
+  --client-nav-dock-from:#63384d;
+  --client-nav-dock-to:#29202d;
+  --client-nav-border:#d1a2b35e;
+  --client-nav-muted:#eecbd9;
+  --client-nav-hover:#ffffff1b;
+  --client-nav-surface:#ffffff12;
+}
+html[data-client-accent="plum"] {
+  --client-nav-panel-from:#44305b;
+  --client-nav-panel-to:#241b35;
+  --client-nav-panel-glow:#a07cc260;
+  --client-nav-dock-from:#59436e;
+  --client-nav-dock-to:#2c243b;
+  --client-nav-border:#c1aad96b;
+  --client-nav-muted:#e3d4f3;
+  --client-nav-hover:#ffffff20;
+  --client-nav-surface:#ffffff14;
+}
+html[data-client-accent="ocean"] {
+  --client-nav-panel-from:#245a6b;
+  --client-nav-panel-to:#142a37;
+  --client-nav-panel-glow:#64a4b65c;
+  --client-nav-dock-from:#326c7b;
+  --client-nav-dock-to:#192f3b;
+  --client-nav-border:#95ccd56b;
+  --client-nav-muted:#c9e5eb;
+  --client-nav-hover:#ffffff1d;
+  --client-nav-surface:#ffffff13;
+}
+/* Escuro: manter a tonalidade selecionada, com luminância menor. */
+html[data-client-theme="dark"][data-client-accent="wine"] {
+  --client-nav-panel-from:#34202f;
+  --client-nav-panel-to:#16131f;
+  --client-nav-panel-glow:#8c476451;
+  --client-nav-dock-from:#4b2d40;
+  --client-nav-dock-to:#211b2a;
+  --client-nav-border:#a979915b;
+}
+html[data-client-theme="dark"][data-client-accent="plum"] {
+  --client-nav-panel-from:#30253e;
+  --client-nav-panel-to:#171423;
+  --client-nav-panel-glow:#74589755;
+  --client-nav-dock-from:#413452;
+  --client-nav-dock-to:#201c2d;
+  --client-nav-border:#a48dbb62;
+}
+html[data-client-theme="dark"][data-client-accent="ocean"] {
+  --client-nav-panel-from:#1e3e4b;
+  --client-nav-panel-to:#101d28;
+  --client-nav-panel-glow:#44889f4d;
+  --client-nav-dock-from:#254c5a;
+  --client-nav-dock-to:#142532;
+  --client-nav-border:#82b2bc60;
+}
+/* A sidebar, o cabeçalho de navegação e o menu recolhido usam os MESMOS tokens.
+ * A especificidade cobre o degradê bordô fixo definido pelo CSS anterior. */
+html[data-client-accent] .client-shell .client-sidebar {
+  background:
+    radial-gradient(ellipse at 24% -10%,var(--client-nav-panel-glow),transparent 58%),
+    linear-gradient(165deg,var(--client-nav-panel-from),var(--client-nav-panel-to))!important;
+  border-right:1px solid var(--client-nav-border);
+}
+html[data-client-accent] .client-shell .client-side-link {
+  color:#f7ecf4;
+}
+html[data-client-accent] .client-shell .client-side-link .bi {
+  color:var(--client-nav-muted);
+}
+html[data-client-accent] .client-shell .client-side-link:hover:not(.active) {
+  color:#fff;
+  background:var(--client-nav-hover);
+  border-color:var(--client-nav-border);
+}
+html[data-client-accent] .client-shell .client-side-link.active,
+html[data-client-accent] .client-shell .client-side-link[aria-current="page"] {
+  color:#fff;
+  background:linear-gradient(110deg,var(--client-nav-accent),var(--client-nav-deep));
+  border-color:var(--client-nav-border);
+  box-shadow:0 7px 19px #08061140,inset 0 1px 0 #ffffff20;
+}
+html[data-client-accent] .client-shell .client-side-link.active .bi,
+html[data-client-accent] .client-shell .client-side-link[aria-current="page"] .bi {
+  color:#fff;
+}
+html[data-client-accent] .client-sidebar-caption {
+  color:var(--client-nav-muted);
+}
+html[data-client-accent] .client-sidebar-account {
+  background:var(--client-nav-surface);
+  border-color:var(--client-nav-border);
+  color:#fff;
+}
+html[data-client-accent] .client-sidebar-account:hover,
+html[data-client-accent] .client-sidebar-account.active {
+  background:var(--client-nav-hover);
+  border-color:var(--client-nav-indicator);
+}
+html[data-client-accent] .client-sidebar-account-icon,
+html[data-client-accent] .client-shell[data-sidebar-collapsed="true"] .client-sidebar-brand-row .client-sidebar-logo {
+  background:linear-gradient(145deg,var(--client-nav-accent),var(--client-nav-deep));
+}
+html[data-client-accent] .client-sidebar-account-copy small,
+html[data-client-accent] .client-sidebar-account-arrow {
+  color:var(--client-nav-muted);
+}
+html[data-client-accent] .client-sidebar-support {
+  background:var(--client-nav-surface);
+  border-color:var(--client-nav-border);
+}
+html[data-client-accent] .client-sidebar-support .client-support-icon {
+  background:var(--client-nav-accent);
+  color:#fff;
+}
+html[data-client-accent] .client-sidebar-support small,
+html[data-client-accent] .client-sidebar-signature {color:var(--client-nav-muted);}
+html[data-client-accent] .client-sidebar-collapse {
+  background:var(--client-nav-surface);
+  border-color:var(--client-nav-border);
+  color:#fff;
+}
+html[data-client-accent] .client-sidebar-collapse:hover {
+  background:var(--client-nav-hover);
+  border-color:var(--client-nav-indicator);
+}
+/* Cabeçalho neutro no tema claro/escuro; ações selecionadas seguem o esquema da navbar. */
+html[data-client-accent] .client-shell .client-top-icon-button[aria-expanded="true"] {
+  border-color:var(--client-nav-indicator);
+  background:var(--cp-soft);
+  color:var(--client-nav-active-ink);
+}
+html[data-client-theme="dark"][data-client-accent] .client-shell .client-top-icon-button[aria-expanded="true"] {
+  color:var(--client-nav-indicator);
+}
+/* Cores e itens selecionados no menu "Mais". */
+html[data-client-accent] .client-more-link:hover,
+html[data-client-accent] .client-more-link[aria-current="page"] {
+  border-color:var(--client-nav-indicator);
+  color:var(--client-nav-active-ink);
+  background:var(--client-nav-tint);
+}
+html[data-client-theme="dark"][data-client-accent] .client-more-link:hover,
+html[data-client-theme="dark"][data-client-accent] .client-more-link[aria-current="page"] {
+  color:#f8ecf4;
+  background:var(--cp-soft-strong);
+}
+/* Dock: toda a superfície (incluindo borda e reflexo) acompanha a cor em Meu perfil. */
+@media (max-width:900px) {
+  html[data-client-accent] .client-shell .client-bottom-nav {
+    background:
+      radial-gradient(ellipse at 25% -45%,var(--client-nav-panel-glow),transparent 68%),
+      linear-gradient(145deg,var(--client-nav-dock-from),var(--client-nav-dock-to))!important;
+    border:1px solid var(--client-nav-border);
+    box-shadow:0 16px 41px #120a1c64,inset 0 1px 0 #ffffff38;
+    backdrop-filter:blur(16px) saturate(1.12);
+  }
+  html[data-client-accent] .client-shell .client-bottom-nav::before {
+    background:linear-gradient(120deg,#ffffff14,transparent 44%,#ffffff06 75%,transparent);
+  }
+  html[data-client-accent] .client-bottom-nav .client-bottom-item:not(.active):not([aria-expanded="true"]) {
+    color:#fff3fa;
+  }
+  html[data-client-accent] .client-bottom-nav .client-bottom-item.active,
+  html[data-client-accent] .client-bottom-nav .client-bottom-item[aria-expanded="true"] {
+    color:var(--client-nav-active-ink);
+  }
+  html[data-client-accent] .client-bottom-nav .client-bottom-item.active>.bi,
+  html[data-client-accent] .client-bottom-nav .client-bottom-item[aria-expanded="true"]>.bi {
+    color:var(--client-nav-active-ink);
+  }
+  html[data-client-accent] .client-bottom-nav .client-dock-indicator {
+    background:linear-gradient(145deg,#fff,var(--client-nav-tint));
+    border:1px solid #ffffffee;
+    box-shadow:0 4px 14px #09081359,inset 0 1px 0 #fff;
+  }
+  html[data-client-accent] .client-bottom-nav .client-bottom-item.active::after,
+  html[data-client-accent] .client-bottom-nav .client-bottom-item[aria-expanded="true"]::after {
+    background:var(--client-nav-accent);
+    border-color:var(--client-nav-dock-to);
+    box-shadow:0 0 0 2px #fff8;
+  }
+  html[data-client-accent] .client-bottom-nav .client-bottom-item:hover:not(.active):not([aria-expanded="true"]) {
+    background:var(--client-nav-hover);
+  }
+  html[data-client-accent] .client-bottom-nav .client-bottom-item:focus-visible {
+    outline-color:var(--client-nav-indicator);
+  }
+}
+@media(forced-colors:active) {
+  html[data-client-accent] .client-shell .client-side-link.active,
+  html[data-client-accent] .client-shell .client-bottom-item.active {
+    forced-color-adjust:auto;
+    border:2px solid Highlight;
+  }
+}
+
+/* O atalho Meu perfil deve usar a mesma cor ativa de Início/serviços. */
+html[data-client-accent] .client-sidebar-account.active {
+  background:linear-gradient(105deg,var(--client-nav-accent),var(--client-nav-deep));
+  border-color:var(--client-nav-border);
+  color:#fff;
+}
+html[data-client-accent] .client-sidebar-account.active .client-sidebar-account-icon {
+  background:#ffffff2c;
+}
+html[data-client-accent] .client-sidebar-account.active .client-sidebar-account-copy small,
+html[data-client-accent] .client-sidebar-account.active .client-sidebar-account-arrow {
+  color:#fff1f6;
+}
