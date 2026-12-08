@@ -513,3 +513,24 @@ select.task-status { border: 1px solid currentColor; max-width: 135px; }
 
 a.nav-link, a.module-open-button, a.text-button { text-decoration: none; }
 a.text-button:hover { text-decoration: underline; }
+
+/* Sucesso do Cliente — central de solicitações para o APP Cliente. */
+.cs-docdesk{display:grid;gap:18px;margin:20px 0 26px;padding:24px;border-radius:20px}
+.cs-docdesk .surface-header h2{margin:0 0 6px;font-size:1.3rem}
+.cs-docdesk .surface-header p{margin:0;color:var(--muted,#766c77);line-height:1.5}
+.cs-docdesk-toolbar{display:grid;grid-template-columns:minmax(180px,1fr) minmax(210px,1.4fr) auto;gap:10px}
+.cs-docdesk input,.cs-docdesk select,.cs-docdesk textarea{width:100%;min-width:0;border-radius:11px;border:1px solid var(--line,#d9d4dc);background:var(--surface,#fff);color:var(--text,#24212a);padding:12px;font:inherit}
+.cs-docdesk-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:20px;border:1px solid var(--line,#e4dce3);border-radius:16px;background:var(--surface,#fff)}
+.cs-docdesk-form h3,.cs-docdesk-form label:nth-of-type(3),.cs-docdesk-form>p{grid-column:1/-1}
+.cs-docdesk-form h3{margin:0;font-size:1.05rem}
+.cs-docdesk-field{display:grid;gap:6px;font-size:.9rem;font-weight:650}
+.cs-docdesk-field textarea{min-height:90px;resize:vertical}
+.cs-docdesk-form>.button{justify-self:start;align-self:end}
+.cs-docdesk-list{display:grid;gap:12px;margin-top:12px}
+.cs-docdesk-item{display:grid;gap:10px;padding:18px;border:1px solid var(--line,#e6dfe7);border-radius:15px;background:var(--surface,#fff)}
+.cs-docdesk-item>strong{font-size:1rem}
+.cs-docdesk-item>p{margin:0;line-height:1.5;color:var(--muted,#7e7380)}
+.cs-docdesk-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.cs-docdesk-actions select{width:auto;min-width:160px}
+.cs-docdesk-status{color:var(--muted,#756775);font-size:.88rem}
+@media(max-width:760px){.cs-docdesk{padding:15px}.cs-docdesk-toolbar,.cs-docdesk-form{grid-template-columns:1fr}.cs-docdesk-form h3,.cs-docdesk-form label:nth-of-type(3),.cs-docdesk-form>p{grid-column:auto}.cs-docdesk-actions select{width:100%}}
