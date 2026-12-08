@@ -30,6 +30,8 @@ let overflowModuleIds = new Set();
 let adminCsrfToken = null;
 let adminCompanies = [];
 let adminNavigating = false;
+let adminPortalAvailable = false;
+const clientLoginMode = new URLSearchParams(window.location.search).get('entrar') === '1';
 let notificationVersion = 0;
 let notificationItems = [];
 let notificationErrors = false;
@@ -128,6 +130,16 @@ function renderAdminCompanies() {
   }
 }
 
+$('clientAdminLoginAsClient').addEventListener('click', () => {
+  // O login normal exige a senha própria do cliente. Nunca transfere a sessão de suporte.
+  adminNavigating = false;
+  session = null;
+  show('login', { notice:'Acesse como cliente com o CNPJ, CPF ou CAEPF e a senha pessoal. No primeiro acesso, utilize o código de ativação enviado pela Maximum.' });
+  username.focus();
+});
+$('clientLoginBackToAdmin').addEventListener('click', () => {
+  if (adminPortalAvailable) { session=null; show('admin'); }
+});
 $('clientAdminSearch').addEventListener('input', () => {
   if (view === 'admin' && !adminNavigating) renderAdminCompanies();
 });
@@ -146,7 +158,7 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   const copy = {
     loading: ['Portal do Cliente', 'Verificando seu acesso…'],
     retry: ['Portal do Cliente', ''],
-    admin: ['Acessar painel de um cliente', 'Escolha a empresa. A Central Maximum abrirá seu painel automaticamente, sem senha ou código temporário.'],
+    admin: ['Visualizar empresa como suporte', 'Escolha uma empresa para consultar seu aplicativo em modo somente leitura. Para acessar com o login de cliente, use o botão abaixo.'],
     assistEnd: ['Acesso assistido encerrado', 'Inicie uma nova sessão de suporte pelo painel administrativo da Maximum.'],
     login: ['Entrar no portal', 'Use o CNPJ, CPF ou CAEPF do cadastro e sua senha ou código de primeiro acesso.'],
     activate: ['Definir sua primeira senha', 'Crie uma senha pessoal para acessar o portal.'],
@@ -167,6 +179,7 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   $('clientDescription').textContent = description;
   $('clientDescription').hidden = !description;
   $('clientAdminAccess').hidden = view !== 'admin';
+  $('clientLoginBackToAdmin').hidden = view !== 'login' || !adminPortalAvailable;
   $('clientLoginHelp').hidden = view === 'admin' || view === 'assistEnd';
   login.hidden = view !== 'login';
   change.hidden = !isChanging;
@@ -441,7 +454,7 @@ function renderNotifications() {
         event.preventDefault();
         void request('document-requests/'+encodeURIComponent(requestId))
           .then(data=>{
-            if(view==='account'&&data?.item)documentAlerts.open(data.item,session.client.id);
+            if(view==='account'&&data?.item)documentAlerts.open(data.item,session.client.id,{assistMode:Boolean(session?.assisted)});
           })
           .catch(()=>{window.location.hash='#modulo-documentos';});
       }
@@ -968,7 +981,7 @@ function showAccountRoute(focus = false) {
   $('clientOverview').hidden = false;
   void hydrateClientFeed({
     modules: session.modules ?? [], request, clientId: session.client.id, assisted: Boolean(session.assisted),
-    onRequestOpen: item => documentAlerts.open(item,session.client.id),
+    onRequestOpen: item => documentAlerts.open(item,session.client.id,{assistMode:Boolean(session?.assisted)}),
     isCurrent: () => view === 'account' && version === moduleVersion,
   });
   if (window.location.hash === '#atualizacoes') {
@@ -982,36 +995,42 @@ function showSession(data, focus = true) {
 }
 
 async function restoreSession() {
-  show('loading', { focus: false });
-  if (!assistMode) {
-    try {
-      const platform = await requestPlatform('/session');
-      if (platform.user?.active && platform.user.role === 'admin' && platform.csrfToken) {
-        adminCsrfToken = platform.csrfToken;
-        adminNavigating = false;
-        session = null;
-        show('admin', { focus: false });
-        $('clientAdminReload').hidden = true;
-        feedback('clientAdminStatus', 'Carregando empresas disponíveis…');
+  show('loading', { focus:false });
+  // Em suporte só há acesso de leitura. No portal comum, uma sessão autenticada
+  // do cliente deve prevalecer sobre o login administrativo no mesmo navegador.
+  if (assistMode) {
+    try { showSession(await request('session'),false); }
+    catch { show('assistEnd',{error:'Não foi possível validar o acesso assistido.'}); }
+    return;
+  }
+  try {
+    const clientSession=await request('session');
+    if (clientSession?.client) { showSession(clientSession,false); return; }
+  } catch { /* Sem sessão de cliente: oferecer login ou suporte. */ }
+  try {
+    const platform=await requestPlatform('/session');
+    adminPortalAvailable=Boolean(platform.user?.active && platform.user.role==='admin' && platform.csrfToken);
+    if (adminPortalAvailable) {
+      adminCsrfToken=platform.csrfToken;
+      if (!clientLoginMode) {
+        adminNavigating=false;
+        session=null;
+        show('admin',{focus:false});
+        $('clientAdminReload').hidden=true;
+        feedback('clientAdminStatus','Carregando empresas disponíveis…');
         try {
-          const { clients } = await requestPlatform('/clients/app');
-          adminCompanies = (Array.isArray(clients) ? clients : []).filter(company => company.active === true);
+          const {clients}=await requestPlatform('/clients/app');
+          adminCompanies=(Array.isArray(clients)?clients:[]).filter(company=>company.active===true);
           renderAdminCompanies();
-        } catch (error) {
-          feedback('clientAdminStatus', error.message || 'Não foi possível consultar as empresas.');
-          $('clientAdminReload').hidden = false;
+        } catch(error) {
+          feedback('clientAdminStatus',error.message||'Não foi possível consultar as empresas.');
+          $('clientAdminReload').hidden=false;
         }
         return;
       }
-    } catch {
-      // A sessão da Central pode não existir. O login próprio do cliente continua disponível.
     }
-  }
-  try {
-    showSession(await request('session'), false);
-  } catch {
-    show('retry', { error: 'Não foi possível verificar seu acesso.' });
-  }
+  } catch { /* Um login interno indisponível não impede o acesso do cliente. */ }
+  show('login',{focus:false});
 }
 
 function present(error) {

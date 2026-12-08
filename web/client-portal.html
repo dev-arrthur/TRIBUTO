@@ -40,7 +40,8 @@
           <button id="clientRetry" class="button button-quiet" type="button" hidden>Tentar novamente</button>
           <button id="clientBootReload" class="button button-primary" type="button" hidden>Atualizar página</button>
           <section id="clientAdminAccess" class="client-admin-access" aria-label="Acesso direto do administrador" hidden>
-            <p class="client-admin-description"><i class="bi bi-shield-check" aria-hidden="true"></i> Você já está conectado à Central Maximum. Selecione a empresa e entre diretamente, sem usar a senha ou o código do cliente.</p>
+            <p class="client-admin-description"><i class="bi bi-shield-check" aria-hidden="true"></i> Visualize a empresa em modo de suporte, somente leitura. Para testar o acesso real, use o login próprio do cliente.</p>
+            <button id="clientAdminLoginAsClient" type="button" class="button button-primary button-full"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Entrar como cliente (login normal)</button>
             <div class="field">
               <label for="clientAdminSearch">Buscar empresa</label>
               <input id="clientAdminSearch" type="search" autocomplete="off" placeholder="Nome, código, CNPJ ou CPF" aria-controls="clientAdminCompanies">
@@ -62,6 +63,7 @@
             </div>
             <button class="button button-primary button-full" type="submit">Acessar meu painel <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
           </form>
+          <button id="clientLoginBackToAdmin" type="button" class="button button-quiet button-full" hidden>Voltar às empresas do suporte</button>
           <form id="clientChange" method="post" action="/v1/client/change-password" hidden>
             <div id="clientCurrentField" class="field">
               <label for="clientCurrentPassword">Senha atual</label>

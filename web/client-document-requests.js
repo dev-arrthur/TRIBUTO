@@ -172,6 +172,14 @@ export function renderDocumentRequests(data,{
       }else if(!assistMode){
         card.append(el('p','Este documento está sendo analisado. Caso seja necessário corrigir algo, a Maximum solicitará uma nova versão.','client-request-step-message'));
       }
+      if(assistMode){
+        const assist=el('div','','client-request-assisted-note');
+        assist.append(icon('shield-check'),el('span','Visão assistida: você pode abrir, conferir e baixar os arquivos, mas não enviar em nome do cliente. O envio é feito pelo login próprio da empresa.'));
+        const link=el('a','Abrir login normal do cliente','client-request-open');
+        link.href='/cliente?entrar=1';
+        assist.append(link);
+        card.append(assist);
+      }
       if(detail?.versions)card.append(renderHistory(detail));
     }
     return card;
@@ -275,8 +283,9 @@ export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,des
   closeButton.addEventListener('click',close);
   dialog.addEventListener('cancel',()=>{dialog.hidden=true;});
   return {
-    open:(item,clientId)=>{
+    open:(item,clientId,options={})=>{
       if(clientId&&company!==clientId)company=clientId;
+      assisted=Boolean(options.assistMode);
       void openRequest(item);
     },
     update(data,id,options={}){
