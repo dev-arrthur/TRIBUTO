@@ -15,7 +15,7 @@ export async function handleSuccessDocumentRequests({ req, res, route, user, sen
   const match = ROUTE.exec(route);
   if (!match) return false;
   if (!documentRequests) throw new ApiError(503, 'DOCUMENT_REQUESTS_UNAVAILABLE', 'Solicitações temporariamente indisponíveis.');
-  permit(user, 'workItemRead');
+  permit(user, 'clientDocumentRead');
   const [, id, requestId, file] = match;
   if (!id && req.method === 'GET') {
     const directory = await listDirectory(clients, user);
@@ -29,10 +29,10 @@ export async function handleSuccessDocumentRequests({ req, res, route, user, sen
   const scope = connection => requireDirectoryClient(clients, user, client, connection);
   if (!requestId && req.method === 'GET') {
     const page = Number(new URL(req.url, 'http://localhost').searchParams.get('page') || 1);
-    return send(res, 200, await documentRequests.list(client.id, page));
+    return send(res, 200, await documentRequests.list(client.id, page, 'sucesso'));
   }
   if (!requestId && req.method === 'POST') {
-    permit(user, 'workItemCreate');
+    permit(user, 'clientDocumentCreate');
     if (!client.active || !client.modules?.includes('documentos')) {
       throw new ApiError(409, 'CLIENT_MODULE_DISABLED', 'O cliente precisa estar ativo com Documentos habilitado no aplicativo.');
     }
@@ -41,14 +41,14 @@ export async function handleSuccessDocumentRequests({ req, res, route, user, sen
       { ...input, department:'sucesso' }, user._id, scope) });
   }
   if (requestId && file && ['GET','HEAD'].includes(req.method)) {
-    const attachment = await documentRequests.getFile(client.id, requestId);
+    const attachment = await documentRequests.getFile(client.id, requestId, 'sucesso');
     if (!attachment) throw new ApiError(404, 'FILE_NOT_FOUND', 'Documento ainda não enviado.');
     return sendAttachment(res, attachment, req.method === 'HEAD');
   }
   if (requestId && !file && req.method === 'PATCH') {
-    permit(user, 'workItemUpdate');
+    permit(user, 'clientDocumentManage');
     const { status } = await readBody(req, 1024);
-    return send(res, 200, await documentRequests.updateStatus(client.id, requestId, status, user._id, scope));
+    return send(res, 200, await documentRequests.updateStatus(client.id, requestId, status, user._id, scope, 'sucesso'));
   }
   throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Método não permitido.');
 }

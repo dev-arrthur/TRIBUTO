@@ -8,6 +8,7 @@ import { crmSectionFromQuery, mountSectorNavigation } from './sectors.js';
 import { latestAdmissionDate, mountCompanyPortfolio, mountUserWizard, showRoleGrantOptions } from './user-wizard.js';
 import { mountUserBadges } from './user-badges.js';
 import { mountSuccessOverview } from './customer-success.js';
+import { mountSuccessClients } from './customer-success-clients.js';
 import { mountSectorTasks } from './sector-tasks.js';
 import { MARKETING_TASK_STATUSES, mountMarketingTasks } from './marketing-tasks.js';
 import { mountWorkAgenda } from './marketing-tasks-agenda.js';
@@ -92,6 +93,9 @@ const actionLabels = {
   dossierRead: 'Consultar dossiês da carteira',
   dossierCreate: 'Cadastrar e editar dossiês',
   dossierLink: 'Gerar e revogar links de dossiê',
+  clientDocumentRead:'Consultar documentos solicitados aos clientes',
+  clientDocumentCreate:'Solicitar documentação pelo APP Cliente',
+  clientDocumentManage:'Analisar e concluir solicitações de documentos',
   dossierFeesRead: 'Visualizar honorários',
   dossierFees: 'Gerenciar e enviar honorários',
   clientAppManage: 'Gerenciar o APP Cliente e os acessos das empresas',
@@ -104,8 +108,9 @@ const actionDependencies = {
   sectorTalkSend: 'sectorTalkRead', whatsappReply: 'whatsappRead', whatsappTicketUpdate: 'whatsappRead',
   marketingCrmManage: 'marketingCrmRead', marketingStoryManage: 'marketingStoryRead', agentManage: 'agentRead',
   dossierCreate: 'dossierRead', dossierLink: 'dossierRead', dossierFeesRead: 'dossierRead', dossierFees: 'dossierFeesRead',
+  clientDocumentCreate:'clientDocumentRead', clientDocumentManage:'clientDocumentRead',
 };
-const editLevelActions = new Set(['workItemCreate', 'workItemUpdate', 'whatsappReply', 'whatsappTicketUpdate', 'marketingCrmRead', 'marketingCrmManage', 'marketingStoryManage', 'dossierCreate', 'dossierLink', 'dossierFees']);
+const editLevelActions = new Set(['clientDocumentCreate', 'clientDocumentManage', 'workItemCreate', 'workItemUpdate', 'whatsappReply', 'whatsappTicketUpdate', 'marketingCrmRead', 'marketingCrmManage', 'marketingStoryManage', 'dossierCreate', 'dossierLink', 'dossierFees']);
 const manageLevelActions = new Set(['clubMoodRead', 'smtpManage', 'clientAppManage', 'agentManage']);
 const taskStatusLabels = { open: 'Aberta', in_progress: 'Em andamento', done: 'Concluída' };
 const state = { session: null, view: 'overview', companies: [], clients: null, users: [], agents: [], selectedCompanyCnpj: null, nfsePage: 1, nfseHasMore: false, nfseRequest: 0 };
@@ -857,6 +862,7 @@ function navigate(view, { replace = false } = {}) {
     stories: sector.id === 'marketing' && canUse('marketing', 'marketingStoryRead'),
     clubMood: sector.id === 'rh' && canUse('rh', 'clubMoodRead'),
     dossier: Object.hasOwn(dossierWorkspaces, sector.id) && canResource('dossiers', 'read', sector.id),
+    successClients: sector.id === 'sucesso-do-cliente' && canUse('sucesso-do-cliente', 'clientDocumentRead'),
     clientApp: sector.id === 'tecnologia' && canUse('tecnologia', 'clientAppManage'),
     agentRead: sector.id === 'tecnologia' && canUse('tecnologia', 'agentRead'),
     agentManage: sector.id === 'tecnologia' && canUse('tecnologia', 'agentManage'),
@@ -1147,6 +1153,11 @@ function showCustomerSuccessPanel(panel) {
   root.replaceChildren();
   if (panel === 'overview') mountSuccessOverview(root, { request, name: firstName(state.session.user.name),
     tasks: canUse('sucesso-do-cliente', 'workItemRead'), dossiers: canResource('dossiers', 'read', 'sucesso-do-cliente') });
+  if (panel === 'clientes-sucesso' && canUse('sucesso-do-cliente', 'clientDocumentRead')) {
+    mountSuccessClients(root, {request,
+      canCreate:canUse('sucesso-do-cliente','clientDocumentCreate'),
+      canReview:canUse('sucesso-do-cliente','clientDocumentManage')});
+  }
 }
 
 let technologyAgentPage, closeTechnologyAgents;

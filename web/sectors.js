@@ -7,7 +7,7 @@ import { fiscalNavigation, fiscalCompanyPanel, fiscalCompanyUrl, fiscalCompanyRo
 const get = (id) => document.getElementById(id);
 const areas = ['setor', 'whatsapp'];
 const titles = { setor: 'Setor', whatsapp: 'WhatsApp' };
-const icons = { 'app-cliente':'person-badge', overview: 'grid', obrigacoes: 'list-task', entregas: 'check2', carteira: 'briefcase', activities: 'list-task', tasks: 'list-task', metrics: 'graph-up', crm: 'envelope', stories: 'broadcast', humor: 'graph-up', fiscal: 'receipt', users: 'people', agents: 'broadcast', dossier: 'folder2-open', notifications: 'envelope' };
+const icons = { 'app-cliente':'person-badge', 'clientes-sucesso':'buildings', overview: 'grid', obrigacoes: 'list-task', entregas: 'check2', carteira: 'briefcase', activities: 'list-task', tasks: 'list-task', metrics: 'graph-up', crm: 'envelope', stories: 'broadcast', humor: 'graph-up', fiscal: 'receipt', users: 'people', agents: 'broadcast', dossier: 'folder2-open', notifications: 'envelope' };
 const crmSections = [
   { key: 'subscribers', slug: 'contatos', label: 'Contatos', icon: 'people' },
   { key: 'campaigns', slug: 'campanhas', label: 'Campanhas', icon: 'envelope' },
@@ -41,6 +41,7 @@ function sectionOptions(sector) {
     return panels;
   }
   const options = [{ id: 'overview', label: 'Visão geral' }];
+  if (sector.id === 'sucesso-do-cliente' && sector.successClients) options.push({ id:'clientes-sucesso', label:'Clientes', icon:'buildings', divider:true });
   if (sector.id === 'tecnologia' && sector.clientApp) options.push({id:'app-cliente', label:'APP Cliente', divider:true});
   if (sector.activities) options.push({ id: 'tasks', label: 'Tarefas' });
   if (sector.id === 'marketing') {

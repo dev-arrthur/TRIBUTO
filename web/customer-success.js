@@ -48,7 +48,7 @@ function chart(card, records, months, line) {
 export function mountSuccessOverview(root,{request,name,tasks,dossiers}) {
   const shell = el('div',null,'cs-overview');
   const grid = el('div',null,'cs-charts');
-  mountSuccessDocumentDesk(shell, request);
+  // A central de documentos está na aba exclusiva Clientes.
   shell.append(el('h1','Olá, '+name+'!'),grid);
   root.append(shell);
   const [year,month] = monthFormat.format(new Date()).split('-').map(Number);

@@ -78,12 +78,14 @@ export class ClientDocumentRequestStore {
     ].join(' '));
   }
 
-  async list(clientId, page = 1) {
+  async list(clientId, page = 1, department = null) {
     if (!Number.isSafeInteger(page) || page < 1 || page > 1000) invalid('Revise a página solicitada.');
     const [rows] = await this.pool.execute(
       'SELECT id,department,purpose,title,description,due_date,status,response_filename,created_at,updated_at'
       + ' FROM platform_client_document_requests WHERE client_id=?'
-      + ' ORDER BY created_at DESC,id DESC LIMIT 26 OFFSET ?', [clientId, (page - 1) * LIMIT]);
+      + (department ? ' AND department=?' : '')
+      + ' ORDER BY created_at DESC,id DESC LIMIT 26 OFFSET ?', department
+        ? [clientId, department, (page - 1) * LIMIT] : [clientId, (page - 1) * LIMIT]);
     return { items: rows.slice(0, LIMIT).map(rowView), page, hasMore: rows.length > LIMIT && page < 1000 };
   }
 
@@ -104,12 +106,13 @@ export class ClientDocumentRequestStore {
     return { id, ...values, status: 'pendente' };
   }
 
-  async updateStatus(clientId, id, status, actorId, verifyScope) {
+  async updateStatus(clientId, id, status, actorId, verifyScope, department = null) {
     if (!STATES.has(status)) invalid('Selecione uma situação válida.');
     return this.platformStore.transaction(async connection => {
       await verifyScope(connection);
       const [[record]] = await connection.execute(
-        'SELECT id, status FROM platform_client_document_requests WHERE id=? AND client_id=? FOR UPDATE', [id, clientId]);
+        'SELECT id, status FROM platform_client_document_requests WHERE id=? AND client_id=?' + (department ? ' AND department=?' : '') + ' FOR UPDATE',
+        department ? [id,clientId,department] : [id,clientId]);
       if (!record) throw new ApiError(404, 'DOCUMENT_REQUEST_NOT_FOUND', 'Solicitação não encontrada.');
       await connection.execute('UPDATE platform_client_document_requests SET status=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND client_id=?',
         [status, id, clientId]);
@@ -135,11 +138,11 @@ export class ClientDocumentRequestStore {
     });
   }
 
-  async getFile(clientId,id) {
+  async getFile(clientId,id,department = null) {
     const [[file]] = await this.pool.execute(
       'SELECT response_filename AS name,response_size AS size,response_content AS data'
-      + ' FROM platform_client_document_requests WHERE id=? AND client_id=? AND response_filename IS NOT NULL',
-      [id,clientId]);
+      + ' FROM platform_client_document_requests WHERE id=? AND client_id=? AND response_filename IS NOT NULL'
+      + (department ? ' AND department=?' : ''), department ? [id,clientId,department] : [id,clientId]);
     return file || null;
   }
 }

@@ -22,7 +22,8 @@ const DOSSIER_ACTIONS = Object.freeze({
 const DOSSIER_FEES_ACTIONS = Object.freeze({
   dossierFeesRead: 'view', dossierFees: 'edit',
 });
-const DOSSIER_MODULE_ACTIONS = Object.freeze({ ...MODULE_ACTIONS, ...DOSSIER_ACTIONS });
+const SUCCESS_ACTIONS = Object.freeze({clientDocumentRead:'view',clientDocumentCreate:'edit',clientDocumentManage:'edit'});
+const DOSSIER_MODULE_ACTIONS = Object.freeze({ ...MODULE_ACTIONS, ...DOSSIER_ACTIONS, ...SUCCESS_ACTIONS });
 const DIRECTOR_MODULE_ACTIONS = Object.freeze({ ...DOSSIER_MODULE_ACTIONS, ...DOSSIER_FEES_ACTIONS });
 const ACTION_PREREQUISITES = new Map([
   ['workItemCreate', 'workItemRead'],
@@ -34,7 +35,9 @@ const ACTION_PREREQUISITES = new Map([
   ['marketingStoryManage', 'marketingStoryRead'],
   ['agentManage', 'agentRead'],
   ['dossierCreate', 'dossierRead'],
-  ['dossierLink', 'dossierRead']
+  ['dossierLink', 'dossierRead'],
+  ['clientDocumentCreate','clientDocumentRead'],
+  ['clientDocumentManage','clientDocumentRead']
 ]);
 
 export const MODULES = Object.freeze([
