@@ -67,3 +67,33 @@ test('somente empresas ativas com Documentos habilitado recebem solicitação',a
     {title:'Contrato social',purpose:'abertura'}),{status:409,code:'CLIENT_MODULE_DISABLED'});
   company.modules=['documentos'];
 });
+
+test('o cadastro de cada empresa confirma o módulo real do APP, sem pressupor que está desativado',async()=>{
+  const yes=await invoke('GET','/clients/success/document-requests/'+clientId+'/profile');
+  assert.equal(yes.status,200);
+  assert.equal(yes.body.client.documentsEnabled,true);
+  company.modules=[];
+  const no=await invoke('GET','/clients/success/document-requests/'+clientId+'/profile');
+  assert.equal(no.body.client.documentsEnabled,false);
+  company.modules=['documentos'];
+});
+test('a API permite consultar resumo consolidado sem expor outros setores',async()=>{
+  calls.length=0;
+  documentRequests.summary=async(id,department)=>{
+    calls.push(['summary',id,department]);
+    return{total:4,pending:2,received:1,reviewing:0,completed:1,overdue:1};
+  };
+  const response=await invoke('GET','/clients/success/document-requests/'+clientId+'/summary');
+  assert.equal(response.status,200);
+  assert.equal(response.body.total,4);
+  assert.deepEqual(calls,[['summary',clientId,'sucesso']]);
+});
+test('filtro inválido é rejeitado no servidor; não permite descobrir documentos de outro setor',async()=>{
+  await assert.rejects(invoke('GET','/clients/success/document-requests/'+clientId+'?status=externo'),
+    {status:400,code:'DOCUMENT_REQUEST_STATUS'});
+});
+test('sem permissão de leitura não acessa perfil ou métricas',async()=>{
+  const forbidden={role:'member',active:true,_id:randomUUID(),moduleGrants:{}};
+  await assert.rejects(invoke('GET','/clients/success/document-requests/'+clientId+'/profile',null,forbidden),
+    {status:403,code:'FORBIDDEN'});
+});
