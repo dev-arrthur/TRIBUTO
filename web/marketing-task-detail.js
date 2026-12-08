@@ -4,11 +4,21 @@ import { taskAvatar } from './marketing-tasks-collaboration.js';
 
 const STATES = { open: 'A fazer', in_progress: 'Em andamento', done: 'Concluída', archived: 'Arquivada' };
 const PRIORITIES = { low: 'Baixa', normal: 'Normal', high: 'Alta', urgent: 'Urgente' };
+export const MARKETING_POST_METRICS = Object.freeze([
+  { name:'views', label:'Visualizações', icon:'eye' },
+  { name:'likes', label:'Curtidas', icon:'heart' },
+  { name:'postComments', label:'Comentários', icon:'chat-left-text' },
+  { name:'shares', label:'Compartilhamentos', icon:'share' },
+  { name:'saves', label:'Salvamentos', icon:'bookmark' },
+  { name:'profileVisits', label:'Visitas ao perfil', icon:'person-circle' },
+  { name:'reposts', label:'Reposts', icon:'arrow-repeat' },
+]);
 const FIELDS = {
   title: 'título', description: 'descrição', status: 'situação', dueAt: 'prazo', assigneeId: 'responsável',
   memberIds: 'participantes', mentionIds: 'menções', attachments: 'anexos', removeAttachmentIds: 'anexos',
   companyCnpj: 'empresa', priority: 'prioridade', tags: 'tags', checklist: 'checklist', campaign: 'campanha',
-  referenceUrl: 'link do post', socialChannel: 'rede social', desiredReach: 'alcance desejado', estimatedReach: 'alcance estimado'
+  referenceUrl: 'link do post', socialChannel: 'rede social', desiredReach: 'alcance desejado', estimatedReach: 'alcance estimado',
+  ...Object.fromEntries(MARKETING_POST_METRICS.map(({name,label}) => [name,label.toLocaleLowerCase('pt-BR')]))
 };
 const SHORT_DATE = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const TIMESTAMP = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
@@ -102,6 +112,10 @@ export function mountMarketingTaskDetail(host, { request, canUpdate, people = ()
               <div class="mtd-people" data-detail="people" aria-label="Participantes"></div>
             </header>
             <section class="mtd-section"><h3>Descrição</h3><div class="mtd-description" data-detail="description"></div></section>
+            <section class="mtd-section mtd-post-metrics" data-detail="postMetrics" hidden>
+              <div class="mtd-section-heading"><h3>Resultados da publicação</h3></div>
+              <div class="mtd-post-metrics-grid" data-detail="postMetricsGrid"></div>
+            </section>
             <section class="mtd-section">
               <div class="mtd-section-heading"><h3>Checklist</h3><span class="mtd-count" data-detail="progress"></span></div>
               <div class="mtd-checklist" data-detail="checklist"></div>
@@ -214,6 +228,16 @@ export function mountMarketingTaskDetail(host, { request, canUpdate, people = ()
       } catch { /* Registros antigos podem conter links incompletos. */ }
     }
     ui.more.hidden = !ui.extra.childElementCount;
+    ui.postMetricsGrid.replaceChildren();
+    for (const metric of MARKETING_POST_METRICS) {
+      const value = item[metric.name];
+      if (value === undefined || value === null) continue; // zero é um valor registrado
+      const tile = node('div', 'mtd-post-metric');
+      tile.append(icon(metric.icon), node('span', '', metric.label),
+        node('strong', '', Number(value).toLocaleString('pt-BR')));
+      ui.postMetricsGrid.append(tile);
+    }
+    ui.postMetrics.hidden = !ui.postMetricsGrid.childElementCount;
     const description = item.description || '';
     ui.description.replaceChildren(mentionText(description || 'Sem descrição.', item.mentionIds, team));
     ui.description.classList.toggle('mtd-subtle', !description);
