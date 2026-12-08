@@ -89,6 +89,24 @@ export class ClientDocumentRequestStore {
     return { items: rows.slice(0, LIMIT).map(rowView), page, hasMore: rows.length > LIMIT && page < 1000 };
   }
 
+  async summary(clientId, department = 'sucesso') {
+    const today = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date());
+    const [[row]] = await this.pool.execute(
+      'SELECT COUNT(*) AS total,'
+      + " COALESCE(SUM(status='pendente'),0) AS pending,"
+      + " COALESCE(SUM(status='enviado'),0) AS received,"
+      + " COALESCE(SUM(status='em-analise'),0) AS reviewing,"
+      + " COALESCE(SUM(status='concluido'),0) AS completed,"
+      + " COALESCE(SUM(due_date < ? AND status IN ('pendente','enviado','em-analise')),0) AS overdue"
+      + ' FROM platform_client_document_requests WHERE client_id=? AND department=?',
+      [today, clientId, department],
+    );
+    return Object.fromEntries(['total','pending','received','reviewing','completed','overdue']
+      .map(key => [key, Number(row?.[key]) || 0]));
+  }
+
   async create(clientId, input, actorId, verifyScope) {
     const values = validateDocumentRequest(input);
     const id = randomUUID();
