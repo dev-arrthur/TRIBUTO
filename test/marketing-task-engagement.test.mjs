@@ -39,6 +39,18 @@ test('quadro exibe até 12 tarefas inicialmente e preserva itens além do limite
   assert.equal(marketingTaskPreviewIds([]).size,0);
 });
 
+test('colunas independentes conservam doze itens em andamento e doze a fazer', () => {
+  const groups = [
+    ...Array.from({length:16},(_,i)=>({id:'open-'+i,status:'open',priority:'normal',dueAt:'2026-12-20'})),
+    ...Array.from({length:21},(_,i)=>({id:'progress-'+i,status:'in_progress',priority:'normal',dueAt:'2026-12-21'})),
+  ];
+  const aFazer=marketingTaskPreviewIds(groups.filter(item=>item.status==='open'));
+  const andamento=marketingTaskPreviewIds(groups.filter(item=>item.status==='in_progress'));
+  assert.equal(aFazer.size,12);
+  assert.equal(andamento.size,12);
+  assert.equal(new Set([...aFazer,...andamento]).size,24);
+});
+
 test('o wizard usa sete campos numéricos, preserva alcance legado e permite mostrar todas',async()=>{
   const web=await readFile(new URL('../web/marketing-tasks.js',import.meta.url),'utf8');
   const detail=await readFile(new URL('../web/marketing-task-detail.js',import.meta.url),'utf8');
@@ -52,9 +64,13 @@ test('o wizard usa sete campos numéricos, preserva alcance legado e permite mos
   assert.match(web,/aria-describedby="marketingPostMetricsHelp"/);
   assert.match(web,/min="0" max="999999999" step="1"/);
   assert.match(web,/Metas de alcance anteriores \(opcional\)/);
-  assert.match(web,/data-mt="showAll"/);
+  assert.match(web,/const expandedColumns = new Set\(\)/);
+  assert.match(web,/entries\.slice\(0, MARKETING_BOARD_PREVIEW_LIMIT\)/);
+  assert.match(web,/toggle\.addEventListener\('click',\(\)=>void toggleColumn\(status\)\)/);
   assert.match(web,/Mostrar todas as tarefas/);
-  assert.match(web,/ui\.showAll\.addEventListener/);
+  assert.match(web,/expandedColumns\.has\(status\)/);
+  assert.match(web,/expandedColumns\.add\(status\)/);
+  assert.match(web,/expandedColumns\.delete\(status\)/);
   assert.match(web,/await load\(page \+ 1\)/);
   assert.match(detail,/Resultados da publicação/);
   assert.match(detail,/value === undefined \|\| value === null/);

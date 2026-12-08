@@ -31,14 +31,21 @@ test('erro, acesso sem permissão ou resposta inválida nunca abrem o portal', a
   assert.equal(navigations, 0);
 });
 
-test('o portal identifica a sessão da Central e oferece a lista de empresas sem tela de senha para admin', async () => {
+test('o portal diferencia suporte em leitura e login real de cliente, sem misturar suas sessões', async () => {
   const html = await readFile(new URL('../web/client-portal.html', import.meta.url), 'utf8');
   const client = await readFile(new URL('../web/client-portal.js', import.meta.url), 'utf8');
   const app = await readFile(new URL('../web/tech-client.js', import.meta.url), 'utf8');
   const wizard = await readFile(new URL('../web/client-wizard.js', import.meta.url), 'utf8');
   assert.match(html, /id="clientAdminAccess"/);
   assert.match(html, /id="clientAdminSearch"/);
-  assert.match(client, /platform\.user\.role === 'admin'/);
+  assert.match(client, /platform\.user\.role\s*===\s*'admin'/);
+  assert.match(html, /id="clientAdminLoginAsClient"/);
+  assert.match(html, /id="clientLoginBackToAdmin"/);
+  assert.ok(client.indexOf("clientSession=await request('session')") <
+    client.indexOf("platform=await requestPlatform('/session')"),
+    'A sessão autenticada do cliente deve ser considerada antes do painel de suporte.');
+  assert.match(client, /clientLoginMode/);
+  assert.match(client, /show\('login', \{ notice:/);
   assert.match(client, /requestPlatform\('\/clients\/app'\)/);
   assert.match(client, /openClientAssistance\(requestPlatform, company\.id\)/);
   assert.match(app, /openClientAssistance\(lookup, detail\.id\)/);
