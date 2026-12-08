@@ -1,5 +1,6 @@
 import { visibleIdentity, listVisibility, readVisibility, saveVisibility } from './visibility.mjs';
 import { handleTechClientApp, requireClientAppManager } from './tech-admin.mjs';
+import { handleSuccessDocumentRequests } from './success-document-requests.mjs';
 import { assignmentOptions, directoryPermissions, listDirectory, requireDirectoryClient, requireDirectoryPermission, responsibleSelection, saveAssignments } from './directory-admin.mjs';
 import { certificateRequests } from './certificate-requests.mjs';
 import { canReadFiscalClient } from './fiscal-reader.mjs';
@@ -54,6 +55,9 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
       }
       const key = /^\/clients\/(?:app\/)?([^/]+)/.exec(route)?.[1];
       if (key && !visibleIdentity(user, key)) throw new ApiError(404, 'CLIENT_NOT_FOUND', 'Cliente não encontrado.');
+      if (route.startsWith('/clients/success/document-requests')) {
+        return handleSuccessDocumentRequests(context, clients, documentRequests);
+      }
       if (route === '/clients/app' || route.startsWith('/clients/app/')) {
         return handleTechClientApp(context, clients, workspaceStore, documentRequests);
       }
