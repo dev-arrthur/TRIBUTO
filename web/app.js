@@ -754,6 +754,10 @@ function navigate(view, { replace = false } = {}) {
     return false;
   }
   const previousView = state.view;
+  if (previousView === 'sucesso-do-cliente' && view !== 'sucesso-do-cliente') {
+    closeSuccessClients?.();
+    closeSuccessClients=undefined;
+  }
   $('successWorkspace').querySelector('dialog[open]')?.close();
   const companyRoute = /^company-(\d{14})$/.exec(view);
   const parsed = parseCompanyRoute(view);
@@ -1145,7 +1149,10 @@ async function loadFiscalWork() {
   }
 }
 
+let closeSuccessClients;
 function showCustomerSuccessPanel(panel) {
+  closeSuccessClients?.();
+  closeSuccessClients=undefined;
   showDossierPanel('sucesso-do-cliente', panel);
   $('customerSuccessHeading').hidden = true;
   $('dossierShortcut').hidden = true;
@@ -1154,7 +1161,7 @@ function showCustomerSuccessPanel(panel) {
   if (panel === 'overview') mountSuccessOverview(root, { request, name: firstName(state.session.user.name),
     tasks: canUse('sucesso-do-cliente', 'workItemRead'), dossiers: canResource('dossiers', 'read', 'sucesso-do-cliente') });
   if (panel === 'clientes-sucesso' && canUse('sucesso-do-cliente', 'clientDocumentRead')) {
-    mountSuccessClients(root, {request,
+    closeSuccessClients=mountSuccessClients(root, {request,
       canCreate:canUse('sucesso-do-cliente','clientDocumentCreate'),
       canReview:canUse('sucesso-do-cliente','clientDocumentManage')});
   }
