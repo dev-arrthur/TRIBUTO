@@ -21,6 +21,6 @@ test('solicitação alerta abaixo do cabeçalho e abre modal com formulário rea
   assert.ok(html.indexOf('id="clientDocumentAlert"') < html.indexOf('id="atualizacoes"'));
   assert.ok(html.includes('id="clientDocumentRequestDialog"'));
   assert.match(js,/documentAlerts\.update\(loaded\.requests,companyId/);
-  assert.match(alerts,/renderDocumentRequests\(\{items:\[item\]\}/);
+  assert.match(alerts,/renderDocumentRequests\(\{items:\[item\],versions:/);
   assert.match(alerts,/prepareClientDocument\(file/);
 });
