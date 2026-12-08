@@ -79,12 +79,9 @@ async function imageData(file) {
 export function mountMarketingStories(root,{request,canEdit=false,onAuthError}={}) {
   let active=true;
   let items=[];
-  let editing=null;
-  let imageUploaded=null;
-  let currentImage=null;
-  let deletedImage=false;
   let pending=false;
   let version=0;
+  let editorVersion=0;
   const container=$node('section','mstory');
   const heading=$node('header','mstory-heading');
   const intro=$node('div');
@@ -149,15 +146,22 @@ export function mountMarketingStories(root,{request,canEdit=false,onAuthError}={
   }
 
   function openEditor(item){
-    editing=item;
-    imageUploaded=null;
-    currentImage=item?.imageUrl||null;
-    deletedImage=false;
+    if(!active||pending)return;
+    const currentEditor=++editorVersion;
+    const isCurrentEditor=()=>active&&currentEditor===editorVersion;
+    const originalImage=item?.imageUrl||null;
+    const hadImage=Boolean(item?.hasImage||originalImage);
+    let imageUploaded=null;
+    let deletedImage=false;
+    let imagePending=false;
+    let imageVersion=0;
     editor.hidden=false;listing.hidden=true;create.hidden=true;
     editor.replaceChildren();
     const bar=$node('div','mstory-edit-top');
     const back=button('Voltar à lista',()=>{
-      editor.hidden=true;listing.hidden=false;create.hidden=!canEdit;editor.replaceChildren();editing=null;
+      if(pending)return;
+      editorVersion++;
+      editor.hidden=true;listing.hidden=false;create.hidden=!canEdit;editor.replaceChildren();
     });
     bar.append(back,$node('strong','',item?.title?'Editar story':'Novo story'));
     editor.append(bar);
@@ -179,10 +183,17 @@ export function mountMarketingStories(root,{request,canEdit=false,onAuthError}={
     const endAt=input('datetime-local',{value:dateLocal(item?.endAt)});
     const file=input('file',{accept:'image/jpeg,image/png,image/webp'});
     const imageFeedback=$node('small','mstory-field-help','1080 × 1920 px · proporção 9:16 · JPG, PNG ou WebP · máx. 2 MB');
-    const erase=$node('input');erase.type='checkbox';
-    const eraseLabel=label('Remover imagem anterior',erase);
-    eraseLabel.classList.add('mstory-check-field');
-    eraseLabel.hidden=!item?.hasImage;
+    imageFeedback.setAttribute('role','status');
+    const erase=button('Remover imagem',()=>{
+      if(!canEdit||pending||!isCurrentEditor())return;
+      imageVersion++;
+      imagePending=false;imageUploaded=null;deletedImage=hadImage;
+      file.value='';
+      imageFeedback.textContent='Imagem removida. O story usará o modelo de fundo ao salvar.';
+      renderImage();
+      file.focus();
+    },'mstory-button mstory-remove-image');
+    erase.prepend(elIcon('trash'));
     const formActions=$node('div','mstory-action-editor');
     const addAction=button('+ Adicionar botão',addButton);
     const buttons=$node('div','mstory-actions-editor');
@@ -197,7 +208,7 @@ export function mountMarketingStories(root,{request,canEdit=false,onAuthError}={
       label('Link da notícia completa',articleUrl,'Opcional · abre a notícia original em outra aba'),
       label('Modelo de fundo',theme),
       label('Imagem vertical',file),
-      imageFeedback,eraseLabel,
+      imageFeedback,erase,
       $node('h3','','Botões clicáveis'),
       $node('p','mstory-form-hint','Até 3 botões com texto e link HTTPS. Exemplos: Saiba mais, Ver novidade, Acessar serviço.'),
       buttons,addAction,
@@ -213,8 +224,7 @@ export function mountMarketingStories(root,{request,canEdit=false,onAuthError}={
       $node('p','mstory-form-hint','Formato vertical 9:16 · área útil central para texto e botões'));
     const preview=$node('div','mstory-preview theme-'+theme.value);
     const visual=$node('img','mstory-preview-image');
-    visual.alt='Arte vertical do story';visual.hidden=!currentImage;
-    if(currentImage) visual.src=currentImage;
+    visual.alt='Arte vertical do story';
     const overlay=$node('div','mstory-preview-overlay');
     const categoryPreview=$node('small','mstory-preview-category');
     const titlePreview=$node('strong','mstory-preview-title');
@@ -227,6 +237,17 @@ export function mountMarketingStories(root,{request,canEdit=false,onAuthError}={
     editor.append(columns);
 
     let actionRows=[];
+    function renderImage(){
+      const src=imageUploaded?.preview||(!deletedImage?originalImage:null);
+      visual.hidden=!src;
+      if(src)visual.src=src;
+      else visual.removeAttribute('src');
+      erase.hidden=!canEdit||!(src||imagePending||(!deletedImage&&hadImage));
+      erase.disabled=pending;
+      file.disabled=!canEdit||pending;
+      save.disabled=pending||imagePending;
+      back.disabled=pending;
+    }
     function renderPreview(){
       preview.className='mstory-preview theme-'+theme.value;
       categoryPreview.textContent=category.value.toUpperCase();
@@ -261,28 +282,30 @@ export function mountMarketingStories(root,{request,canEdit=false,onAuthError}={
     for(const action of item?.buttons||[])addButton(action);
     if(!actionRows.length)renderPreview();
     for(const field of [title,description,category,theme])field.addEventListener('input',renderPreview);
-    erase.addEventListener('change',()=>{
-      deletedImage=erase.checked;
-      if(erase.checked){visual.hidden=true;visual.removeAttribute('src');}
-      else if(imageUploaded||currentImage){visual.src=imageUploaded?.preview||currentImage;visual.hidden=false;}
-    });
     file.addEventListener('change',async()=>{
+      if(!canEdit||pending||!isCurrentEditor())return;
       const chosen=file.files?.[0];
       if(!chosen)return;
+      const selection=++imageVersion;
+      imagePending=true;
       imageFeedback.textContent='Preparando arte…';
+      renderImage();
       try{
         const checked=await imageData(chosen);
-        imageUploaded=checked;deletedImage=false;erase.checked=false;
-        visual.src=checked.preview;visual.hidden=false;
+        if(!isCurrentEditor()||selection!==imageVersion)return;
+        imageUploaded=checked;deletedImage=false;
         imageFeedback.textContent=checked.width+' × '+checked.height+' px · pronto para publicar.';
       }catch(error){
-        imageUploaded=null;file.value='';
+        if(!isCurrentEditor()||selection!==imageVersion)return;
+        file.value='';
         imageFeedback.textContent=error.message;
+      }finally{
+        if(isCurrentEditor()&&selection===imageVersion){imagePending=false;renderImage();}
       }
     });
     form.addEventListener('submit',async ev=>{
       ev.preventDefault();
-      if(!canEdit||pending)return;
+      if(!canEdit||pending||imagePending||!isCurrentEditor())return;
       msg.textContent='';
       const actions=actionRows.map(row=>({
         label:row.label.value.trim(),url:row.url.value.trim(),style:row.style.value,
@@ -300,22 +323,26 @@ export function mountMarketingStories(root,{request,canEdit=false,onAuthError}={
         status:phase.value,priority:Number(priority.value||0),startAt:started,endAt:ended,buttons:actions,
       };
       if(imageUploaded)payload.image={mimeType:imageUploaded.mimeType,base64:imageUploaded.base64};
-      if(deletedImage)payload.removeImage=true;
-      pending=true;save.disabled=true;msg.textContent='Salvando publicação…';
+      else if(deletedImage)payload.removeImage=true;
+      pending=true;renderImage();msg.textContent='Salvando publicação…';
       try{
         await request('/marketing/stories'+(item?.id?'/'+encodeURIComponent(item.id):''),{
           method:item?.id?'PUT':'POST',body:payload,
         });
+        if(!isCurrentEditor())return;
+        editorVersion++;
         editor.hidden=true;listing.hidden=false;create.hidden=!canEdit;editor.replaceChildren();
         await reload();
       }catch(error){
+        if(!isCurrentEditor())return;
         msg.textContent=error.message||'Não foi possível salvar o story.';
         if(error.status===401)onAuthError?.(error);
-      }finally{pending=false;save.disabled=false;}
+      }finally{pending=false;if(isCurrentEditor())renderImage();}
     });
+    renderImage();
     renderPreview();
     title.focus();
   }
   void reload();
-  return ()=>{active=false;version++;root.replaceChildren();};
+  return ()=>{active=false;version++;editorVersion++;root.replaceChildren();};
 }

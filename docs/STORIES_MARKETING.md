@@ -6,6 +6,8 @@ Acesse **Central Maximum → Marketing → Stories** (é necessária a permissã
 
 O editor oferece **modelos visuais** vinho, azul, dourado ou roxo, título, resumo, link para a notícia completa, até três botões e uma prévia vertical em tempo real. A imagem de fundo é opcional: na ausência de um arquivo, o próprio modelo visual do sistema será exibido.
 
+Para desistir de uma imagem, clique em **Remover imagem**, abaixo do campo **Imagem vertical**. O botão funciona tanto para uma imagem recém-selecionada quanto para a imagem de um story já salvo. A prévia volta imediatamente ao modelo de fundo; clique em **Salvar story** para confirmar a remoção. Você também pode escolher outra imagem, inclusive o mesmo arquivo, antes de salvar.
+
 Use **Rascunho**, **Publicado** ou **Arquivado**. Também é possível escolher as datas de início e fim. O cliente só vê stories publicados durante o período programado.
 
 ## Tamanhos recomendados para o time
