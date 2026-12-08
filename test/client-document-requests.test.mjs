@@ -44,13 +44,13 @@ test('criação, resposta e conclusão preservam auditoria e escopo da empresa',
   const req=await store.create(clientId,{department:'dp',purpose:'continuidade',title:'Folha'},'user-id',verifyScope);
   assert.equal(req.status,'pendente');assert.equal(checked,1);
   const reply=await store.respond(clientId,requestId,file);
-  assert.equal(reply.status,'enviado');
+  assert.equal(reply.status,'aguardando-aprovacao');
   assert.equal(reply.responseFilename,'folha.pdf');
-  assert.equal(record.status,'enviado');
+  assert.equal(record.status,'aguardando-aprovacao');
   assert.equal((await store.getFile(clientId,requestId)).name,'folha.pdf');
   const done=await store.updateStatus(clientId,requestId,'concluido','user-id',verifyScope);
   assert.equal(done.status,'concluido');assert.equal(checked,2);
-  await assert.rejects(store.respond(clientId,requestId,file),{code:'DOCUMENT_REQUEST_CLOSED',status:409});
+  await assert.rejects(store.respond(clientId,requestId,file),{code:'DOCUMENT_REQUEST_NOT_ACCEPTING_FILES',status:409});
   assert.deepEqual(audits.map(x=>x.event),[
     'client.document-request.create','client.document-request.respond','client.document-request.status']);
   assert.ok(audits.every(a=>a.client===clientId));
@@ -61,7 +61,7 @@ test('API do cliente exige sessão, módulo Documentos, CSRF e bloqueia acesso a
   let purpose='active';const calls=[];let allowed=true;
   const requests={
     async list(id,page){calls.push(['list',id,page]);return{items:[],page,hasMore:false};},
-    async respond(id,requestId,file){calls.push(['respond',id,requestId,file.name]);return{id:requestId,status:'enviado'};},
+    async respond(id,requestId,file){calls.push(['respond',id,requestId,file.name]);return{id:requestId,status:'aguardando-aprovacao'};},
     async getFile(id,requestId){calls.push(['file',id,requestId]);return{name:'folha.pdf',data:Buffer.from('PDF'),size:3};},
   };
   const router=createClientPortalRouter({
@@ -90,7 +90,7 @@ test('API do cliente exige sessão, módulo Documentos, CSRF e bloqueia acesso a
   assert.equal(noCsrf.status,403);
   const accepted=await post('/'+requestId+'/respond',{...cookie,'x-csrf-token':csrf});
   assert.equal(accepted.status,200);
-  assert.equal((await accepted.json()).status,'enviado');
+  assert.equal((await accepted.json()).status,'aguardando-aprovacao');
   assert.equal((await get('/'+requestId+'/arquivo',cookie)).status,200);
   c.modules=[];
   assert.equal((await get('',cookie)).status,403);

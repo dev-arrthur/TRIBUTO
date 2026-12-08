@@ -80,7 +80,7 @@ test('a central do sino mostra os pedidos pendentes e não notifica os concluíd
   ] } };
   const notices = buildClientNotifications(data, today);
   assert.equal(notices.length, 1);
-  assert.equal(notices[0].id, 'solicitacao:r1');
+  assert.equal(notices[0].id, 'solicitacao:r1:pendente:');
   assert.equal(notices[0].title, 'Documento solicitado');
   assert.match(notices[0].message, /Departamento Pessoal/);
   assert.equal(notices[0].href, '#modulo-documentos');
