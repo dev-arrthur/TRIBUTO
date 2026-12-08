@@ -71,7 +71,7 @@ test('o wizard usa sete campos numéricos, preserva alcance legado e permite mos
   assert.match(web,/expandedColumns\.has\(status\)/);
   assert.match(web,/expandedColumns\.add\(status\)/);
   assert.match(web,/expandedColumns\.delete\(status\)/);
-  assert.match(web,/await load\(page \+ 1\)/);
+  assert.match(web,/await load\(page\+1\)/);
   assert.match(detail,/Resultados da publicação/);
   assert.match(detail,/value === undefined \|\| value === null/);
 });

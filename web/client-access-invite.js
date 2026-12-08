@@ -3,7 +3,9 @@
 export const CLIENT_PORTAL_LOGIN_PATH = '/cliente?entrar=1';
 
 export function clientPortalLoginUrl(origin) {
-  const url=new URL(CLIENT_PORTAL_LOGIN_PATH,origin);
+  let url;
+  try { url=new URL(CLIENT_PORTAL_LOGIN_PATH,origin); }
+  catch { throw new Error('Endereço do portal inválido.'); }
   if (!['https:','http:'].includes(url.protocol)) throw new Error('Endereço do portal inválido.');
   return url.href;
 }
