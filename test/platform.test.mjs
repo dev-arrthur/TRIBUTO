@@ -760,6 +760,8 @@ test('tarefas de Marketing mantêm checklist, histórico, conclusão e escopo da
     const id = randomUUID();
     store.items.set(id, { ...task, _id: id, title: `Tarefa antiga ${i}`, priority: undefined,
       socialChannel: undefined, desiredReach: undefined, estimatedReach: undefined,
+      views: undefined, likes: undefined, postComments: undefined, shares: undefined,
+      saves: undefined, profileVisits: undefined, reposts: undefined,
       status: 'done', createdAt: oldTimestamp, updatedAt: oldTimestamp });
   }
   const first = (await list(editor)).body;
