@@ -362,17 +362,19 @@ export function createClientPortalRouter({ accessStore, assistanceStore, clientS
       return send(res, 200, result);
     }
     const requestsRoute = /^document-requests(?:\/([a-f\d-]{36})(?:\/(respond|arquivo))?)?$/i.exec(route);
-    if (requestsRoute && (['GET', 'HEAD', 'POST'].includes(req.method))) {
+    const versionRoute = /^document-requests\/([a-f\d-]{36})\/versions\/([a-f\d-]{36})\/arquivo$/i.exec(route);
+    if ((requestsRoute || versionRoute) && (['GET', 'HEAD', 'POST'].includes(req.method))) {
       const auth = await currentSession(req);
       if (!auth) noSession();
       if (auth.session.purpose === 'activation' || !grantedClientModules(auth.client).some(m => m.id === 'documentos')) {
         fail(403, 'CLIENT_MODULE_FORBIDDEN', 'O serviço de Documentos não está liberado.');
       }
       if (!documentRequests) fail(503, 'DOCUMENT_REQUESTS_UNAVAILABLE', 'Solicitações indisponíveis.');
-      const [, id, action] = requestsRoute;
+      const [, id, action] = requestsRoute || [null,versionRoute[1],'version-file'];
       if (req.method === 'GET' && !id) return send(res, 200, await documentRequests.list(auth.client.id, documentPage(req)));
-      if (id && action === 'arquivo' && ['GET','HEAD'].includes(req.method)) {
-        const file = await documentRequests.getFile(auth.client.id,id);
+      if (req.method === 'GET' && id && !action) return send(res, 200, await documentRequests.detail(auth.client.id,id));
+      if (id && ['arquivo','version-file'].includes(action) && ['GET','HEAD'].includes(req.method)) {
+        const file = await documentRequests.getFile(auth.client.id,id,null,versionRoute?.[2] || null);
         if (!file) fail(404, 'DOCUMENT_REQUEST_FILE_NOT_FOUND', 'Arquivo não encontrado.');
         return sendAttachment(res, file, req.method === 'HEAD');
       }
