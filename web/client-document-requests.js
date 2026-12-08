@@ -1,7 +1,7 @@
 import { prepareClientDocument, CLIENT_DOCUMENT_MAX_BYTES } from './client-document-compression.js';
 const departments={sucesso:'Sucesso do Cliente',fiscal:'Fiscal',contabil:'Contábil',dp:'Departamento Pessoal'};
 const purposes={abertura:'Abertura',continuidade:'Continuidade',regularizacao:'Regularização'};
-const statusText={pendente:'Aguardando envio',enviado:'Arquivo recebido','em-analise':'Em análise',concluido:'Concluído'};
+const statusText={pendente:'Aguardando envio',enviado:'Arquivo enviado',recebido:'Recebido pela Maximum','em-analise':'Em análise',concluido:'Concluído'};
 const labelClass={concluido:'is-complete',enviado:'is-processing','em-analise':'is-processing'};
 function el(tag,text='',cls=''){const e=document.createElement(tag);e.textContent=text;e.className=cls;return e;}
 function icon(name){const e=el('i','','bi bi-'+name);e.setAttribute('aria-hidden','true');return e;}
@@ -64,16 +64,21 @@ export function renderDocumentRequests(data,{request,assistMode=false,onUpdated}
 export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,description,
   openButton,closeButton,request,onUploaded}={}) {
   let company=null,assisted=false,pending=[],inactive=false;
+  const sessionSeen=new Map();
   const key=()=> 'maximum:client:requests:notice:v1:'+company;
   function seen(){
+    let stored=[];
     try {const records=JSON.parse(localStorage.getItem(key())||'[]');
-      return Array.isArray(records)?records.filter(id=>typeof id==='string').slice(-100):[];}
-    catch{return [];}
+      stored=Array.isArray(records)?records.filter(id=>typeof id==='string').slice(-100):[];}
+    catch{/* Armazenamento pode estar desabilitado. */}
+    return [...new Set([...stored,...(sessionSeen.get(company)||[])])].slice(-100);
   }
   function remember(id){
     if(!company||assisted)return;
-    try{localStorage.setItem(key(),JSON.stringify([...new Set([...seen(),id])].slice(-100)));}
-    catch{/* Sem armazenamento, o envio continua funcionando. */}
+    const ids=[...new Set([...seen(),id])].slice(-100);
+    sessionSeen.set(company,ids);
+    try{localStorage.setItem(key(),JSON.stringify(ids));}
+    catch{/* A sessão local ainda evita avisos repetidos. */}
   }
   function close(){
     if(typeof dialog.close==='function'&&dialog.open)dialog.close();

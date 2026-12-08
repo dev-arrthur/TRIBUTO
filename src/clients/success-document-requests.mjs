@@ -79,13 +79,14 @@ export async function handleSuccessDocumentRequests({ req, res, route, user, sen
     if (!attachment) throw new ApiError(404, 'FILE_NOT_FOUND', 'Documento ainda não enviado.');
     if (file === 'preview') {
       const mime=attachmentMime(attachment.name,attachment.data);
-      if (!['application/pdf','image/png','image/jpeg','image/webp'].includes(mime)) {
+      if (!['application/pdf','image/png','image/jpeg','image/webp','text/plain','text/csv'].includes(mime)) {
         throw new ApiError(415,'DOCUMENT_PREVIEW_NOT_SUPPORTED',
           'Este formato pode ser baixado, mas não possui visualização segura no navegador.');
       }
       const filename=encodeURIComponent(attachment.name.toWellFormed());
       res.writeHead(200,{
-        'content-type':mime,'content-length':attachment.size,
+        'content-type':mime.startsWith('text/')?'text/plain; charset=utf-8':mime,
+        'content-length':attachment.size,
         'content-disposition':"inline; filename*=UTF-8''"+filename,
         'cache-control':'no-store','x-content-type-options':'nosniff',
         'x-frame-options':'SAMEORIGIN','cross-origin-resource-policy':'same-origin',

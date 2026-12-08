@@ -312,9 +312,9 @@ export function mountSuccessClients(root,{request,canCreate=false,canReview=fals
     download.prepend(icon('download'));
     actions.append(download);
     const extension=item.responseFilename.split('.').at(-1).toLowerCase();
-    if(['png','jpg','jpeg','webp','pdf'].includes(extension)){
+    if(['png','jpg','jpeg','webp','pdf','txt','csv'].includes(extension)){
       const preview=el('div','cs-v4-preview');
-      if(extension==='pdf'){
+      if(['pdf','txt','csv'].includes(extension)){
         const pdf=el('iframe');
         pdf.src=base+'/preview';pdf.title='Visualização do PDF enviado';
         pdf.loading='lazy';pdf.referrerPolicy='no-referrer';
