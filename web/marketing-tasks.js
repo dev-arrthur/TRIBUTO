@@ -579,7 +579,9 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       const title = node('h3', '', { archived: 'Arquivadas', done: 'Concluídas' }[status] || STATUSES[status]);
       title.id = `marketingColumn-${status}`;
       column.setAttribute('aria-labelledby', title.id);
-      head.append(title, node('span', 'mt-column-count', String(entries.length)));
+      const count=node('span','mt-column-count',String(entries.length));
+      count.title=entries.length+' tarefa(s) nesta coluna entre as páginas carregadas';
+      head.append(title,count);
       if (canCreate && !archive) {
         const add = node('button', 'mt-column-add', '+');
         add.type = 'button';
@@ -605,6 +607,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
         });
       }
       const content = node('div', 'mt-column-content');
+      content.id='marketingColumnCards-'+status;
       const expanded = expandedColumns.has(status);
       const shown = expanded ? entries : entries.slice(0, MARKETING_BOARD_PREVIEW_LIMIT);
       if (!entries.length) content.append(node('p', 'mt-empty', loading && !page ? 'Carregando…' : 'Nenhuma tarefa nesta situação.'));
@@ -626,12 +629,20 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
         content.append(card);
       }
       column.append(head, content);
-      if (entries.length > MARKETING_BOARD_PREVIEW_LIMIT || more || expanded) {
+      if (entries.length > MARKETING_BOARD_PREVIEW_LIMIT || (more && entries.length > 0) || expanded) {
         const footer=node('div','mt-column-expand');
+        const description=node('span','mt-column-visibility',
+          expanded
+            ? entries.length+' tarefa(s) exibida(s) nesta coluna'+(more?' · mais páginas disponíveis':'')
+            : 'Mostrando '+shown.length+' de '+entries.length+' tarefa(s)'
+              +(more?' entre as páginas carregadas':''));
+        description.setAttribute('aria-live','polite');
         const toggle=node('button','mt-secondary mt-show-all');
         toggle.type='button';
-        toggle.setAttribute('aria-controls',title.id);
+        toggle.setAttribute('aria-controls',content.id);
         toggle.setAttribute('aria-expanded',String(expanded));
+        toggle.setAttribute('aria-label',
+          (expanded?'Mostrar somente 12':'Mostrar todas')+' as tarefas da coluna '+STATUSES[status]);
         toggle.disabled=loading || Boolean(expandingColumnStatus);
         toggle.append(icon(expanded?'arrows-angle-contract':'arrows-angle-expand'),
           node('span','',expandingColumnStatus===status?'Carregando tarefas…'
@@ -639,7 +650,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
               :'Mostrar todas as tarefas'+(entries.length>MARKETING_BOARD_PREVIEW_LIMIT
                 ? ` (${entries.length})` : '')));
         toggle.addEventListener('click',()=>void toggleColumn(status));
-        footer.append(toggle);
+        footer.append(description,toggle);
         column.append(footer);
       }
       return column;
@@ -679,11 +690,17 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     }
   }
 
+  function focusColumnToggle(status) {
+    requestAnimationFrame(()=>{
+      if(!disposed)ui.board.querySelector('.mt-column[data-status="'+status+'"] .mt-show-all')?.focus({preventScroll:true});
+    });
+  }
   async function toggleColumn(status) {
     if (disposed || loading || expandingColumnStatus || !Object.hasOwn(STATUSES,status)) return;
     if (expandedColumns.has(status)) {
       expandedColumns.delete(status);
       renderBoard();
+      focusColumnToggle(status);
       return;
     }
     expandedColumns.add(status);
@@ -698,7 +715,10 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       }
     } finally {
       expandingColumnStatus='';
-      if(!disposed)renderBoard();
+      if(!disposed) {
+        renderBoard();
+        focusColumnToggle(status);
+      }
     }
   }
 
