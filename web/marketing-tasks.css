@@ -744,3 +744,32 @@ a.mt-file-name { color: var(--mt-accent); text-decoration: underline; }
 @media(prefers-reduced-motion:reduce){
   .mt-engagement-field{transition:none;}
 }
+
+
+/* Marketing: expansão de cada coluna com contador próprio. */
+.mt-column-expand{
+  display:grid;justify-items:center;gap:9px;
+  padding:13px 7px 5px;
+  border-top:1px solid var(--mt-edge);
+  margin-top:12px;
+}
+.mt-column-visibility{
+  display:block;text-align:center;
+  color:var(--muted);
+  font-size:11px;line-height:1.45;
+  overflow-wrap:anywhere;
+}
+.mt-column-expand .mt-show-all{
+  width:100%;
+  min-width:0;
+  justify-self:stretch;
+}
+.mt-column-expand .mt-show-all[aria-expanded="true"] {
+  background:var(--mt-surface);
+  border-color:var(--mt-edge);
+  color:var(--ink);
+}
+.mt-column-expand .mt-show-all[aria-expanded="true"]:hover{
+  background:var(--mt-rose);
+  color:var(--mt-accent);
+}
