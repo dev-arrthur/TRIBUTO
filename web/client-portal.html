@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/client-portal.css">
   <link rel="stylesheet" href="/client-desktop.css">
   <link rel="stylesheet" href="/client-theme.css">
+  <link rel="stylesheet" href="/client-navbar.css">
   <script defer src="/client-boot-guard.js"></script>
   <script type="module" src="/client-theme.js"></script>
   <script type="module" src="/client-portal.js"></script>
@@ -86,45 +87,42 @@
             <i class="bi bi-shield-check" aria-hidden="true"></i>
             <span>Primeiro acesso? Seu código é de uso único e vale por 24 horas. Caso não funcione, solicite um novo à Maximum.</span>
           </div>
-          <div class="client-theme-setting client-theme-setting-login">
-            <span class="client-theme-setting-title"><i class="bi bi-sun" aria-hidden="true"></i> Aparência</span>
-  <div class="client-theme-options" role="group" aria-label="Escolher tema do Portal do Cliente">
-    <button type="button" class="client-theme-option" data-client-theme-choice="light" aria-pressed="false" title="Tema claro"><i class="bi bi-sun" aria-hidden="true"></i><span>Claro</span></button>
-    <button type="button" class="client-theme-option" data-client-theme-choice="dark" aria-pressed="false" title="Tema escuro"><i class="bi bi-moon-stars" aria-hidden="true"></i><span>Escuro</span></button>
-    <button type="button" class="client-theme-option" data-client-theme-choice="auto" aria-pressed="true" title="Seguir tema do dispositivo"><i class="bi bi-laptop" aria-hidden="true"></i><span>Auto</span></button>
-  </div>
-          </div>
           <noscript><p>Ative o JavaScript para acessar o portal.</p></noscript>
         </section>
       </div>
     </div>
     <div id="clientAccount" class="client-shell" hidden>
       <aside class="client-sidebar" aria-label="Navegação do portal">
-        <a class="client-sidebar-logo" href="#inicio" aria-label="Maximum | Visão geral">
-          <img src="/maximum-logo.png" width="512" height="107" alt="Maximum Assessoria Contábil">
-        </a>
+        <div class="client-sidebar-brand-row">
+          <a class="client-sidebar-logo" href="#inicio" aria-label="Maximum | Visão geral" title="Início">
+            <img src="/maximum-logo.png" width="512" height="107" alt="Maximum Assessoria Contábil">
+            <span class="client-sidebar-logo-monogram" aria-hidden="true">M</span>
+          </a>
+          <button id="clientSidebarToggle" class="client-sidebar-collapse" type="button"
+            aria-controls="clientSidebarNav" aria-expanded="true" aria-label="Recolher navegação"
+            title="Recolher navegação"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+        </div>
         <div class="client-sidebar-inner">
           <span class="client-sidebar-caption">SEU ESPAÇO</span>
-          <nav class="client-sidebar-nav" aria-label="Módulos do cliente">
-            <a id="clientSidebarDashboard" href="#inicio" class="client-side-link"><i class="bi bi-grid-1x2" aria-hidden="true"></i><span>Visão geral</span></a>
+          <nav id="clientSidebarNav" class="client-sidebar-nav" aria-label="Módulos do cliente">
+            <a id="clientSidebarDashboard" href="#inicio" class="client-side-link" title="Início" aria-label="Início"><i class="bi bi-grid-1x2" aria-hidden="true"></i><span>Início</span></a>
             <span class="client-sidebar-caption client-sidebar-caption-secondary">SEUS SERVIÇOS</span>
             <div id="clientSidebarModuleLinks" class="client-side-modules"></div>
           </nav>
         </div>
         <div class="client-sidebar-footer">
+          <button id="clientSidebarProfile" class="client-sidebar-account" type="button"
+            aria-controls="clientProfileMenu" aria-expanded="false"
+            aria-label="Abrir Meu perfil" title="Meu perfil e aparência">
+            <span class="client-sidebar-account-icon"><i class="bi bi-person-circle" aria-hidden="true"></i></span>
+            <span class="client-sidebar-account-copy"><strong>Meu perfil</strong><small>Aparência e dados da empresa</small></span>
+            <i class="bi bi-chevron-right client-sidebar-account-arrow" aria-hidden="true"></i>
+          </button>
           <div class="client-sidebar-support">
             <span class="client-support-icon"><i class="bi bi-chat-dots" aria-hidden="true"></i></span>
             <strong>Precisa de ajuda?</strong>
             <small>O time Maximum está aqui para você.</small>
             <a href="mailto:maximum@maximumcontabil.com.br">Falar com a Maximum <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
-          </div>
-          <div class="client-theme-setting client-theme-setting-sidebar">
-            <span class="client-theme-setting-title"><i class="bi bi-sun" aria-hidden="true"></i> Aparência</span>
-  <div class="client-theme-options" role="group" aria-label="Escolher tema do Portal do Cliente">
-    <button type="button" class="client-theme-option" data-client-theme-choice="light" aria-pressed="false" title="Tema claro"><i class="bi bi-sun" aria-hidden="true"></i><span>Claro</span></button>
-    <button type="button" class="client-theme-option" data-client-theme-choice="dark" aria-pressed="false" title="Tema escuro"><i class="bi bi-moon-stars" aria-hidden="true"></i><span>Escuro</span></button>
-    <button type="button" class="client-theme-option" data-client-theme-choice="auto" aria-pressed="true" title="Seguir tema do dispositivo"><i class="bi bi-laptop" aria-hidden="true"></i><span>Auto</span></button>
-  </div>
           </div>
           <span class="client-sidebar-signature">Maximum Contábil · Área segura</span>
         </div>
@@ -166,13 +164,26 @@
                     <small>PNG, JPG ou WebP · até 512 KB</small>
                   </div>
                   <div class="client-theme-setting client-theme-setting-profile">
-                    <span class="client-theme-setting-title"><i class="bi bi-sun" aria-hidden="true"></i> Aparência do portal</span>
+                    <span class="client-theme-setting-title"><i class="bi bi-sun" aria-hidden="true"></i> Aparência e cor</span>
   <div class="client-theme-options" role="group" aria-label="Escolher tema do Portal do Cliente">
     <button type="button" class="client-theme-option" data-client-theme-choice="light" aria-pressed="false" title="Tema claro"><i class="bi bi-sun" aria-hidden="true"></i><span>Claro</span></button>
     <button type="button" class="client-theme-option" data-client-theme-choice="dark" aria-pressed="false" title="Tema escuro"><i class="bi bi-moon-stars" aria-hidden="true"></i><span>Escuro</span></button>
     <button type="button" class="client-theme-option" data-client-theme-choice="auto" aria-pressed="true" title="Seguir tema do dispositivo"><i class="bi bi-laptop" aria-hidden="true"></i><span>Auto</span></button>
   </div>
                     <small class="client-theme-setting-hint" data-client-theme-status role="status">Aparência automática</small>
+                    <div class="client-profile-color-heading"><strong>Cor de destaque</strong><small>Personalize os detalhes da navegação.</small></div>
+                    <div class="client-accent-options" role="group" aria-label="Cor de destaque do portal">
+                      <button type="button" class="client-accent-option" data-client-accent-choice="wine" aria-pressed="true" title="Vinho Maximum">
+                        <span class="client-accent-swatch is-wine" aria-hidden="true"></span><span>Vinho</span>
+                      </button>
+                      <button type="button" class="client-accent-option" data-client-accent-choice="plum" aria-pressed="false" title="Ameixa">
+                        <span class="client-accent-swatch is-plum" aria-hidden="true"></span><span>Ameixa</span>
+                      </button>
+                      <button type="button" class="client-accent-option" data-client-accent-choice="ocean" aria-pressed="false" title="Azul petróleo">
+                        <span class="client-accent-swatch is-ocean" aria-hidden="true"></span><span>Azul</span>
+                      </button>
+                    </div>
+                    <small class="client-theme-setting-hint" data-client-accent-status role="status">Cor: Vinho Maximum</small>
                   </div>
                   <button id="clientEditPassword" class="client-profile-action" type="button"><i class="bi bi-key" aria-hidden="true"></i> Alterar senha</button>
                   <button id="clientAccountLogout" class="client-profile-action client-profile-logout" type="button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sair da conta</button>
