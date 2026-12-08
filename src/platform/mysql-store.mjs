@@ -72,7 +72,7 @@ function workItem(row) {
 
 const WORK_ITEM_SELECT = `SELECT task.*, details.details_json, details.completed_at
   FROM platform_work_items task LEFT JOIN platform_marketing_task_details details ON details.work_item_id = task.id`;
-const TASK_DETAIL_FIELDS = ['memberIds', 'mentionIds', 'attachments', 'prospectName', 'priority', 'tags', 'checklist', 'campaign', 'referenceUrl', 'socialChannel', 'desiredReach', 'estimatedReach'];
+const TASK_DETAIL_FIELDS = ['memberIds', 'mentionIds', 'attachments', 'prospectName', 'priority', 'tags', 'checklist', 'campaign', 'referenceUrl', 'socialChannel', 'desiredReach', 'estimatedReach', 'views', 'likes', 'postComments', 'shares', 'saves', 'profileVisits', 'reposts'];
 
 function taskComment(row, authorNameBadges) {
   return { id: String(row.id), text: row.comment_text, authorId: row.author_id, authorName: row.author_name,

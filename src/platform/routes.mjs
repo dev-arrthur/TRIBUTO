@@ -221,6 +221,26 @@ function validateModuleGrants(grants) {
   return Object.fromEntries(entries);
 }
 const campaignTaskModules = new Set(['marketing', 'sucesso-do-cliente']);
+const MARKETING_POST_FIELDS = Object.freeze({
+  views: 'visualizações',
+  likes: 'curtidas',
+  postComments: 'comentários da publicação',
+  shares: 'compartilhamentos',
+  saves: 'salvamentos',
+  profileVisits: 'visitas ao perfil',
+  reposts: 'reposts',
+});
+const MAX_POST_METRIC = 999_999_999;
+function marketingPostMetrics(input) {
+  const values = {};
+  for (const [name, label] of Object.entries(MARKETING_POST_FIELDS)) {
+    if (input[name] === undefined) continue;
+    const value = input[name];
+    check(value === null || (Number.isSafeInteger(value) && value >= 0 && value <= MAX_POST_METRIC), label);
+    values[name] = value;
+  }
+  return values;
+}
 function taskParticipantIds(item) {
   const ids = [item.assigneeId, ...(Array.isArray(item.memberIds) ? item.memberIds : [])];
   return [...new Set(ids.filter(id => typeof id === 'string' && id).map(id => id.toLowerCase()))];
@@ -245,7 +265,9 @@ function publicWorkItem(item) {
     createdBy: item.createdBy, createdAt: item.createdAt, updatedAt: item.updatedAt,
     priority: item.priority || 'normal', tags: item.tags || [], checklist: item.checklist || [],
     referenceUrl: item.referenceUrl || '', completedAt: item.completedAt || null,
-    ...(item.module === 'marketing' ? { mentionIds: item.mentionIds || [],
+    ...(item.module === 'marketing' ? {
+      ...Object.fromEntries(Object.keys(MARKETING_POST_FIELDS).map(name => [name, item[name] ?? null])),
+      mentionIds: item.mentionIds || [],
       attachments: (item.attachments || []).map(({ id, name, size, mimeType, createdBy, createdAt }) => ({
         id, name, size, mimeType, createdBy, createdAt, downloadUrl: `/v1/platform/work-items/${item._id}/attachments/${id}`,
       })) } : {}),
@@ -267,6 +289,7 @@ function taskAssignments(input) {
   return { ...input, assigneeId: ids[0] || null, memberIds: ids.slice(1) };
 }
 function taskAttributes(input, module) {
+  if (module === 'marketing') return { ...marketingAttributes(input), ...marketingPostMetrics(input) };
   if (campaignTaskModules.has(module)) return marketingAttributes(input);
   const { priority, tags, checklist, referenceUrl } = input;
   return marketingAttributes({ priority, tags, checklist, referenceUrl });
