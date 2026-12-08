@@ -1,12 +1,12 @@
 .support-desk {
   --sd-bg: var(--portal-surface, #fff);
-  --sd-floor: var(--portal-floor, #faf7f7);
-  --sd-edge: var(--portal-edge, #e7dce0);
-  --sd-text: var(--ink, #302429);
-  --sd-muted: var(--muted, #685962);
-  --sd-tint: var(--portal-hover, #f8ebee);
-  --sd-accent: var(--blue, #861d32);
-  --sd-primary: #861d32;
+  --sd-floor: var(--portal-floor, var(--brand-canvas, #faf8f6));
+  --sd-edge: var(--portal-edge, var(--brand-border, #e4d9d3));
+  --sd-text: var(--ink, var(--brand-text, #545454));
+  --sd-muted: var(--muted, var(--brand-muted, #6b6b6b));
+  --sd-tint: var(--portal-hover, var(--brand-soft, #fbf3ee));
+  --sd-accent: var(--brand-link, #770004);
+  --sd-primary: var(--brand-primary, #770004);
   --sd-urgent-bg: #91243b;
   --sd-urgent-text: #fff;
   --sd-urgent-muted: #ffe5e9;
@@ -15,7 +15,7 @@
   color: var(--sd-text); container-type: inline-size;
 }
 [data-theme="dark"] .support-desk {
-  --sd-urgent-bg: #642135; --sd-urgent-muted: #ffdce6; --sd-danger: #ffb3c0; --sd-primary: #a32d47;
+  --sd-urgent-bg: #642135; --sd-urgent-muted: #ffdce6; --sd-danger: #ffb3c0;
 }
 .support-desk [hidden] { display: none !important; }
 .support-desk :is(button,select,input,textarea) { font-family: inherit; }
@@ -34,8 +34,10 @@
   background: var(--sd-bg); color: var(--sd-text); font-size: 12px; font-weight: 650;
 }
 .support-btn:hover:not(:disabled), .support-tab:hover:not(:disabled), .support-action:hover, .support-close:hover { background: var(--sd-tint); color: var(--sd-accent); }
-.support-desk .support-primary, .support-desk .support-danger { color: white; background: var(--sd-primary); border-color: transparent; }
-.support-desk :is(.support-primary,.support-danger):hover:not(:disabled) { color: white; background: #721a2e; }
+.support-desk .support-primary { color: var(--brand-on-primary, #fff); background: var(--sd-primary); border-color: transparent; }
+.support-desk .support-danger { color: white; background: #861d32; border-color: transparent; }
+.support-desk .support-primary:hover:not(:disabled) { color: var(--brand-on-primary, #fff); background: var(--brand-primary-hover, #5c0003); }
+.support-desk .support-danger:hover:not(:disabled) { color: white; background: #721a2e; }
 .support-tabs { margin-inline-end: auto; gap: 4px; }
 .support-tabs strong { font-size: 14px; }
 .support-tab { border-color: transparent; background: transparent; }

@@ -153,9 +153,9 @@
 .maxpeople-feedback-sent .people-dialog-header button { position:absolute; right:10px; top:10px; z-index:1; }
 .maxpeople-feedback-sent .people-fields { padding:0; }
 .maxpeople-confetti { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
-.maxpeople-confetti i { position:absolute; left:0; top:0; width:6px; height:10px; background:#8f203e; }
-.maxpeople-confetti i:nth-child(3n) { background:#bd687a; }
-.maxpeople-confetti i:nth-child(3n+1) { background:#680b10; }
+.maxpeople-confetti i { position:absolute; left:0; top:0; width:6px; height:10px; background:var(--brand-primary, #770004); }
+.maxpeople-confetti i:nth-child(3n) { background:var(--brand-accent, #e49451); }
+.maxpeople-confetti i:nth-child(3n+1) { background:var(--brand-primary-hover, #5c0003); }
 @media(max-width:1150px) { .people-dialog.maxpeople-feedback-drawer { width:min(780px,95vw); } }
 @media(max-width:700px) { .people-dialog.maxpeople-feedback-drawer { width:100vw; border-radius:0; } .maxpeople-ratings-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:380px) { .maxpeople-ratings-grid { grid-template-columns:1fr; } }

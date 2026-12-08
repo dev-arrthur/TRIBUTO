@@ -195,7 +195,7 @@
 
 /* Permission-aware overview, using the existing theme tokens. */
 .sector-summary[hidden] { display:none !important; }
-.sector-summary { --so-accent:#a52b40; --so-done:#278464; --so-active:#7466bb; --so-neutral:#9298a7; --so-late:#ca5262; display:grid; gap:16px; margin:0 0 28px; min-width:0; }
+.sector-summary { --so-accent:var(--brand-link, #770004); --so-done:#278464; --so-active:#7466bb; --so-neutral:#9298a7; --so-late:#ca5262; display:grid; gap:16px; margin:0 0 28px; min-width:0; }
 .so-hero { display:flex; justify-content:space-between; align-items:flex-end; flex-wrap:wrap; gap:16px; padding:clamp(20px,3vw,36px); border:1px solid var(--portal-edge); border-radius:22px; background:linear-gradient(125deg,var(--portal-surface),var(--portal-floor)); box-shadow:0 8px 30px var(--portal-aura); }
 .so-kicker { text-transform:uppercase; letter-spacing:.1em; font-size:10px; font-weight:700; color:var(--so-accent); margin:0 0 9px; }
 .so-hero h2 { margin:0; font-size:clamp(26px,4vw,40px); line-height:1.15; letter-spacing:-.04em; color:var(--ink); }
@@ -230,7 +230,7 @@
 .so-task-link strong { font-size:12px; overflow-wrap:anywhere; }
 .so-task-link span { font-size:11px; color:var(--muted); flex-shrink:0; }
 .so-task-link:hover strong { color:var(--so-accent); text-decoration:underline; }
-[data-theme="dark"] .sector-summary { --so-accent:#f18b9b; --so-done:#6fc5a8; --so-active:#b5a7f5; }
+[data-theme="dark"] .sector-summary { --so-accent:var(--brand-link, #770004); --so-done:#6fc5a8; --so-active:#b5a7f5; }
 @keyframes so-enter { from { opacity:0; transform:translateY(7px); } to { opacity:1; transform:translateY(0); } }
 @media(prefers-reduced-motion:no-preference) { .so-hero,.so-stat,.so-card { animation:so-enter .28s ease-out both; } .so-stat:nth-child(2) { animation-delay:.035s; } .so-stat:nth-child(3) { animation-delay:.07s; } .so-stat:nth-child(4) { animation-delay:.105s; } }
 @media(max-width:550px) { .so-hero-actions { justify-items:start; } .so-task-link { align-items:flex-start; flex-wrap:wrap; } }

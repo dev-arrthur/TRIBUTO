@@ -11,7 +11,7 @@
 .marketing-overview-heading p { margin: 0; color: var(--ink-soft); }
 .marketing-overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 14px; margin-block: 20px; }
 .marketing-overview-card { display: grid; align-content: start; justify-items: start; gap: 8px; padding: 17px; border: 1px solid var(--portal-edge); border-radius: 16px; background: var(--portal-surface); }
-.marketing-overview-card > i { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--portal-hover); color: var(--blue); font-size: 16px; }
+.marketing-overview-card > i { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--brand-accent, #e49451); color: var(--brand-on-accent, #5c0003); font-size: 16px; }
 .marketing-overview-card h2 { margin: 0; font-size: 17px; }
 .marketing-overview-card p { margin: 0 0 5px; color: var(--muted); }
 .marketing-recent { padding: 18px; }

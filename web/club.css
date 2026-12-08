@@ -1,18 +1,18 @@
 .club-shell {
-  --club-accent: var(--blue, #8a1821);
-  --club-edge: var(--portal-edge, #ebdfe1);
+  --club-accent: var(--brand-link, #770004);
+  --club-edge: var(--portal-edge, var(--brand-border, #e4d9d3));
   --club-surface: var(--portal-surface, #fff);
-  --club-tint: var(--portal-hover, #f7ebed);
-  --club-primary: #821d2a;
-  --club-primary-hover: #65121e;
+  --club-tint: var(--portal-hover, var(--brand-soft, #fbf3ee));
+  --club-primary: var(--brand-primary, #770004);
+  --club-primary-hover: var(--brand-primary-hover, #5c0003);
   --club-success: #246248;
   --club-success-bg: #eaf5ed;
   --club-danger: #972534;
-  --club-hero-ink: #fff1f0;
-  --club-section-ink: #821d2a;
-  --club-section-soft: #fbf0f1;
-  --club-section-fill: #f5e1e5;
-  --club-section-line: #ecd4d9;
+  --club-hero-ink: var(--brand-on-primary, #fff);
+  --club-section-ink: var(--brand-link, #770004);
+  --club-section-soft: var(--brand-soft, #fbf3ee);
+  --club-section-fill: var(--brand-soft-strong, #f6e4d7);
+  --club-section-line: var(--brand-border, #e4d9d3);
   container-type: inline-size;
   max-width: 1220px;
   margin-inline: auto;
@@ -21,15 +21,9 @@
 }
 
 [data-theme="dark"] .club-shell {
-  --club-primary: #a53348;
-  --club-primary-hover: #87263a;
   --club-success: #b2e4c7;
   --club-success-bg: #284635;
   --club-danger: #ffb4bd;
-  --club-section-ink: #ffbec7;
-  --club-section-soft: #301c23;
-  --club-section-fill: #482831;
-  --club-section-line: #593740;
 }
 
 .club-shell [data-section="advantages"] { --club-section-ink: #774122; --club-section-soft: #fdf4e7; --club-section-fill: #f6e5cd; --club-section-line: #ead7bd; }
@@ -89,21 +83,21 @@
   overflow: hidden;
   padding: clamp(20px, 5.2cqw, 64px);
   border-radius: clamp(16px, 2.8cqw, 28px);
-  background: #4e1120 url("/maximum-carreiras.webp") right 31% / cover no-repeat;
-  background-image: linear-gradient(90deg, #42101f 4%, #5d1927f5 29%, #3d0c1894 64%, #3d0c1833), url("/maximum-carreiras.webp");
+  background: var(--brand-primary, #770004) url("/maximum-carreiras.webp") right 31% / cover no-repeat;
+  background-image: linear-gradient(90deg, #4d0003 4%, rgb(119 0 4 / 96%) 29%, rgb(77 0 3 / 58%) 64%, rgb(77 0 3 / 20%)), url("/maximum-carreiras.webp");
   color: var(--club-hero-ink);
-  box-shadow: 0 14px 31px rgba(79, 21, 34, .16);
+  box-shadow: 0 14px 31px rgb(119 0 4 / 16%);
 }
 .club-hero h1 { margin: 0; max-width: 14ch; font-size: clamp(38px, 6.2cqw, 76px); letter-spacing: -.054em; line-height: 1.04; }
-.club-hero p { max-width: 39ch; margin: 14px 0 24px; color: #ffe6e8; font-size: clamp(13px, 1.75cqw, 18px); line-height: 1.55; }
+.club-hero p { max-width: 39ch; margin: 14px 0 24px; color: var(--brand-on-primary-muted, #fbe8d8); font-size: clamp(13px, 1.75cqw, 18px); line-height: 1.55; }
 .club-hero .club-hero-action {
   min-height: 46px;
   padding-inline: 16px;
-  border-color: #fff3f1;
-  background: #fff3f1;
-  color: #6c1726;
+  border-color: var(--brand-accent, #e49451);
+  background: var(--brand-accent, #e49451);
+  color: var(--brand-on-accent, #5c0003);
 }
-.club-hero .club-hero-action:hover { border-color: #fff; background: #fff; color: #48101c; }
+.club-hero .club-hero-action:hover { border-color: var(--brand-accent-hover, #de8b4e); background: var(--brand-accent-hover, #de8b4e); color: var(--brand-on-accent, #5c0003); }
 .club-hero-action:focus-visible { outline-color: #fff; }
 
 .club-home-directory { margin-top: clamp(27px, 3.8cqw, 46px); }

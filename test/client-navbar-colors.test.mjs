@@ -13,10 +13,25 @@ function ruleBody(stylesheet, selector) {
   assert.ok(close > open, 'Regra incompleta: ' + selector);
   return stylesheet.slice(open + 1, close);
 }
-function varColor(body, name) {
-  const m = body.match(new RegExp('--client-nav-' + name + ':\\s*(#[0-9a-f]{6,8})\\s*;', 'i'));
+function resolveColor(value, variables, depth = 0) {
+  assert.ok(depth < 8, 'Referência circular na paleta de cores');
+  const hex = value.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+  if (hex) return '#' + (hex[1].length === 3 ? [...hex[1]].map(c => c + c).join('') : hex[1]).toLowerCase();
+  const ref = value.match(/^var\((--[\w-]+)(?:,\s*(.+))?\)$/);
+  assert.ok(ref, 'Cor CSS inválida: ' + value);
+  const declarations = [...variables.matchAll(new RegExp(ref[1] + ':\\s*([^;]+);', 'g'))];
+  const resolved = declarations.at(-1)?.[1] || ref[2];
+  assert.ok(resolved, 'Token de marca não encontrado: ' + ref[1]);
+  return resolveColor(resolved.trim(), variables, depth + 1);
+}
+const brand = await readFile(new URL('../web/brand.css', import.meta.url), 'utf8');
+const lightBrand = ruleBody(brand, ':root');
+const darkBrand = lightBrand + ruleBody(brand, ':root[data-client-theme="dark"]');
+
+function varColor(body, name, variables = lightBrand) {
+  const m = body.match(new RegExp('--client-nav-' + name + ':\\s*([^;]+);', 'i'));
   assert.ok(m, 'Variável não encontrada: ' + name);
-  return m[1].toLowerCase();
+  return resolveColor(m[1].trim(), variables);
 }
 const tokens = ['panel-from', 'panel-to', 'panel-glow', 'dock-from', 'dock-to', 'border'];
 
@@ -47,7 +62,7 @@ test('as três paletas têm versões independentes para dark mode', async () => 
       : 'html[data-client-accent="' + color + '"]');
     const night = ruleBody(css, 'html[data-client-theme="dark"][data-client-accent="' + color + '"]');
     for (const token of ['panel-from', 'panel-to', 'dock-from', 'dock-to']) {
-      assert.notEqual(varColor(day, token), varColor(night, token),
+      assert.notEqual(varColor(day, token), varColor(night, token, darkBrand),
         'Dark e light não podem usar o mesmo ' + token + ' para ' + color);
     }
   }

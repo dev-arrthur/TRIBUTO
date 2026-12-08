@@ -17,21 +17,21 @@ function page(res, { title, description, body = '', status = 200, landing = fals
   });
   res.end(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)} | Maximum Contábil</title><style>
-  *{box-sizing:border-box}body{margin:0;background:#f9f3f4;color:#32212a;font:16px/1.55 system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:20px}
-  main{width:min(100%,550px);background:white;border:1px solid #eddfe3;border-radius:22px;padding:clamp(23px,6vw,52px);box-shadow:0 22px 60px #5d21301c;overflow-wrap:anywhere}
-  header{display:inline-grid;background:#731b2c;border-radius:10px;padding:12px}header img{display:block;width:146px;height:auto}h1{margin:22px 0 8px;font-size:clamp(25px,6vw,38px);line-height:1.15}p{white-space:pre-line;color:#604e58}
-  form{display:grid;gap:16px;margin-top:24px;text-align:left}label{display:grid;gap:6px;font-weight:600}input:not([type=checkbox]){font:inherit;padding:10px 12px;width:100%;border:1px solid #bdacb5;border-radius:8px}label.consent{display:flex;align-items:flex-start;gap:9px;font-size:14px;font-weight:400}
-  button{font:inherit;font-weight:700;padding:11px 16px;background:#831e32;color:white;border:0;border-radius:9px;cursor:pointer}a{color:#832036}small{color:#604e58}
+  *{box-sizing:border-box}body{margin:0;background:#faf8f6;color:#545454;font:16px/1.55 system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:20px}
+  main{width:min(100%,550px);background:white;border:1px solid #e4d9d3;border-radius:22px;padding:clamp(23px,6vw,52px);box-shadow:0 22px 60px #5454541c;overflow-wrap:anywhere}
+  header{display:inline-grid;background:#770004;border-radius:10px;padding:12px}header img{display:block;width:146px;height:auto}h1{margin:22px 0 8px;font-size:clamp(25px,6vw,38px);line-height:1.15}p{white-space:pre-line;color:#545454}
+  form{display:grid;gap:16px;margin-top:24px;text-align:left}label{display:grid;gap:6px;font-weight:600}input:not([type=checkbox]){font:inherit;padding:10px 12px;width:100%;border:1px solid #a6a6a6;border-radius:8px}label.consent{display:flex;align-items:flex-start;gap:9px;font-size:14px;font-weight:400}
+  button{font:inherit;font-weight:700;padding:11px 16px;background:#770004;color:white;border:0;border-radius:9px;cursor:pointer}a{color:#770004}small{color:#545454}
   main.landing{width:min(100%,800px);padding:clamp(18px,5vw,44px)}.landing header{margin-bottom:17px}.landing>h1{margin-top:7px}
   .landing-block{display:block;border-radius:12px;padding:clamp(9px,3vw,20px);margin:6px 0}.landing-block h2{margin:0;font-size:clamp(22px,5vw,34px);line-height:1.16}
-  .landing-block p{color:inherit;margin:0}.landing-block img{max-width:100%;height:auto;border-radius:11px;vertical-align:middle}.landing-block hr{border:0;border-top:1px solid #d9cbd1}
+  .landing-block p{color:inherit;margin:0}.landing-block img{max-width:100%;height:auto;border-radius:11px;vertical-align:middle}.landing-block hr{border:0;border-top:1px solid #e4d9d3}
   .landing-block h2+p,.landing-block p+.landing-button{margin-top:12px}.landing-block h2+form,.landing-block p+form{margin-top:14px}
-  .landing-block ul{padding-inline-start:24px;text-align:left;margin:0}.landing-block li+li{margin-top:4px}.landing-hero{background:#f9f1f4}.landing-quote blockquote{margin:0;padding-inline-start:16px;border-inline-start:3px solid #a9647a}.landing-quote cite{display:block;font-size:.85em;margin-top:6px}
-  .landing-links{display:flex;flex-wrap:wrap;gap:9px}.landing-links a{display:inline-block;font-weight:650}.landing-site-preview{padding:10px 14px;border:1px solid #ead9df;border-radius:10px;color:#61182d;font-size:14px;line-height:1.45}.landing-block .landing-site-preview{margin-block:0 12px}
-  .landing-button{display:inline-block;text-decoration:none;padding:10px 16px;background:#831e32;color:white;font-weight:650;border-radius:9px}.landing-button:focus-visible,button:focus-visible{outline:2px solid #38303a;outline-offset:3px}
+  .landing-block ul{padding-inline-start:24px;text-align:left;margin:0}.landing-block li+li{margin-top:4px}.landing-hero{background:#fbf3ee}.landing-quote blockquote{margin:0;padding-inline-start:16px;border-inline-start:3px solid #e49451}.landing-quote cite{display:block;font-size:.85em;margin-top:6px}
+  .landing-links{display:flex;flex-wrap:wrap;gap:9px}.landing-links a{display:inline-block;font-weight:650}.landing-site-preview{padding:10px 14px;border:1px solid #e4d9d3;border-radius:10px;color:#770004;font-size:14px;line-height:1.45}.landing-block .landing-site-preview{margin-block:0 12px}
+  .landing-button{display:inline-block;text-decoration:none;padding:10px 16px;background:#770004;color:white;font-weight:650;border-radius:9px}.landing-button:focus-visible,button:focus-visible{outline:2px solid #770004;outline-offset:3px}
   button:disabled{opacity:.55;cursor:not-allowed}
-  .landing-privacy{padding:13px;border:1px solid #ead9df;border-radius:11px;margin:6px 0 22px;font-size:14px}.landing-privacy p{margin:0 0 8px}
-  .landing-privacy div{display:flex;flex-wrap:wrap;gap:8px}.landing-privacy button{font-size:13px}.landing-privacy button+button{background:#f1e5e9;color:#61182d}
+  .landing-privacy{padding:13px;border:1px solid #e4d9d3;border-radius:11px;margin:6px 0 22px;font-size:14px}.landing-privacy p{margin:0 0 8px}
+  .landing-privacy div{display:flex;flex-wrap:wrap;gap:8px}.landing-privacy button{font-size:13px}.landing-privacy button+button{background:#fff0e2;color:#770004}
 </style><main${landing ? ' class="landing"' : ''}><header><img src="/maximum-logo.png" alt="Maximum Assessoria Contábil" width="512" height="107" referrerpolicy="no-referrer"></header>${landing ? '' : `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(description)}</p>`}${body}</main>
 ${tracking ? '<script src="/crm-page-tracking.js" defer></script>' : ''}</html>`);
 }

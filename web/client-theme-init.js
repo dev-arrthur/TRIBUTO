@@ -16,5 +16,5 @@
   const resolved = preference === 'auto' ? (dark ? 'dark' : 'light') : preference;
   document.documentElement.dataset.clientTheme = resolved;
   document.querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', resolved === 'dark' ? '#16151f' : '#fffaf9');
+    ?.setAttribute('content', '#770004');
 })();

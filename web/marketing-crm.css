@@ -1,19 +1,19 @@
 .mcrm {
-  --mcrm-surface: var(--portal-surface, #fff);
-  --mcrm-floor: var(--portal-floor, #faf7f7);
-  --mcrm-edge: var(--portal-edge, #ebdfe1);
-  --mcrm-soft: var(--portal-hover, #f7ebed);
-  --mcrm-accent: var(--blue, #8a1821);
-  --mcrm-button: #851b29;
-  --mcrm-button-hover: #66111c;
+  --mcrm-surface: var(--brand-surface, #fff);
+  --mcrm-floor: var(--brand-canvas, #faf8f6);
+  --mcrm-edge: var(--brand-border, #e4d9d3);
+  --mcrm-soft: var(--brand-soft, #fbf3ee);
+  --mcrm-accent: var(--blue, var(--brand-link, #770004));
+  --mcrm-button: var(--brand-primary, #770004);
+  --mcrm-button-hover: var(--brand-primary-hover, #5c0003);
   --mcrm-green: #235d49;
   --mcrm-green-bg: #eaf5ee;
   --mcrm-amber: #734812;
   --mcrm-amber-bg: #fbf1de;
   --mcrm-red: #982a42;
   --mcrm-red-bg: #faebee;
-  --mcrm-neutral: #654b59;
-  --mcrm-neutral-bg: #f3eef1;
+  --mcrm-neutral: var(--brand-muted, #6b6b6b);
+  --mcrm-neutral-bg: var(--brand-soft, #fbf3ee);
   max-width: 1280px;
   min-width: 0;
   margin: 0 auto;
@@ -22,16 +22,12 @@
 }
 
 [data-theme="dark"] .mcrm {
-  --mcrm-button: #a52c45;
-  --mcrm-button-hover: #bd3c56;
   --mcrm-green: #a7ddbf;
   --mcrm-green-bg: #2b4538;
   --mcrm-amber: #f4d394;
   --mcrm-amber-bg: #483829;
   --mcrm-red: #ffb6c2;
   --mcrm-red-bg: #542e3b;
-  --mcrm-neutral: #e4cdd8;
-  --mcrm-neutral-bg: #43313b;
 }
 
 .mcrm :is(button, input, select, textarea, a):focus-visible {
@@ -114,8 +110,8 @@
   width: 38px;
   height: 38px;
   border-radius: 11px;
-  background: var(--mcrm-soft);
-  color: var(--mcrm-accent);
+  background: var(--brand-accent, #e49451);
+  color: var(--brand-on-accent, #5c0003);
   font-size: 17px;
 }
 
@@ -183,7 +179,7 @@
 .mcrm-speed-list .mcrm-action {
   padding-inline: 14px;
   border-radius: 999px;
-  box-shadow: 0 5px 18px #22091521;
+  box-shadow: 0 5px 18px rgb(84 84 84 / 13%);
 }
 .mcrm-speed-icon { font-size: 18px; line-height: 1; }
 .mcrm-speed-toggle {
@@ -198,7 +194,7 @@
   color: #fff;
   font-size: 27px;
   line-height: 1;
-  box-shadow: 0 5px 20px #260b1570;
+  box-shadow: 0 5px 20px rgb(119 0 4 / 25%);
 }
 .mcrm-speed-toggle:hover { background: var(--mcrm-button-hover); }
 
@@ -365,9 +361,9 @@
   border-radius: 17px;
   color: var(--ink);
   background: var(--mcrm-surface);
-  box-shadow: 0 24px 90px rgba(32, 13, 19, .27);
+  box-shadow: 0 24px 90px rgb(32 25 22 / 27%);
 }
-.mcrm-dialog::backdrop { background: rgba(24, 11, 15, .55); }
+.mcrm-dialog::backdrop { background: rgb(24 20 18 / 55%); }
 .mcrm-dialog[open] { animation: mcrm-dialog-in .19s ease-out both; }
 @keyframes mcrm-dialog-in {
   from { opacity: 0; transform: translateY(7px); }

@@ -74,7 +74,7 @@ test('Meu perfil salva aparência e cor e sincroniza as preferências entre abas
   f.media.change(true);
   assert.equal(f.doc.documentElement.dataset.clientTheme,'dark');
   assert.match(f.status.textContent,/automática: escuro/);
-  assert.equal(f.meta.content,'#16151f');
+  assert.equal(f.meta.content,'#770004');
   f.buttons[0].click();
   assert.equal(f.storage.getItem(CLIENT_THEME_STORAGE_KEY),'light');
   assert.equal(f.doc.documentElement.dataset.clientTheme,'light');
@@ -127,16 +127,16 @@ test('tema e cor são aplicados antes de carregar os estilos',async()=>{
     return{root:doc.documentElement.dataset,meta:meta.value};
   }
   assert.deepEqual(boot('dark','plum',false),{
-    root:{clientThemePreference:'dark',clientTheme:'dark',clientAccent:'plum'},meta:'#16151f',
+    root:{clientThemePreference:'dark',clientTheme:'dark',clientAccent:'plum'},meta:'#770004',
   });
   assert.deepEqual(boot('light','ocean',true),{
-    root:{clientThemePreference:'light',clientTheme:'light',clientAccent:'ocean'},meta:'#fffaf9',
+    root:{clientThemePreference:'light',clientTheme:'light',clientAccent:'ocean'},meta:'#770004',
   });
   assert.deepEqual(boot('auto','wine',true),{
-    root:{clientThemePreference:'auto',clientTheme:'dark',clientAccent:'wine'},meta:'#16151f',
+    root:{clientThemePreference:'auto',clientTheme:'dark',clientAccent:'wine'},meta:'#770004',
   });
   assert.deepEqual(boot('invalid','unsafe',false),{
-    root:{clientThemePreference:'auto',clientTheme:'light',clientAccent:'wine'},meta:'#fffaf9',
+    root:{clientThemePreference:'auto',clientTheme:'light',clientAccent:'wine'},meta:'#770004',
   });
   assert.doesNotMatch(source,/document\.write|innerHTML|eval\(/);
 });

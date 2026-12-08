@@ -1,5 +1,5 @@
 .fb-metrics {
-  --fb-received: #9a284e;
+  --fb-received: var(--brand-link, #770004);
   --fb-company: #39758d;
   --fb-sent: #39758d;
   display: grid;
@@ -9,7 +9,6 @@
   color: var(--ink);
 }
 [data-theme="dark"] .fb-metrics {
-  --fb-received: #ef8fae;
   --fb-company: #82c5df;
   --fb-sent: #82c5df;
 }

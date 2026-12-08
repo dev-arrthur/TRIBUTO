@@ -75,6 +75,7 @@ const ALLOWED = new Map([
   ['/smtp-notifications.css', ['smtp-notifications.css', 'text/css; charset=utf-8']],
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
   ...MODULES.map(({ id }) => [`/setor/${id}`, ['index.html', 'text/html; charset=utf-8']]),
+  ['/brand.css', ['brand.css', 'text/css; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/customer-success.js', ['customer-success.js', 'text/javascript; charset=utf-8']],
   ['/customer-success-clients.js', ['customer-success-clients.js', 'text/javascript; charset=utf-8']],
