@@ -41,7 +41,7 @@ test('o portal identifica a sessão da Central e oferece a lista de empresas sem
   assert.match(client, /platform\.user\.role === 'admin'/);
   assert.match(client, /requestPlatform\('\/clients\/app'\)/);
   assert.match(client, /openClientAssistance\(requestPlatform, company\.id\)/);
-  assert.match(app, /openClientAssistance\(request, detail\.id\)/);
+  assert.match(app, /openClientAssistance\(lookup, detail\.id\)/);
   assert.match(wizard, /openClientAssistance\(request, client\.id\)/);
   assert.doesNotMatch(wizard, /window\.prompt\('Qual é o motivo do suporte/);
 });

@@ -4,6 +4,7 @@ import { renderClientDeadlineAlert, todayForBrazil } from './client-due-alert.js
 
 const $ = id => document.getElementById(id);
 const departments = { sucesso:'Sucesso do Cliente', fiscal:'Fiscal', contabil:'Contábil', dp:'DP' };
+const BRL = new Intl.NumberFormat('pt-BR', { style:'currency', currency:'BRL' });
 let storyController;
 
 function node(tag, className = '', text = '') {
@@ -13,92 +14,186 @@ function node(tag, className = '', text = '') {
   return el;
 }
 function icon(name) {
-  const el = node('i', 'bi bi-' + name);
-  el.setAttribute('aria-hidden', 'true');
+  const el = node('i','bi bi-' + name);
+  el.setAttribute('aria-hidden','true');
   return el;
 }
-function empty(holder, message) {
-  holder.append(node('p', 'client-feed-message', message));
+function empty(holder, message) { holder.append(node('p','client-feed-message', message)); }
+function dueLabel(iso) {
+  return typeof iso === 'string' && /^\d{4}-\d\d-\d\d$/.test(iso)
+    ? iso.split('-').reverse().join('/') : 'Não informado';
 }
-
-export function closeClientStories() {
-  storyController?.close();
+function amount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? ' · ' + BRL.format(value / 100) : '';
 }
+function loading(holder, message) {
+  holder.replaceChildren();
+  empty(holder, message);
+  holder.setAttribute('aria-busy', 'true');
+}
+function resolved(holder) { holder.removeAttribute('aria-busy'); }
 
+export function closeClientStories() { storyController?.close(); }
+
+// Widgets independentes: o erro ou a lentidão de um endpoint jamais bloqueia os demais.
+// Todos os acessos ao servidor são limitados em tempo pelo client-network.js.
 export async function hydrateClientFeed({ modules, request, isCurrent, clientId, assisted = false }) {
-  const allowed = new Set((modules || []).map(item => item.id));
+  const allowed = new Set((modules || []).map(module => module.id));
+  const grants = [...allowed];
   const loaded = {};
-  const tasks = [];
-  if (!storyController) storyController = createClientStories({ request });
-  for (const id of ['financeiro','guias']) if (allowed.has(id)) tasks.push((async () => {
-    try { loaded[id] = (await request('modules/' + id)).data; }
-    catch { loaded[id] = null; }
-  })());
-  if (allowed.has('documentos')) tasks.push((async () => {
-    try { loaded.requests = await request('document-requests'); }
-    catch { loaded.requests = null; }
-  })());
-  tasks.push((async () => {
-    try { loaded.stories = (await request('stories')).items; }
-    catch { loaded.stories = null; }
-  })());
-  await Promise.all(tasks);
-  if (!isCurrent()) return;
+  const current = () => isCurrent();
 
-  // Notícias e comunicados aparecem somente após a publicação pelo Marketing.
-  const list = Array.isArray(loaded.stories) ? loaded.stories : [];
-  $('atualizacoes').hidden = list.length === 0;
-  renderClientDeadlineAlert({ loaded, allowed:[...allowed], today:todayForBrazil() });
-  await storyController.setStories(list, { clientId, assisted });
-  if (!isCurrent()) return;
-
+  const bills = $('clientUpcomingList');
   const guides = $('clientFeedGuides');
-  guides.replaceChildren();
+  const requests = $('clientFeedRequests');
+  const stories = $('atualizacoes');
   $('clientFeedGuidesLink').hidden = !allowed.has('guias');
-  if (!allowed.has('guias')) {
-    empty(guides, 'Guias ainda não habilitadas.');
-  } else if (!loaded.guias) {
-    empty(guides, 'Não foi possível carregar as guias.');
-  } else {
-    const due = openGuides(loaded.guias).slice(0, 3);
-    if (!due.length) empty(guides, 'Nenhuma guia em aberto.');
-    for (const item of due) {
-      const link = node('a', 'client-rail-item');
-      link.href = '#modulo-guias';
-      const symbol = node('span', 'client-rail-bullet');
-      symbol.append(icon('calculator'));
-      const copy = node('span', 'client-rail-item-copy');
-      copy.append(node('strong', '', item.title || 'Guia'));
-      copy.append(node('small', '', item.dueDate
-        ? 'Vence em ' + item.dueDate.split('-').reverse().join('/')
-        : 'Sem vencimento informado'));
-      if (item.overdue) copy.append(node('span', 'client-rail-chip is-overdue', 'Vencida'));
-      link.append(symbol, copy);
-      guides.append(link);
+  $('clientFeedRequestsLink').hidden = !allowed.has('documentos');
+
+  function updateDeadlines() {
+    if (current()) renderClientDeadlineAlert({ loaded, allowed: grants, today:todayForBrazil() });
+  }
+  function failure(holder, message, retry) {
+    if (!current()) return;
+    holder.replaceChildren();
+    resolved(holder);
+    empty(holder, message);
+    const control = node('button','client-panel-retry','Tentar novamente');
+    control.type = 'button';
+    control.addEventListener('click', () => { if (current()) void retry(); });
+    holder.append(control);
+  }
+
+  async function loadBills() {
+    if (!allowed.has('financeiro')) {
+      bills.replaceChildren();
+      empty(bills, 'Boletos ainda não habilitados.');
+      resolved(bills);
+      return;
+    }
+    loading(bills, 'Consultando boletos…');
+    try {
+      const result = await request('modules/financeiro');
+      if (!current()) return;
+      loaded.financeiro = result.data;
+      updateDeadlines();
+      bills.replaceChildren();
+      resolved(bills);
+      const items = (Array.isArray(result.data?.items) ? result.data.items : [])
+        .filter(item => item.status === 'aberto')
+        .sort((a,b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
+        .slice(0, 3);
+      if (!items.length) {
+        empty(bills, 'Nenhum boleto em aberto nos registros recentes.');
+        return;
+      }
+      for (const item of items) {
+        const link = node('a','client-activity-item');
+        link.href = '#modulo-financeiro';
+        const mark = node('span','client-activity-symbol');
+        mark.append(icon('receipt'));
+        const copy = node('span','client-activity-copy');
+        copy.append(node('strong','',item.title || 'Cobrança'),
+          node('small','', 'Vence ' + dueLabel(item.dueDate) + amount(item.amountCents)));
+        link.append(mark,copy,icon('chevron-right'));
+        bills.append(link);
+      }
+    } catch {
+      if (!current()) return;
+      delete loaded.financeiro;
+      updateDeadlines();
+      failure(bills, 'Não foi possível consultar os boletos agora.',loadBills);
     }
   }
 
-  const requests = $('clientFeedRequests');
-  requests.replaceChildren();
-  $('clientFeedRequestsLink').hidden = !allowed.has('documentos');
-  if (!allowed.has('documentos')) {
-    empty(requests, 'Documentos ainda não habilitados.');
-  } else if (!loaded.requests) {
-    empty(requests, 'Não foi possível carregar os pedidos.');
-  } else {
-    const pending = activeDocumentRequests(loaded.requests).slice(0, 3);
-    if (!pending.length) empty(requests, 'Nenhum documento pendente.');
-    for (const item of pending) {
-      const link = node('a', 'client-rail-item');
-      link.href = '#modulo-documentos';
-      const symbol = node('span', 'client-rail-bullet');
-      symbol.append(icon('folder2-open'));
-      const copy = node('span', 'client-rail-item-copy');
-      copy.append(node('strong', '', item.title || 'Documento'));
-      copy.append(node('small', '', departments[item.department] || 'Maximum'));
-      if (item.status === 'pendente') copy.append(node('span', 'client-rail-chip', 'Aguardando envio'));
-      link.append(symbol, copy);
-      requests.append(link);
+  async function loadGuides() {
+    if (!allowed.has('guias')) {
+      guides.replaceChildren();
+      empty(guides, 'Guias ainda não habilitadas.');
+      resolved(guides);
+      return;
+    }
+    loading(guides, 'Consultando guias…');
+    try {
+      const result = await request('modules/guias');
+      if (!current()) return;
+      loaded.guias = result.data;
+      updateDeadlines();
+      guides.replaceChildren();
+      resolved(guides);
+      const due = openGuides(result.data).slice(0, 3);
+      if (!due.length) { empty(guides, 'Nenhuma guia em aberto.'); return; }
+      for (const item of due) {
+        const link = node('a','client-rail-item');
+        link.href = '#modulo-guias';
+        const mark = node('span','client-rail-bullet');
+        mark.append(icon('calculator'));
+        const copy = node('span','client-rail-item-copy');
+        copy.append(node('strong','',item.title || 'Guia'),
+          node('small','', 'Vence ' + dueLabel(item.dueDate)));
+        if (item.overdue) copy.append(node('span','client-rail-chip is-overdue','Vencida'));
+        link.append(mark,copy);
+        guides.append(link);
+      }
+    } catch {
+      if (!current()) return;
+      delete loaded.guias;
+      updateDeadlines();
+      failure(guides, 'Não foi possível consultar as guias agora.',loadGuides);
     }
   }
+
+  async function loadRequests() {
+    if (!allowed.has('documentos')) {
+      requests.replaceChildren();
+      empty(requests, 'Documentos ainda não habilitados.');
+      resolved(requests);
+      return;
+    }
+    loading(requests, 'Verificando documentos…');
+    try {
+      const data = await request('document-requests');
+      if (!current()) return;
+      requests.replaceChildren();
+      resolved(requests);
+      const pending = activeDocumentRequests(data).slice(0, 3);
+      if (!pending.length) { empty(requests, 'Nenhum documento pendente.'); return; }
+      for (const item of pending) {
+        const link = node('a','client-rail-item');
+        link.href = '#modulo-documentos';
+        const mark = node('span','client-rail-bullet');
+        mark.append(icon('folder2-open'));
+        const copy = node('span','client-rail-item-copy');
+        copy.append(node('strong','',item.title || 'Documento'),
+          node('small','',departments[item.department] || 'Maximum'));
+        if (item.status === 'pendente') copy.append(node('span','client-rail-chip','Aguardando envio'));
+        link.append(mark,copy);
+        requests.append(link);
+      }
+    } catch {
+      failure(requests, 'Não foi possível verificar os documentos agora.',loadRequests);
+    }
+  }
+
+  async function loadStories() {
+    // Os stories não são pré-requisito para mostrar boletos, guias ou documentos.
+    try {
+      const data = await request('stories');
+      if (!current()) return;
+      if (!storyController) storyController = createClientStories({ request });
+      const list = Array.isArray(data.items) ? data.items : [];
+      stories.hidden = !list.length;
+      await storyController.setStories(list,{clientId,assisted});
+    } catch {
+      if (!current()) return;
+      stories.hidden = false;
+      $('clientStoriesCount').textContent = 'Atualizações indisponíveis';
+      failure($('clientStoriesTrack'),'Não foi possível consultar as novidades.',loadStories);
+    }
+  }
+
+  // Oculta alertas anteriores enquanto uma empresa diferente está sendo consultada.
+  $('clientDeadlineAlert').hidden = true;
+  // Cada widget publica o seu resultado imediatamente, independentemente dos outros.
+  await Promise.allSettled([loadBills(), loadGuides(), loadRequests(), loadStories()]);
 }

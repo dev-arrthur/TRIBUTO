@@ -1,4 +1,5 @@
 import { hydrateClientFeed, closeClientStories } from './client-feed-ui.js';
+import { fetchClientJson } from './client-network.js';
 import { renderClientBilling } from './client-billing.js';
 import { renderDocumentRequests } from './client-document-requests.js';
 import { bottomNavigationModules, clientProfileInitials, dockIndicatorGeometry } from './client-navigation.js';
@@ -33,9 +34,9 @@ let notificationErrors = false;
 let profileVersion = 0;
 
 async function request(path, body) {
-  const response = await fetch(`/v1/client/${path}`, {
+  return fetchClientJson('/v1/client/' + path, {
     method: body === undefined ? 'GET' : 'POST',
-    credentials: 'same-origin',
+    credentials: 'same-origin', redirect: 'error',
     headers: {
       accept: 'application/json',
       ...(assistMode ? { 'x-client-assist': '1' } : {}),
@@ -44,19 +45,10 @@ async function request(path, body) {
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data) {
-    const error = new Error(data?.message || 'Não foi possível concluir a solicitação. Tente novamente.');
-    error.status = response.status;
-    error.code = data?.error;
-    throw error;
-  }
-  return data;
 }
 
-// As permissões vêm exclusivamente da sessão interna existente da Central Maximum.
 async function requestPlatform(path, { method = 'GET', body } = {}) {
-  const response = await fetch('/v1/platform' + path, {
+  return fetchClientJson('/v1/platform' + path, {
     method, credentials: 'same-origin', redirect: 'error',
     headers: {
       accept: 'application/json',
@@ -65,14 +57,6 @@ async function requestPlatform(path, { method = 'GET', body } = {}) {
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data) {
-    const error = new Error(data?.message || 'Não foi possível acessar a Central Maximum.');
-    error.status = response.status;
-    error.code = data?.error;
-    throw error;
-  }
-  return data;
 }
 
 function normalizeSearch(value) {
@@ -945,6 +929,7 @@ async function restoreSession() {
         adminNavigating = false;
         session = null;
         show('admin', { focus: false });
+        $('clientAdminReload').hidden = true;
         feedback('clientAdminStatus', 'Carregando empresas disponíveis…');
         try {
           const { clients } = await requestPlatform('/clients/app');
@@ -952,6 +937,7 @@ async function restoreSession() {
           renderAdminCompanies();
         } catch (error) {
           feedback('clientAdminStatus', error.message || 'Não foi possível consultar as empresas.');
+          $('clientAdminReload').hidden = false;
         }
         return;
       }
@@ -1040,6 +1026,13 @@ $('clientSkip').addEventListener('click', event => {
 });
 window.addEventListener('hashchange', () => showAccountRoute(true));
 $('clientRetry').addEventListener('click', restoreSession);
+$('clientAdminReload').addEventListener('click', () => {
+  $('clientAdminReload').hidden = true;
+  void restoreSession();
+});
+$('clientHomeRefresh').addEventListener('click', () => {
+  if (view === 'account') showAccountRoute(false);
+});
 async function leave() {
   closeHeaderPopovers();
   if ($('clientMoreDialog').open) $('clientMoreDialog').close();
@@ -1059,4 +1052,5 @@ async function leave() {
 logout.addEventListener('click', leave);
 accountLogout.addEventListener('click', leave);
 
-restoreSession();
+document.documentElement.dataset.clientPortalBooted = 'true';
+void restoreSession();
