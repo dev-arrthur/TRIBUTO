@@ -26,6 +26,8 @@
   <link rel="stylesheet" href="/marketing-task-detail.css">
   <link rel="stylesheet" href="/marketing-task-people.css">
   <link rel="stylesheet" href="/marketing.css">
+  <link rel="stylesheet" href="/marketing-calendar.css">
+  <link rel="stylesheet" href="/marketing-countdown.css">
   <link rel="stylesheet" href="/marketing-stories.css">
   <link rel="stylesheet" href="/marketing-metrics.css">
   <link rel="stylesheet" href="/marketing-crm.css">
@@ -109,6 +111,7 @@
   </section>
 
   <div id="appView" class="app-shell" hidden>
+    <div id="marketingCountdown" hidden></div>
     <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
     <header class="portal-header" aria-label="Cabeçalho da Central">
       <div class="portal-brand">
@@ -344,6 +347,7 @@
               <h1>Marketing</h1>
               <p>Planeje conteúdos, acompanhe o alcance e gerencie campanhas de e-mail.</p>
             </header>
+            <div id="marketingOverviewCalendar" hidden></div>
             <div class="marketing-overview-grid">
               <article id="marketingTasksSummary" class="marketing-overview-card" hidden>
                 <i class="bi bi-list-task" aria-hidden="true"></i>
@@ -375,6 +379,7 @@
               <div id="marketingRecentItems" aria-live="polite"></div>
             </section>
           </div>
+          <div id="marketingCalendar" hidden></div>
           <div id="marketingTasks" hidden></div>
           <div id="marketingMetrics" hidden></div>
           <div id="marketingCrm" hidden></div>

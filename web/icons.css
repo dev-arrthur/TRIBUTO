@@ -59,3 +59,10 @@
 .bi-telephone::before { content: "\f5c1"; }
 
 .bi-heart::before { content: "\f417"; }
+.bi-calendar3::before { content: "\f214"; }
+.bi-check2-circle::before { content: "\f270"; }
+.bi-circle::before { content: "\f28a"; }
+.bi-clock::before { content: "\f293"; }
+.bi-image::before { content: "\f42a"; }
+.bi-play-circle::before { content: "\f4f3"; }
+.bi-three-dots::before { content: "\f5d4"; }

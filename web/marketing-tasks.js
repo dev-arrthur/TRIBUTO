@@ -2,12 +2,15 @@ import { taskAssignees } from './sector-tasks.js';
 import { mountMarketingTaskDetail, MARKETING_POST_METRICS } from './marketing-task-detail.js';
 import { mountTaskCollaboration } from './marketing-tasks-collaboration.js';
 import { appendPersonName, personOptionLabel } from './person-name.js';
+import { publicationDateParts, publicationIso } from './marketing-publication-time.js';
 
 const MARKETING = 'marketing';
 const STATUSES = { open: 'A fazer', in_progress: 'Em andamento', done: 'Concluída', archived: 'Arquivada' };
 export { STATUSES as MARKETING_TASK_STATUSES };
 const PRIORITIES = { low: 'Baixa', normal: 'Normal', high: 'Alta', urgent: 'Urgente' };
 const PRIORITY_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
+const PUBLICATION_STATES = { planned: 'Em produção', ready: 'Pronto para postar', published: 'Publicado' };
+const POST_FORMATS = { image: 'Imagem', carousel: 'Carrossel', reel: 'Reel', story: 'Story', video: 'Vídeo', text: 'Texto', email: 'E-mail / newsletter' };
 const WIZARD_STEPS = ['Dados da tarefa', 'Métricas da publicação', 'Checklist e link do post'];
 export const MARKETING_BOARD_PREVIEW_LIMIT = 12;
 export function marketingTaskPreviewIds(tasks, limit = MARKETING_BOARD_PREVIEW_LIMIT) {
@@ -33,6 +36,7 @@ const HISTORY_FIELDS = {
   title: 'título', description: 'descrição', status: 'situação', dueAt: 'prazo', assigneeId: 'responsável',
   companyCnpj: 'empresa', priority: 'prioridade', tags: 'tags', checklist: 'checklist', campaign: 'campanha',
   referenceUrl: 'link do post', socialChannel: 'rede social', desiredReach: 'alcance desejado', estimatedReach: 'alcance estimado',
+  scheduledAt: 'data e horário da publicação', publicationStatus: 'situação da publicação', publishedAt: 'registro da publicação', postFormat: 'formato do post', postCaption: 'legenda do post',
   ...Object.fromEntries(MARKETING_POST_METRICS.map(({name,label}) => [name,label.toLocaleLowerCase('pt-BR')])),
 };
 const UTC_DAY = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'UTC' });
@@ -220,6 +224,16 @@ function makeTaskCard(item, { assignees, companies, today, canUpdate, openDetail
   });
   top.append(actions);
   card.append(top);
+  if (item.scheduledAt && !Number.isNaN(Date.parse(item.scheduledAt))) {
+    const publication = node('div', 'mt-card-publication');
+    publication.dataset.state = item.publicationStatus || 'planned';
+    publication.title = 'Publicação em ' + formatDate(item.scheduledAt, true) + ' · horário de Brasília';
+    publication.append(icon(item.publicationStatus === 'published' ? 'check2' : 'clock-history'),
+      node('time', '', formatDate(item.scheduledAt, true)),
+      node('span', '', PUBLICATION_STATES[item.publicationStatus] || PUBLICATION_STATES.planned));
+    publication.querySelector('time').dateTime = item.scheduledAt;
+    card.append(publication);
+  }
   const company = companies.find(({ cnpj }) => cnpj === item.companyCnpj);
   if (item.campaign || company) card.append(node('span', 'mt-card-campaign', [item.campaign, company?.name].filter(Boolean).join(' · ')));
   const preview = cardDescription(item.description);
@@ -322,13 +336,29 @@ function buildShell(root) {
               <div class="mt-form-grid">
                 <label class="mt-field mt-wide">Título<input name="title" required minlength="3" maxlength="200" placeholder="Ex. Agendar posts da semana"></label>
                 <div class="mt-field"><label for="marketingTaskPriority">Prioridade</label><select id="marketingTaskPriority" name="priority"></select></div>
-                <div class="mt-field"><label for="marketingTaskStatus">Status</label><select id="marketingTaskStatus" name="status"></select></div>
-                <label class="mt-field mt-wide">Prazo<input type="date" name="dueAt"></label>
+                <div class="mt-field"><label for="marketingTaskStatus">Status da tarefa</label><select id="marketingTaskStatus" name="status"></select></div>
+                <label class="mt-field mt-wide">Prazo da tarefa<input type="date" name="dueAt"></label>
                 <div class="mt-field mt-wide mt-description-field"><label for="marketingTaskDescription">Descrição</label>
                   <textarea id="marketingTaskDescription" name="description" rows="4" maxlength="2000" placeholder="Descreva a tarefa. Digite @ para mencionar alguém." aria-autocomplete="list" aria-controls="marketingMentionList"></textarea>
                   <div id="marketingMentionList" class="mt-mention-list" role="listbox" aria-label="Pessoas para mencionar" data-mt="suggestions" hidden></div>
                 </div>
               </div>
+              <section class="mt-publication-fields" aria-labelledby="marketingTaskPublicationTitle">
+                <header><span class="mt-publication-mark"><i class="bi bi-clock-history" aria-hidden="true"></i></span><div><h4 id="marketingTaskPublicationTitle">Planejar publicação</h4><p>Conteúdo, data e horário para o calendário de postagens.</p></div></header>
+                <div class="mt-form-grid">
+                  <div class="mt-field mt-wide">
+                    <label for="marketingTaskSocialChannel">Rede social ou canal</label>
+                    <span class="mt-channel-picker"><select id="marketingTaskSocialChannel" name="socialChannel"></select></span>
+                  </div>
+                  <label class="mt-field">Data da publicação<input type="date" name="publicationDate" min="1000-01-01" max="9998-12-31" aria-describedby="marketingPublicationScheduleHelp"></label>
+                  <label class="mt-field">Horário de Brasília<input type="time" name="publicationTime" step="60" aria-describedby="marketingPublicationScheduleHelp"></label>
+                  <div class="mt-publication-help mt-wide"><small id="marketingPublicationScheduleHelp">Preencha data e horário para ativar o lembrete nas 24 horas anteriores. O prazo da tarefa é informado separadamente.</small><button type="button" class="mt-secondary" data-mt="clearSchedule">Remover horário</button></div>
+                  <label class="mt-field">Formato<select name="postFormat"></select></label>
+                  <label class="mt-field">Situação da publicação<select name="publicationStatus"></select></label>
+                  <label class="mt-field mt-wide">Legenda do post<textarea name="postCaption" rows="4" maxlength="5000" placeholder="Escreva a legenda, os links e as hashtags do conteúdo…" aria-describedby="marketingPostCaptionHelp"></textarea><small id="marketingPostCaptionHelp" data-mt="captionCount">0 / 5.000 caracteres</small></label>
+                </div>
+                <p class="mt-publication-note">Após publicar no canal escolhido, marque o conteúdo como Publicado.</p>
+              </section>
               <div class="mt-collaboration" data-mt="collaboration"></div>
               <details class="mt-task-organization" data-mt="organization">
                 <summary>Organização da tarefa</summary>
@@ -343,10 +373,6 @@ function buildShell(root) {
               <h3 id="marketingTaskStep2Title" tabindex="-1">Métricas da publicação</h3>
               <p class="mt-metrics-help" id="marketingPostMetricsHelp">Registre os resultados do conteúdo nas redes sociais. Deixe em branco quando ainda não tiver um número; informe 0 quando o resultado for zero.</p>
               <div class="mt-form-grid">
-                <div class="mt-field mt-wide">
-                  <label for="marketingTaskSocialChannel">Rede social ou canal</label>
-                  <span class="mt-channel-picker"><select id="marketingTaskSocialChannel" name="socialChannel"></select></span>
-                </div>
                 <div class="mt-engagement-grid mt-wide">
                   ${MARKETING_POST_METRICS.map(({name,label,icon:metricIcon}) => `
                     <label class="mt-field mt-engagement-field">
@@ -401,7 +427,7 @@ function buildShell(root) {
   return { shell, ui: Object.fromEntries([...shell.querySelectorAll('[data-mt]')].map(el => [el.dataset.mt, el])) };
 }
 
-export function mountMarketingTasks(root, { request, companies = [], canCreate, canUpdate, canReassignCompany = false, linkedItemId, onChange } = {}) {
+export function mountMarketingTasks(root, { request, companies = [], canCreate, canUpdate, canReassignCompany = false, linkedItemId, newPublication, onChange } = {}) {
   const { shell, ui } = buildShell(root);
   const field = name => ui.form.elements.namedItem(name);
   const stepButtons = [...ui.steps.querySelectorAll('button')];
@@ -413,6 +439,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   let eligiblePeople = [];
   let peopleRequest = null, peopleError = '';
   let page = 0, more = false, loading = false, disposed = false;
+  let pendingPublication = !linkedItemId && canCreate ? newPublication : null;
   const expandedColumns = new Set();
   let expandingColumnStatus = '';
   let activeItem = null, editing = false, saving = false, checklist = [], detailsRequest = 0, openTaskId = '';
@@ -439,6 +466,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   }
 
   function taskChanged() {
+    document.dispatchEvent(new CustomEvent('marketing:publication-changed'));
     onChange?.();
   }
   function clearDrag() {
@@ -664,6 +692,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
 
   async function load(nextPage = 1) {
     if (loading) return;
+    let loaded = false;
     loading = true;
     message(ui.error);
     ui.retry.hidden = true;
@@ -680,13 +709,22 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       page = nextPage;
       more = data.hasMore === true;
       syncFilters();
+      loaded = true;
+      return true;
     } catch (error) {
       if (disposed) return;
       message(ui.error, error.message || 'Não foi possível carregar as tarefas.');
       if (nextPage === 1) ui.retry.hidden = false;
     } finally {
       loading = false;
-      if (!disposed) renderBoard();
+      if (!disposed) {
+        renderBoard();
+        if (loaded && pendingPublication) {
+          const preset = pendingPublication;
+          pendingPublication = null;
+          startNew('open', preset);
+        }
+      }
     }
   }
 
@@ -788,7 +826,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   }
 
   function setOptions(item) {
-    for (const [name, values] of [['status', STATUSES], ['priority', PRIORITIES]]) {
+    for (const [name, values] of [['status', STATUSES], ['priority', PRIORITIES], ['publicationStatus', PUBLICATION_STATES], ['postFormat', POST_FORMATS]]) {
       field(name).replaceChildren(...Object.entries(values).map(([value, label]) => new Option(label, value)));
     }
     const companyOptions = listCompanies().map(company => [company.cnpj, companyLabel(company)]);
@@ -858,6 +896,12 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       const invalidPeople = collaboration.invalidPeople(companyChanged);
       if (invalidPeople) return invalidPeople;
       if (!field('dueAt').validity.valid) return ['dueAt', 'Informe uma data de prazo válida.'];
+      const publicationDate = field('publicationDate').value;
+      const publicationTime = field('publicationTime').value;
+      if (!field('publicationDate').validity.valid || Boolean(publicationTime) && !publicationDate) return ['publicationDate', 'Informe a data da publicação para este horário.'];
+      if (!field('publicationTime').validity.valid || Boolean(publicationDate) && !publicationTime) return ['publicationTime', 'Informe o horário de Brasília em que o conteúdo será publicado.'];
+      if (publicationDate && !publicationIso(publicationDate, publicationTime)) return ['publicationDate', 'Informe uma data e um horário válidos para a publicação.'];
+      if (field('postCaption').value.length > 5000) return ['postCaption', 'A legenda pode ter até 5.000 caracteres.'];
       const tags = inputTags();
       if (tags.length > 12 || tags.some(tag => tag.length > 32)) return ['tags', 'Use até 12 tags, com no máximo 32 caracteres cada.'];
     }
@@ -919,6 +963,14 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     void updateEligiblePeople();
     field('status').value = item?.status || 'open';
     field('priority').value = item?.priority || 'normal';
+    const publication = publicationDateParts(item?.scheduledAt);
+    field('publicationDate').value = publication.date || '';
+    field('publicationTime').value = publication.time || '';
+    field('publicationStatus').value = item?.publicationStatus || 'planned';
+    field('postFormat').value = item?.postFormat || 'image';
+    field('postCaption').value = item?.postCaption || '';
+    ui.clearSchedule.hidden = !editing;
+    updateCaptionCount();
     field('companyCnpj').disabled = !editing || Boolean(item && !canReassignCompany);
     field('tags').value = item?.tags?.join(', ') || '';
     ui.organization.open = Boolean(item?.companyCnpj || item?.campaign || item?.tags?.length);
@@ -938,12 +990,17 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     renderStep(0);
   }
 
-  function startNew(status = 'open') {
+  function startNew(status = 'open', publication = null) {
     if (!canCreate || saving || moving || ui.dialog.open) return;
     openTaskId = '';
     returnToDetails = false;
     renderForm();
     if (typeof status === 'string' && Object.hasOwn(STATUSES,status)) field('status').value = status;
+    if (publication?.date && publicationIso(publication.date, '09:00')) {
+      field('publicationDate').value = publication.date;
+      field('publicationTime').value = '09:00';
+      ui.dialogTitle.textContent = 'Nova publicação';
+    }
     ui.dialog.showModal();
     field('title').focus();
   }
@@ -981,11 +1038,18 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   function getInput() {
     const values = Object.fromEntries(new FormData(ui.form));
     if (ui.checkInput.value.trim()) addChecklistItem();
+    const priorPublication = publicationDateParts(activeItem?.scheduledAt);
+    const scheduledAt = activeItem?.scheduledAt && values.publicationDate === priorPublication.date && values.publicationTime === priorPublication.time
+      ? activeItem.scheduledAt : publicationIso(values.publicationDate, values.publicationTime);
     return {
       title: values.title.trim(), description: activeItem && field('description').value === activeItem.description?.replace(/\r\n/g, '\n') ? activeItem.description : values.description.trim(), status: values.status, priority: values.priority, dueAt: values.dueAt || null,
       companyCnpj: Object.hasOwn(values, 'companyCnpj') ? values.companyCnpj || null : activeItem?.companyCnpj ?? null,
       campaign: values.campaign.trim(),
       socialChannel: values.socialChannel,
+      scheduledAt,
+      publicationStatus: values.publicationStatus,
+      postFormat: values.postFormat,
+      postCaption: values.postCaption.trim(),
       desiredReach: values.desiredReach === '' ? null : field('desiredReach').valueAsNumber,
       estimatedReach: values.estimatedReach === '' ? null : field('estimatedReach').valueAsNumber,
       ...Object.fromEntries(MARKETING_POST_METRICS.map(({name}) => [
@@ -1054,6 +1118,16 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   }
 
   ui.search.addEventListener('input', renderBoard);
+  function updateCaptionCount() {
+    ui.captionCount.textContent = field('postCaption').value.length.toLocaleString('pt-BR') + ' / 5.000 caracteres';
+  }
+  field('postCaption').addEventListener('input', updateCaptionCount);
+  ui.clearSchedule.addEventListener('click', () => {
+    if (!editing || saving) return;
+    field('publicationDate').value = '';
+    field('publicationTime').value = '';
+    field('publicationDate').focus();
+  });
   for (const filter of [ui.status, ui.priority, ui.assignee, ui.tag, ui.period]) filter.addEventListener('change', renderBoard);
   ui.retry.addEventListener('click', () => void load());
   ui.refresh.addEventListener('click', () => void load());
@@ -1084,7 +1158,10 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     }
   });
   ui.form.addEventListener('submit', saveTask);
-  void load().then(() => { if (linkedItemId) return openDetails(linkedItemId); });
+  void load().then(() => {
+    if (disposed) return;
+    if (linkedItemId) return openDetails(linkedItemId);
+  });
   return () => {
     disposed = true;
     events.abort();

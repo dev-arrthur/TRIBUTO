@@ -214,6 +214,91 @@ async function setup(url) {
   return { cookie: result.cookie, csrf: result.body.csrfToken, user: result.body.user };
 }
 
+test('publicações de Marketing persistem horário/legenda, controlam conclusão e rejeitam versões antigas', async () => fixture(async ({ url, store }) => {
+  const admin = await setup(url);
+  const path = '/v1/platform/work-items';
+  const created = await request(url, path, { ...admin, method: 'POST', data: {
+    module: 'marketing', title: 'Publicação programada', dueAt: '2026-12-07',
+    scheduledAt: '2026-12-08T14:30-03:00', publicationStatus: 'ready', postFormat: 'carousel', postCaption: 'Legenda completa',
+  } });
+  assert.equal(created.status, 201);
+  const item = created.body.item;
+  assert.equal(item.scheduledAt, '2026-12-08T17:30:00.000Z');
+  assert.equal(item.dueAt, '2026-12-07');
+  assert.equal(item.postCaption, 'Legenda completa');
+  const patch = data => request(url, path + '/' + item.id, { ...admin, method: 'PATCH', data });
+  const edited = await patch({ title: 'Título ajustado', expectedUpdatedAt: item.updatedAt });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.item.scheduledAt, item.scheduledAt);
+  assert.equal(edited.body.item.postCaption, item.postCaption);
+  assert.equal((await patch({ postCaption: 'Edição concorrente', expectedUpdatedAt: item.updatedAt })).status, 409);
+  const published = await patch({ publicationStatus: 'published', expectedUpdatedAt: edited.body.item.updatedAt });
+  assert.equal(published.status, 200);
+  assert.ok(Number.isFinite(Date.parse(published.body.item.publishedAt)));
+  const idempotent = await patch({ publicationStatus: 'published', expectedUpdatedAt: published.body.item.updatedAt });
+  assert.equal(idempotent.body.item.publishedAt, published.body.item.publishedAt);
+  const undone = await patch({ publicationStatus: 'planned', expectedUpdatedAt: idempotent.body.item.updatedAt });
+  assert.equal(undone.body.item.publishedAt, null);
+  assert.equal((await patch({ scheduledAt: '2026-12-08T14:30' })).status, 400);
+  assert.equal((await patch({ publishedAt: '1999-01-01T00:00:00Z' })).status, 400);
+  assert.equal(store.items.get(item.id).scheduledAt, item.scheduledAt);
+  const legacy = await request(url, path, { ...admin, method: 'POST', data: { module: 'marketing', title: 'Prazo antigo', dueAt: '2026-12-08' } });
+  assert.equal(legacy.body.item.scheduledAt, null);
+  assert.equal(legacy.body.item.publicationStatus, 'planned');
+  assert.equal((await request(url, '/v1/platform/marketing/calendar?view=attention')).status, 401);
+  store.listMarketingPublications = async (access, filters) => {
+    assert.equal(access.companyCnpjs, null);
+    assert.equal(filters.from, '2026-12-08T03:00:00.000Z');
+    return [store.items.get(item.id)];
+  };
+  const calendar = await request(url, '/v1/platform/marketing/calendar?date=2026-12-08', admin);
+  assert.equal(calendar.status, 200);
+  assert.equal(calendar.body.items[0].id, item.id);
+  assert.equal(calendar.body.items[0].scheduledAt, item.scheduledAt);
+  assert.equal(calendar.body.items[0]._id, undefined);
+  assert.deepEqual(calendar.body.items[0].attachments, []);
+  assert.deepEqual(calendar.body.items[0].responsiblePeople, []);
+}));
+
+test('prévia de anexos exige sessão, carteira e bytes raster válidos; os demais downloads seguem anexos', async () => fixture(async ({ url, store }) => {
+  const admin = await setup(url);
+  store.companies.set(CNPJ_B, { cnpj: CNPJ_B, name: 'Empresa restrita' });
+  const base64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0n8AAAAASUVORK5CYII=';
+  const created = await request(url, '/v1/platform/work-items', { ...admin, method: 'POST', data: {
+    module: 'marketing', companyCnpj: CNPJ_B, title: 'Arte da publicação', attachments: [
+      { name: 'Arte.png', mimeType: 'image/png', base64 },
+      { name: 'Texto.txt', mimeType: 'text/plain', base64: Buffer.from('Legenda').toString('base64') },
+    ],
+  } });
+  assert.equal(created.status, 201);
+  const [image, textFile] = created.body.item.attachments;
+  assert.ok(image.previewUrl.endsWith('?preview=1'));
+  assert.equal(textFile.previewUrl, undefined);
+  const preview = await fetch(url + image.previewUrl, { headers: { cookie: admin.cookie } });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.headers.get('content-type'), 'image/png');
+  assert.equal(preview.headers.get('content-disposition'), 'inline');
+  assert.equal(preview.headers.get('cache-control'), 'private, no-store');
+  assert.equal(preview.headers.get('x-content-type-options'), 'nosniff');
+  assert.deepEqual(Buffer.from(await preview.arrayBuffer()), Buffer.from(base64, 'base64'));
+  const head = await fetch(url + image.previewUrl, { method: 'HEAD', headers: { cookie: admin.cookie } });
+  assert.equal(head.status, 200);
+  assert.equal((await head.arrayBuffer()).byteLength, 0);
+  assert.equal((await fetch(url + image.previewUrl)).status, 401);
+  assert.equal((await fetch(url + textFile.downloadUrl + '?preview=1', { headers: { cookie: admin.cookie } })).status, 415);
+  const download = await fetch(url + image.downloadUrl, { headers: { cookie: admin.cookie } });
+  assert.match(download.headers.get('content-disposition'), /^attachment;/);
+  await download.arrayBuffer();
+  const token = 'c'.repeat(64), id = randomUUID();
+  store.users.set(id, { _id: id, active: true, role: 'member', companyCnpjs: [CNPJ_A], moduleGrants: { marketing: 'view' } });
+  store.sessions.set(sha256(token), { userId: id, expiresAt: new Date(Date.now() + 60_000) });
+  const denied = await fetch(url + image.previewUrl, { headers: { cookie: 'tributo_session=' + token } });
+  assert.equal(denied.status, 404);
+  const stored = store.taskFiles.get(created.body.item.id + image.id);
+  stored.data = Buffer.from('<svg><script>bad</script></svg>');
+  assert.equal((await fetch(url + image.previewUrl, { headers: { cookie: admin.cookie } })).status, 415);
+}));
+
 test('admissão conta aniversários completos em São Paulo, inclusive no ano bissexto', () => {
   assert.equal(completedTenureYears('2018-11-26', new Date('2026-11-26T02:59:59Z')), 7);
   assert.equal(completedTenureYears('2018-11-26', new Date('2026-11-26T03:00:00Z')), 8);

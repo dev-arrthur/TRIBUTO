@@ -45,6 +45,7 @@ function sectionOptions(sector) {
   if (sector.id === 'tecnologia' && sector.clientApp) options.push({id:'app-cliente', label:'APP Cliente', divider:true});
   if (sector.activities) options.push({ id: 'tasks', label: 'Tarefas' });
   if (sector.id === 'marketing') {
+    if (sector.activities) options.splice(1, 0, { id: 'calendar', label: 'Calendário de posts', icon: 'calendar3' });
     if (sector.activities) options.push({ id: 'metrics', label: 'Métricas' });
     if (sector.crm) options.push({ id: 'crm', label: 'CRM' });
     if (sector.stories) options.push({ id: 'stories', label: 'Stories', icon: 'broadcast' });
@@ -375,6 +376,10 @@ export function mountSectorNavigation() {
       if (id === 'overview') url.searchParams.delete('painel'); else url.searchParams.set('painel', id);
     }
     if (id !== activityPanel(context) && !(context.id === 'fiscal' && ['obrigacoes', 'entregas'].includes(id))) url.searchParams.delete('atividade');
+    if (context.id === 'marketing' && id !== 'tasks') url.searchParams.delete('novoPost');
+    if (context.id === 'marketing' && !['calendar', 'overview'].includes(id)) {
+      for (const key of ['data', 'post', 'agenda']) url.searchParams.delete(key);
+    }
     if (id === 'crm') url.searchParams.set('crm', crmSlug(crmSection, campaignView));
     else url.searchParams.delete('crm');
     url.searchParams.delete('pagina');
@@ -533,5 +538,5 @@ export function mountSectorNavigation() {
     showArea(activeArea);
   });
   window.addEventListener('popstate', syncLocation);
-  return { activate, leave, open, selectPanel, selectCrmSection };
+  return { activate, leave, open, selectPanel, selectCrmSection, syncLocation };
 }

@@ -15,6 +15,9 @@ import { mountWorkAgenda } from './marketing-tasks-agenda.js';
 import { mountMarketingMetrics } from './marketing-metrics.js';
 import { mountMarketingCrm } from './marketing-crm.js';
 import { mountMarketingStories } from './marketing-stories.js';
+import { mountMarketingCalendar } from './marketing-calendar.js';
+import { mountMarketingCountdown } from './marketing-countdown.js';
+import { publicationDateParts, publicationToday, validPublicationDate } from './marketing-publication-time.js';
 import { mountCrmPageBuilder } from './crm-page-builder.js';
 import { mountClub } from './club.js';
 import { SHOP_PATH, SHOP_EVENT, mountMaximumShop, mountMaximumPet, maximumAppearance, maximumItem } from './maximum-shop.js';
@@ -520,6 +523,7 @@ function openLinkedChat() {
 }
 
 function preservePortalLink(query = new URLSearchParams(location.search)) {
+  if (location.pathname === SECTOR_PREFIX + 'marketing' && (query.get('painel') === 'calendar' || query.has('novoPost'))) return true;
   if (location.pathname === DASHBOARD_PATH && (query.has('talk') || location.hash === '#agents' || location.hash === '#dossies' || parseCompanyRoute(location.hash.slice(1)))) return true;
   if (location.pathname.startsWith(SECTOR_PREFIX) && (query.has('atividade') || ['tasks', 'activities'].includes(query.get('painel')))) return true;
   if (location.pathname.startsWith(SECTOR_PREFIX) && ['talk', 'whatsapp'].includes(query.get('aba'))) return true;
@@ -532,6 +536,7 @@ function preservePortalLink(query = new URLSearchParams(location.search)) {
 }
 
 function showAuth(setupRequired, message = '', preserveRoute = false) {
+  closeMarketingCountdown();
   showPageAgenda();
   $('successWorkspace').replaceChildren();
   club.close();
@@ -581,7 +586,7 @@ function showAuth(setupRequired, message = '', preserveRoute = false) {
   clientWizard.close();
   const query = new URLSearchParams(location.search);
   const preserveMarketingLink = preserveRoute && location.pathname === `${SECTOR_PREFIX}marketing`
-    && (['tasks', 'metrics', 'crm', 'stories'].includes(query.get('painel')) || query.has('atividade'));
+    && (['tasks', 'calendar', 'metrics', 'crm', 'stories'].includes(query.get('painel')) || query.has('atividade'));
   const preserveDestination = preserveRoute && preservePortalLink(query);
   if (!preserveMarketingLink && !preserveDestination && (location.pathname !== '/' || (!preserveRoute && location.hash))) {
     const fragment = preserveRoute && !location.pathname.startsWith(SECTOR_PREFIX) ? location.hash : '';
@@ -681,6 +686,7 @@ function applySession(session) {
   $('homeAlerts').hidden = !canReadWorkItems;
   $('fiscalDocumentTools').hidden = !canReadFiscalDocuments;
   const marketingTasksAllowed = canUse('marketing', 'workItemRead');
+  $('marketingOverviewCalendar').hidden = !marketingTasksAllowed;
   $('marketingTasksSummary').hidden = !marketingTasksAllowed;
   $('marketingMetricsSummary').hidden = !marketingTasksAllowed;
   $('marketingRecent').hidden = !marketingTasksAllowed;
@@ -879,14 +885,15 @@ function navigate(view, { replace = false } = {}) {
         else closeFiscalWorkspace();
         return;
       }
-      const showAgenda = ['overview', 'obrigacoes', 'entregas'].includes(panel) && canUse(sector.id, 'workItemRead');
+      const showAgenda = sector.id !== 'marketing' && ['overview', 'obrigacoes', 'entregas'].includes(panel) && canUse(sector.id, 'workItemRead');
       showPageAgenda(showAgenda ? $('sectorWorkAgenda') : undefined, showAgenda ? sector.id : undefined);
       showSectorTaskPanel(sector, panel);
       ({ fiscal: showFiscalPanel, marketing: showMarketingPanel, rh: showRhPanel, 'sucesso-do-cliente': showCustomerSuccessPanel,
         tecnologia: showTechnologyPanel, diretoria: value => showDossierPanel('diretoria', value) }[sector.id])?.(panel);
-      if (sector.id !== 'sucesso-do-cliente' && sector.id !== 'fiscal') showSectorSummary(sector, panel);
+      if (!['sucesso-do-cliente', 'fiscal', 'marketing'].includes(sector.id)) showSectorSummary(sector, panel);
     },
   } : null);
+  syncMarketingCountdown(sector?.id === 'marketing');
   if (!sector) showPageAgenda();
   if (!clientDetail || previousView !== 'client-detail') $('conteudo').focus({ preventScroll: true });
   if (previousView !== state.view && ['maxhub', 'club'].includes(state.view)) window.scrollTo({ top: 0, behavior: 'instant' });
@@ -1244,6 +1251,51 @@ let marketingCleanup;
 let marketingLinkedItem;
 let marketingCrm;
 let recentMarketingRequest = 0;
+let marketingPlanner;
+let marketingCountdown;
+
+function closeMarketingCountdown() {
+  marketingCountdown?.close();
+  marketingCountdown = undefined;
+}
+
+function openMarketingCalendar(item) {
+  const url = new URL(location.href);
+  url.searchParams.delete('aba');
+  url.searchParams.set('painel', 'calendar');
+  url.searchParams.set('data', publicationDateParts(item?.scheduledAt).date || publicationToday());
+  if (item?.id) url.searchParams.set('post', item.id); else url.searchParams.delete('post');
+  for (const key of ['atividade', 'novoPost', 'agenda']) url.searchParams.delete(key);
+  history.pushState(null, '', url);
+  sectorNavigation.syncLocation();
+}
+
+function syncMarketingCountdown(active) {
+  if (!active || !state.session || !canUse('marketing', 'workItemRead')) { closeMarketingCountdown(); return; }
+  marketingCountdown ??= mountMarketingCountdown($('marketingCountdown'), {
+    request, onOpen: openMarketingCalendar, onAuthError: displayError,
+  });
+}
+
+function openMarketingPostTask(id, date) {
+  const url = new URL(location.href);
+  url.searchParams.delete('aba');
+  url.searchParams.set('painel', 'tasks');
+  for (const key of ['data', 'post', 'agenda', 'atividade', 'novoPost']) url.searchParams.delete(key);
+  if (id) url.searchParams.set('atividade', id);
+  if (validPublicationDate(date)) url.searchParams.set('novoPost', date);
+  history.pushState(null, '', url);
+  sectorNavigation.syncLocation();
+}
+
+function rememberMarketingCalendar({ date, view, post }) {
+  const url = new URL(location.href);
+  url.searchParams.set('data', date);
+  if (view && view !== 'day') url.searchParams.set('agenda', view); else url.searchParams.delete('agenda');
+  if (post) url.searchParams.set('post', post); else url.searchParams.delete('post');
+  history.replaceState(null, '', url);
+  marketingLinkedItem = 'calendar:' + [date, post || '', view || 'day'].join(':');
+}
 
 const CRM_PAGE = /^(?:nova|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
 
@@ -1273,14 +1325,20 @@ function retainCrmEditorAddress(page) {
 }
 
 function showMarketingPanel(panel) {
-  const containers = { overview: 'marketingOverview', tasks: 'marketingTasks', metrics: 'marketingMetrics', crm: 'marketingCrm', stories:'marketingStories', editor: 'crmPageEditor' };
+  const containers = { overview: 'marketingOverview', calendar: 'marketingCalendar', tasks: 'marketingTasks', metrics: 'marketingMetrics', crm: 'marketingCrm', stories:'marketingStories', editor: 'crmPageEditor' };
   const query = new URLSearchParams(location.search);
   const pageId = panel === 'crm' && canUse('marketing', 'marketingCrmManage') ? query.get('pagina') : null;
   const screen = CRM_PAGE.test(pageId || '') ? 'editor' : panel;
   const kind = pageId === 'nova' && query.get('tipo') === 'descadastro' ? 'unsubscribe' : 'landing';
   const crmLocation = crmSectionFromQuery(query);
-  const linkedItemId = screen === 'editor' ? `editor:${pageId}${kind === 'unsubscribe' ? ':unsubscribe' : ''}` : screen === 'tasks' ? query.get('atividade') : null;
+  const taskId = screen === 'tasks' ? query.get('atividade') : null;
+  const newPostDate = screen === 'tasks' && validPublicationDate(query.get('novoPost')) ? query.get('novoPost') : null;
+  const calendarScreen = ['overview', 'calendar'].includes(screen);
+  const linkedItemId = screen === 'editor' ? `editor:${pageId}${kind === 'unsubscribe' ? ':unsubscribe' : ''}`
+    : screen === 'tasks' ? (newPostDate ? 'new:' + newPostDate : taskId)
+      : calendarScreen ? 'calendar:' + [query.get('data') || publicationToday(), query.get('post') || '', query.get('agenda') || 'day'].join(':') : null;
   if (screen === 'editor') document.title = 'Editor de páginas | Central Maximum';
+  else if (screen === 'calendar') document.title = 'Calendário de postagens | Central Maximum';
   else if (screen === 'crm') document.title = 'CRM de Marketing | Central Maximum';
   if (screen === activeMarketingPanel && linkedItemId === marketingLinkedItem) {
     if (screen === 'crm') marketingCrm?.selectSection(crmLocation);
@@ -1289,6 +1347,7 @@ function showMarketingPanel(panel) {
   marketingCleanup?.();
   marketingCleanup = undefined;
   marketingCrm = undefined;
+  marketingPlanner = undefined;
   activeMarketingPanel = screen;
   marketingLinkedItem = linkedItemId;
   for (const [key, id] of Object.entries(containers)) $(id).hidden = key !== screen;
@@ -1296,11 +1355,31 @@ function showMarketingPanel(panel) {
   recentMarketingRequest += 1;
   const canCreate = canUse('marketing', 'workItemCreate');
   const canUpdate = canUse('marketing', 'workItemUpdate');
+  if (calendarScreen && canUse('marketing', 'workItemRead')) {
+    const root = $(screen === 'overview' ? 'marketingOverviewCalendar' : 'marketingCalendar');
+    root.hidden = false;
+    marketingPlanner = mountMarketingCalendar(root, {
+      request, canCreate, canUpdate, onAuthError: displayError,
+      initialDate: query.get('data'), initialView: query.get('agenda') || 'day', initialPostId: query.get('post'),
+      onLocationChange: rememberMarketingCalendar,
+      onCreate: date => openMarketingPostTask(null, date),
+      onOpenTask: id => openMarketingPostTask(id),
+    });
+    const calendar = marketingPlanner;
+    marketingCleanup = () => calendar.close();
+  }
   if (screen === 'overview' && canUse('marketing', 'workItemRead')) void loadMarketingRecent(recentMarketingRequest);
   if (screen === 'tasks') marketingCleanup = mountMarketingTasks($('marketingTasks'), {
-    request, canCreate, canUpdate, companies: () => state.companies, canReassignCompany: isAdmin(), linkedItemId,
+    request, canCreate, canUpdate, companies: () => state.companies, canReassignCompany: isAdmin(), linkedItemId: taskId,
+    newPublication: newPostDate ? { date: newPostDate } : null,
     onChange: () => void loadDashboard().catch(displayError),
   });
+  if (newPostDate) {
+    const url = new URL(location.href);
+    url.searchParams.delete('novoPost');
+    history.replaceState(null, '', url);
+    marketingLinkedItem = taskId;
+  }
   if (screen === 'metrics') {
     const metrics = mountMarketingMetrics($('marketingMetrics'), { request, canCreate, canUpdate, onAuthError: displayError });
     metrics.open();

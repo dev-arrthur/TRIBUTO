@@ -7,8 +7,10 @@ import { lookupCep } from './cep.mjs';
 import { saoPauloDate } from './employment.mjs';
 import { validCpf, validNumericCnpj as validCnpj } from './brazilian-documents.mjs';
 import { parseTaskFiles, TASK_BODY_LIMIT } from '../marketing/task-files.mjs';
-import { sendAttachment } from '../api/file-types.mjs';
+import { attachmentMime, sendAttachment } from '../api/file-types.mjs';
 import { handleMarketingMetrics, socialMetricsFields } from '../marketing/metrics-routes.mjs';
+import { handleMarketingCalendar } from '../marketing/calendar-routes.mjs';
+import { marketingPublicationFields, publicPublicationFields } from '../marketing/publication-fields.mjs';
 import { INTERNAL_WORK_ITEM_MODULES, MODULES, LEVELS, capabilitiesFor, permissionsFor, resourcePermissionsFor, canAccess, canAccessCompany, canAccessWorkItemCompany, canPerform, hasLoginCredentials, publicUser } from './policy.mjs';
 
 const COOKIE = 'tributo_session';
@@ -24,6 +26,7 @@ const WORK_ITEM_STATUSES = ['open', 'in_progress', 'done'];
 const TASK_BOARD_PAGE_SIZE = 100;
 const COMMENTS_PAGE_SIZE = 30;
 const CALENDAR_DAY_PAGE_SIZE = 50;
+const PREVIEW_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
 function validWorkItemStatus(module, status) {
   return WORK_ITEM_STATUSES.includes(status) || (module === 'marketing' && status === 'archived');
@@ -266,10 +269,12 @@ function publicWorkItem(item) {
     priority: item.priority || 'normal', tags: item.tags || [], checklist: item.checklist || [],
     referenceUrl: item.referenceUrl || '', completedAt: item.completedAt || null,
     ...(item.module === 'marketing' ? {
+      ...publicPublicationFields(item),
       ...Object.fromEntries(Object.keys(MARKETING_POST_FIELDS).map(name => [name, item[name] ?? null])),
       mentionIds: item.mentionIds || [],
       attachments: (item.attachments || []).map(({ id, name, size, mimeType, createdBy, createdAt }) => ({
         id, name, size, mimeType, createdBy, createdAt, downloadUrl: `/v1/platform/work-items/${item._id}/attachments/${id}`,
+        ...(PREVIEW_IMAGE_TYPES.has(mimeType) ? { previewUrl: `/v1/platform/work-items/${item._id}/attachments/${id}?preview=1` } : {}),
       })) } : {}),
     ...(item.module === 'sucesso-do-cliente' ? { prospectName: item.prospectName || '' } : {}),
     ...(campaignTaskModules.has(item.module) ? { campaign: item.campaign || '', socialChannel: item.socialChannel || '',
@@ -288,8 +293,8 @@ function taskAssignments(input) {
   }
   return { ...input, assigneeId: ids[0] || null, memberIds: ids.slice(1) };
 }
-function taskAttributes(input, module) {
-  if (module === 'marketing') return { ...marketingAttributes(input), ...marketingPostMetrics(input) };
+function taskAttributes(input, module, current) {
+  if (module === 'marketing') return { ...marketingAttributes(input), ...marketingPostMetrics(input), ...marketingPublicationFields(input, current) };
   if (campaignTaskModules.has(module)) return marketingAttributes(input);
   const { priority, tags, checklist, referenceUrl } = input;
   return marketingAttributes({ priority, tags, checklist, referenceUrl });
@@ -777,6 +782,9 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         const rows = await store.listWorkItemDeadlines(access, date, CALENDAR_DAY_PAGE_SIZE + 1, (page - 1) * CALENDAR_DAY_PAGE_SIZE);
         return send(res, 200, { date, items: await withTaskParticipants(store, rows.slice(0, CALENDAR_DAY_PAGE_SIZE)), page, hasMore: rows.length > CALENDAR_DAY_PAGE_SIZE });
       }
+      if (route === '/marketing/calendar') {
+        return await handleMarketingCalendar({ req, res, user, store, send, publicItems: items => publicWorkItems(store, items) });
+      }
       if (req.method === 'GET' && route === '/work-items') {
         const url = new URL(req.url, 'http://localhost');
         const module = url.searchParams.get('module');
@@ -866,6 +874,17 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
           || !canAccessWorkItemCompany(user, 'marketing', item.companyCnpj)) fail(404, 'NOT_FOUND', 'Anexo não encontrado');
         const file = await store.readMarketingFile(item, fileMatch[2]);
         if (!file) fail(404, 'NOT_FOUND', 'Anexo não encontrado');
+        if (new URL(req.url, 'http://localhost').searchParams.get('preview') === '1') {
+          const mimeType = attachmentMime(file.name, file.data);
+          if (!PREVIEW_IMAGE_TYPES.has(mimeType) || mimeType !== file.mimeType) fail(415, 'PREVIEW_UNSUPPORTED', 'A prévia está disponível para imagens PNG, JPEG, GIF e WebP.');
+          res.writeHead(200, {
+            'content-type': mimeType, 'content-length': file.data.length, 'content-disposition': 'inline',
+            'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
+            'cross-origin-resource-policy': 'same-origin', 'content-security-policy': "default-src 'none'; sandbox",
+          });
+          res.end(req.method === 'HEAD' ? undefined : file.data);
+          return true;
+        }
         return sendAttachment(res, file, req.method === 'HEAD');
       }
       if (req.method === 'DELETE' && itemMatch) {
@@ -891,7 +910,7 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
         if (!item) fail(404, 'NOT_FOUND', 'Tarefa não encontrada');
         if (!canPerform(user, item.module, 'workItemUpdate') || !canAccessWorkItemCompany(user, item.module, item.companyCnpj)) fail(403, 'FORBIDDEN', 'Sem permissão para editar tarefas nesta empresa e módulo');
         const input = taskAssignments(await body(req, item.module === 'marketing' ? TASK_BODY_LIMIT : 128_000));
-        const changes = taskAttributes(input, item.module);
+        const changes = taskAttributes(input, item.module, item);
         if (input.companyCnpj !== undefined) {
           const destination = workItemCompany(item.module, input.companyCnpj);
           if (destination !== item.companyCnpj) {
