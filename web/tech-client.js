@@ -1,6 +1,7 @@
 import { companyGroups, fillGroupFilter, matchesCompanyGroup } from './company-groups.js';
 import { CLIENT_MODULES } from './client-modules.js';
 import { openClientAssistance } from './client-assist.js';
+import { withClientTimeout } from './client-network.js';
 
 const workModules = {guias:'Guias', financeiro:'Boletos e cobranças', documentos:'Documentação', requests:'Solicitações por setor'};
 const money = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'});
@@ -49,6 +50,8 @@ function localDate(value) {
 }
 
 export function mountTechClientApp(root, {request, openAccess, clientId, onModulesSaved}) {
+  // A consulta do painel interno também precisa terminar quando o servidor não responder.
+  const lookup = (url, options) => withClientTimeout(request(url, options), { timeoutMs: 12000 });
   const shell = el('section','tech-app');
   const heading = el('header','tech-app-head');
   heading.append(el(clientId ? 'h2' : 'h1','','APP Cliente'));
@@ -108,8 +111,9 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
   async function loadDirectory() {
     companies.replaceChildren(statusMessage('Buscando empresas…'));
     try {
-      const {clients} = await request('/clients/app');
+      const {clients} = await lookup('/clients/app');
       if (disposed) return;
+      if (!Array.isArray(clients)) throw new Error('A lista de empresas não pôde ser carregada.');
       records = clients;
       fillGroupFilter(groups, records);
       renderDirectory();
@@ -126,8 +130,9 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
     renderDirectory();
     content.replaceChildren(statusMessage('Carregando empresa…'));
     try {
-      const {client} = await request(path());
+      const {client} = await lookup(path());
       if (!active(ticket)) return;
+      if (!client?.id || !client?.name) throw new Error('Os dados desta empresa estão indisponíveis.');
       detail = { ...records.find(item => item.id === client.id), ...client };
       drawTab();
     } catch (err) {
@@ -162,7 +167,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
       assist.disabled = true;
       assistFeedback.textContent = 'Abrindo painel do cliente…';
       try {
-        await openClientAssistance(request, detail.id);
+        await openClientAssistance(lookup, detail.id);
       } catch (error) {
         assistFeedback.textContent = error.message || 'Não foi possível abrir o painel.';
         assist.disabled = false;
@@ -179,7 +184,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
       await opening;
     }));
     function loadAccess() {
-      request('/clients/'+encodeURIComponent(detail.id)+'/access')
+      lookup('/clients/'+encodeURIComponent(detail.id)+'/access')
         .then(({access})=>{if (active(ticket)) state.textContent=accessStates[access.status] || 'Sem acesso';})
         .catch(err=>{if (active(ticket)) state.textContent=err.message;});
     }
@@ -203,7 +208,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
       const modules = checks.filter(box=>box.checked).map(box=>box.value);
       save.disabled = true;
       try {
-        await request(path()+'/modules',{method:'PUT',body:{modules}});
+        await lookup(path()+'/modules',{method:'PUT',body:{modules}});
         if (active(ticket)) {detail.modules=modules;onModulesSaved?.(modules);feedback.textContent='Módulos salvos.';}
       } catch (err) { if (active(ticket)) feedback.textContent=err.message; }
       finally {save.disabled=false;}
@@ -241,7 +246,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
           body.file = await readFile(file);
         }
         if (!active(ticket)) return;
-        await request(collectionPath,{method:'POST',body});
+        await lookup(collectionPath,{method:'POST',body});
         if (active(ticket)) drawTab();
       } catch (err) {if (active(ticket)) feedback.textContent=err.message;}
       finally {submit.disabled=false;}
@@ -258,8 +263,9 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
     const loading = statusMessage('Carregando registros…');
     list.append(loading); panel.append(list);
     try {
-      const {items,hasMore} = await request(collectionPath+'?page='+page);
+      const {items,hasMore} = await lookup(collectionPath+'?page='+page);
       if (!active(ticket)) return;
+      if (!Array.isArray(items)) throw new Error('Os registros não puderam ser carregados.');
       list.replaceChildren();
       if (!items.length) list.append(statusMessage('Nenhum registro nesta seção.'));
       for (const item of items) {
@@ -293,7 +299,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
         const save=action('Atualizar',async()=>{
           save.disabled=true;
           try {
-            await request(itemPath,{method:'PATCH',body:{status:select.value}});
+            await lookup(itemPath,{method:'PATCH',body:{status:select.value}});
             if (active(ticket)) {item.status=select.value;message.textContent='Situação atualizada.';}
           } catch (err) {if (active(ticket)) message.textContent=err.message;}
           finally {save.disabled=false;}
@@ -340,7 +346,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
           const body={department:data.get('department'),purpose:data.get('purpose'),title:data.get('title').trim(),
             description:data.get('description').trim()};
           if(data.get('dueDate'))body.dueDate=data.get('dueDate');
-          await request(target,{method:'POST',body});
+          await lookup(target,{method:'POST',body});
           if(active(ticket))drawTab();
         }catch(error){if(active(ticket))feedback.textContent=error.message;}
         finally{submit.disabled=false;}
@@ -350,8 +356,9 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
     const list = el('div','tech-work-list');
     list.append(statusMessage('Carregando solicitações…'));panel.append(list);
     try {
-      const { items, hasMore } = await request(target+'?page='+page);
+      const { items, hasMore } = await lookup(target+'?page='+page);
       if(!active(ticket))return;
+      if (!Array.isArray(items)) throw new Error('As solicitações não puderam ser carregadas.');
       list.replaceChildren();
       if(!items.length)list.append(statusMessage('Nenhuma solicitação publicada nesta seção.'));
       const sectors={sucesso:'Sucesso do Cliente',fiscal:'Fiscal',contabil:'Contábil',dp:'Departamento Pessoal'};
@@ -375,7 +382,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
         const message=statusMessage('');
         const save=action('Salvar situação',async()=>{
           save.disabled=true;
-          try{await request(target+'/'+encodeURIComponent(item.id),{method:'PATCH',body:{status:select.value}});
+          try{await lookup(target+'/'+encodeURIComponent(item.id),{method:'PATCH',body:{status:select.value}});
             if(active(ticket))message.textContent='Situação atualizada.';}
           catch(error){if(active(ticket))message.textContent=error.message;}
           finally{save.disabled=false;}

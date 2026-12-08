@@ -39,6 +39,7 @@ const ALLOWED = new Map([
   ['/client-navigation.js', ['client-navigation.js', 'text/javascript; charset=utf-8']],
   ['/client-assist.js', ['client-assist.js', 'text/javascript; charset=utf-8']],
   ['/client-portal.css', ['client-portal.css', 'text/css; charset=utf-8']],
+  ['/client-desktop.css', ['client-desktop.css', 'text/css; charset=utf-8']],
   ['/chamados', ['index.html', 'text/html; charset=utf-8']],
   ['/chamados/', ['index.html', 'text/html; charset=utf-8']],
   ['/support-tickets.js', ['support-tickets.js', 'text/javascript; charset=utf-8']],
