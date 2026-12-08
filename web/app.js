@@ -15,6 +15,7 @@ import { mountWorkAgenda } from './marketing-tasks-agenda.js';
 import { mountMarketingMetrics } from './marketing-metrics.js';
 import { mountMarketingCrm } from './marketing-crm.js';
 import { mountMarketingStories } from './marketing-stories.js';
+import { mountMarketingInstagram } from './marketing-instagram.js';
 import { mountMarketingCalendar } from './marketing-calendar.js';
 import { mountMarketingCountdown } from './marketing-countdown.js';
 import { publicationDateParts, publicationToday, validPublicationDate } from './marketing-publication-time.js';
@@ -92,6 +93,8 @@ const actionLabels = {
   marketingCrmManage: 'Gerenciar contatos e campanhas do CRM',
   marketingStoryRead: 'Visualizar stories do portal do cliente',
   marketingStoryManage: 'Criar, editar e publicar stories do portal do cliente',
+  marketingInstagramRead: 'Consultar contas e métricas do Instagram',
+  marketingInstagramManage: 'Conectar, atualizar e desconectar contas do Instagram',
   clubMoodRead: 'Consultar check-ins compartilhados com o RH',
   dossierRead: 'Consultar dossiês da carteira',
   dossierCreate: 'Cadastrar e editar dossiês',
@@ -110,10 +113,11 @@ const actionDependencies = {
   workItemCreate: 'workItemRead', workItemUpdate: 'workItemRead',
   sectorTalkSend: 'sectorTalkRead', whatsappReply: 'whatsappRead', whatsappTicketUpdate: 'whatsappRead',
   marketingCrmManage: 'marketingCrmRead', marketingStoryManage: 'marketingStoryRead', agentManage: 'agentRead',
+  marketingInstagramManage: 'marketingInstagramRead',
   dossierCreate: 'dossierRead', dossierLink: 'dossierRead', dossierFeesRead: 'dossierRead', dossierFees: 'dossierFeesRead',
   clientDocumentCreate:'clientDocumentRead', clientDocumentManage:'clientDocumentRead',
 };
-const editLevelActions = new Set(['clientDocumentCreate', 'clientDocumentManage', 'workItemCreate', 'workItemUpdate', 'whatsappReply', 'whatsappTicketUpdate', 'marketingCrmRead', 'marketingCrmManage', 'marketingStoryManage', 'dossierCreate', 'dossierLink', 'dossierFees']);
+const editLevelActions = new Set(['clientDocumentCreate', 'clientDocumentManage', 'workItemCreate', 'workItemUpdate', 'whatsappReply', 'whatsappTicketUpdate', 'marketingCrmRead', 'marketingCrmManage', 'marketingStoryManage', 'marketingInstagramManage', 'dossierCreate', 'dossierLink', 'dossierFees']);
 const manageLevelActions = new Set(['clubMoodRead', 'smtpManage', 'clientAppManage', 'agentManage']);
 const taskStatusLabels = { open: 'Aberta', in_progress: 'Em andamento', done: 'Concluída' };
 const state = { session: null, view: 'overview', companies: [], clients: null, users: [], agents: [], selectedCompanyCnpj: null, nfsePage: 1, nfseHasMore: false, nfseRequest: 0 };
@@ -692,6 +696,7 @@ function applySession(session) {
   $('marketingRecent').hidden = !marketingTasksAllowed;
   $('marketingCrmSummary').hidden = !canUse('marketing', 'marketingCrmRead');
   $('marketingStoriesSummary').hidden = !canUse('marketing', 'marketingStoryRead');
+  $('marketingInstagramSummary').hidden = !canUse('marketing', 'marketingInstagramRead');
   $('rhMoodShortcut').hidden = !canUse('rh', 'clubMoodRead');
   document.querySelector('[data-go="tecnologia"]').hidden = !canView('tecnologia');
   renderModuleCards();
@@ -870,6 +875,7 @@ function navigate(view, { replace = false } = {}) {
     content: $(fiscalWorkspace ? 'view-client-fiscal' : `view-${sector.id}`), activities: canUse(sector.id, 'workItemRead'),
     crm: sector.id === 'marketing' && canUse('marketing', 'marketingCrmRead'),
     stories: sector.id === 'marketing' && canUse('marketing', 'marketingStoryRead'),
+    instagram: sector.id === 'marketing' && canUse('marketing', 'marketingInstagramRead'),
     clubMood: sector.id === 'rh' && canUse('rh', 'clubMoodRead'),
     dossier: Object.hasOwn(dossierWorkspaces, sector.id) && canResource('dossiers', 'read', sector.id),
     successClients: sector.id === 'sucesso-do-cliente' && canUse('sucesso-do-cliente', 'clientDocumentRead'),
@@ -1325,7 +1331,7 @@ function retainCrmEditorAddress(page) {
 }
 
 function showMarketingPanel(panel) {
-  const containers = { overview: 'marketingOverview', calendar: 'marketingCalendar', tasks: 'marketingTasks', metrics: 'marketingMetrics', crm: 'marketingCrm', stories:'marketingStories', editor: 'crmPageEditor' };
+  const containers = { overview: 'marketingOverview', calendar: 'marketingCalendar', tasks: 'marketingTasks', metrics: 'marketingMetrics', crm: 'marketingCrm', stories:'marketingStories', instagram:'marketingInstagram', editor: 'crmPageEditor' };
   const query = new URLSearchParams(location.search);
   const pageId = panel === 'crm' && canUse('marketing', 'marketingCrmManage') ? query.get('pagina') : null;
   const screen = CRM_PAGE.test(pageId || '') ? 'editor' : panel;
@@ -1340,6 +1346,7 @@ function showMarketingPanel(panel) {
   if (screen === 'editor') document.title = 'Editor de páginas | Central Maximum';
   else if (screen === 'calendar') document.title = 'Calendário de postagens | Central Maximum';
   else if (screen === 'crm') document.title = 'CRM de Marketing | Central Maximum';
+  else if (screen === 'instagram') document.title = 'Instagram | Marketing · Central Maximum';
   if (screen === activeMarketingPanel && linkedItemId === marketingLinkedItem) {
     if (screen === 'crm') marketingCrm?.selectSection(crmLocation);
     return;
@@ -1399,6 +1406,12 @@ function showMarketingPanel(panel) {
     marketingCleanup = mountMarketingStories($('marketingStories'), {
       request,canEdit:canUse('marketing','marketingStoryManage'),onAuthError:displayError,
     });
+  }
+  if (screen === 'instagram') {
+    const instagram = mountMarketingInstagram($('marketingInstagram'), {
+      request, canManage: canUse('marketing', 'marketingInstagramManage'), onAuthError: displayError,
+    });
+    marketingCleanup = () => instagram.dispose();
   }
   if (screen === 'editor') {
     const builder = mountCrmPageBuilder($('crmPageEditor'), {
@@ -1965,7 +1978,7 @@ function renderUserGrants(user, target = $('userGrantOptions')) {
     actions.setAttribute('aria-label', `Ações de ${label}`);
     for (const [action, actionLabel] of Object.entries(actionLabels)) {
       if (action === 'fiscalDocumentsRead' && id !== 'fiscal') continue;
-      if ((action.startsWith('marketingCrm') || action.startsWith('marketingStory')) && id !== 'marketing') continue;
+      if (action.startsWith('marketing') && id !== 'marketing') continue;
       if (action === 'clubMoodRead' && id !== 'rh') continue;
       if (action.startsWith('dossier') && !Object.hasOwn(dossierWorkspaces, id)) continue;
       if (action.startsWith('dossierFees') && id !== 'diretoria') continue;

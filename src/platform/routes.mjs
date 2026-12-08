@@ -156,7 +156,8 @@ function cookieValue(req) {
 }
 function cookieHeader(token, secure, maxAgeMs) {
   const maxAge = maxAgeMs == null ? '' : `; Max-Age=${maxAgeMs / 1000}`;
-  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict${maxAge}${secure ? '; Secure' : ''}`;
+  // Meta returns through a top-level GET. Mutations still require the session CSRF token.
+  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax${maxAge}${secure ? '; Secure' : ''}`;
 }
 export async function authenticatePlatformRequest(store, req) {
   const token = cookieValue(req);
@@ -393,7 +394,7 @@ async function validateTaskAssignee(store, assigneeId, module, companyCnpj) {
   }
 }
 
-export function createPlatformRouter({ store, agentPackages, agentManagement, agentMonitoring, chat, whatsapp, club, crm, marketingStories, people, maxhubCore, maxhubFeed, maxhubObjectives, maxhubAssessments, clientAdmin, fiscalReader, gob, questor, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
+export function createPlatformRouter({ store, agentPackages, agentManagement, agentMonitoring, chat, whatsapp, club, crm, marketingStories, marketingInstagram, people, maxhubCore, maxhubFeed, maxhubObjectives, maxhubAssessments, clientAdmin, fiscalReader, gob, questor, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
   async function sessionView(user, session, setupRequired = false) {
     const person = publicUser(user);
     if (person) await store.attachNameBadges?.([person]);
@@ -447,6 +448,12 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
       }
 
       const auth = await authenticatePlatformRequest(store, req);
+      if (!auth && marketingInstagram && req.method === 'GET' && route === '/marketing/instagram/oauth/callback') {
+        res.writeHead(302, { location: '/setor/marketing?painel=instagram&instagram=error&erro=session_expired',
+          'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+        res.end();
+        return true;
+      }
       if (!auth) fail(401, 'UNAUTHORIZED', 'Entre para continuar');
       const { user, session } = auth;
       if (req.method !== 'GET' && req.method !== 'HEAD') requireCsrf(req, session);
@@ -513,6 +520,15 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
       }
       if (marketingStories && (route === '/marketing/stories' || route.startsWith('/marketing/stories/'))) {
         return await marketingStories.handleHttp({ req,res,route,user,send,readBody:body });
+      }
+      if (marketingInstagram && (route === '/marketing/instagram' || route.startsWith('/marketing/instagram/'))) {
+        if (req.method === 'POST' && route === '/marketing/instagram/connect') {
+          // Upgrade sessions created before the OAuth integration without extending their lifetime.
+          const persistent = new Date(session.expiresAt) - new Date(session.createdAt) > SESSION_MS;
+          const remaining = Math.max(0, Math.floor((new Date(session.expiresAt) - Date.now()) / 1000)) * 1000;
+          res.setHeader('set-cookie', cookieHeader(cookieValue(req), secureCookies, persistent ? remaining : undefined));
+        }
+        return await marketingInstagram.handleHttp({ req, res, route, user, session, send, readBody: body });
       }
       if (crm && (route === '/marketing/crm' || route.startsWith('/marketing/crm/'))) {
         const readBody = route === '/marketing/crm/contacts/import' ? request => body(request, 256_000) : body;

@@ -188,9 +188,9 @@ class MemoryPlatformStore {
   async audit(action, actorId, subject, detail = {}) { this.auditEntries.push({ action, actorId, subject, detail, at: new Date() }); }
 }
 
-async function fixture(run) {
+async function fixture(run, extensions = {}) {
   const store = new MemoryPlatformStore();
-  const router = createPlatformRouter({ store, bootstrapTokenSha256: sha256(setupToken), secureCookies: false, logger: { error() {} } });
+  const router = createPlatformRouter({ store, bootstrapTokenSha256: sha256(setupToken), secureCookies: false, logger: { error() {} }, ...extensions });
   const server = http.createServer(async (req, res) => {
     const handled = await router(req, res, new URL(req.url, 'http://localhost').pathname);
     if (!handled) { res.writeHead(404); res.end(); }
@@ -213,6 +213,43 @@ async function setup(url) {
   assert.equal(result.status, 201);
   return { cookie: result.cookie, csrf: result.body.csrfToken, user: result.body.user };
 }
+
+test('Instagram recebe a sessão autenticada, preserva CSRF e permite o retorno externo do OAuth', async () => {
+  const calls = [];
+  const marketingInstagram = { async handleHttp(context) {
+    calls.push({ route: context.route, userId: context.user._id, sessionId: context.session._id });
+    return context.send(context.res, 200, { ok: true });
+  } };
+  await fixture(async ({ url, store }) => {
+    const path = '/v1/platform/marketing/instagram';
+    assert.equal((await request(url, path + '/accounts')).status, 401);
+    const noSession = await fetch(url + path + '/oauth/callback?state=untrusted&code=secret&next=https://outside.example', { redirect: 'manual' });
+    assert.equal(noSession.status, 302);
+    assert.equal(noSession.headers.get('location'), '/setor/marketing?painel=instagram&instagram=error&erro=session_expired');
+    assert.equal(noSession.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(calls.length, 0);
+    const admin = await setup(url);
+    assert.equal((await request(url, path + '/accounts', admin)).status, 200);
+    assert.equal((await request(url, path + '/connect', { ...admin, csrf: undefined, method: 'POST', data: {} })).status, 403);
+    const connect = await request(url, path + '/connect', { ...admin, method: 'POST', data: {} });
+    assert.equal(connect.status, 200);
+    assert.equal(connect.cookie, admin.cookie);
+    assert.match(connect.setCookie, /HttpOnly; SameSite=Lax/);
+    assert.doesNotMatch(connect.setCookie, /Max-Age/);
+    const session = store.sessions.get(sha256(admin.cookie.split('=')[1]));
+    assert.equal(calls.at(-1).sessionId, session._id);
+    assert.equal(calls.at(-1).userId, admin.user.id);
+    const remembered = await request(url, '/v1/platform/login', { method: 'POST', data: {
+      email: admin.user.email, password: 'senha-longa-aleatoria-123', rememberMe: true,
+    } });
+    const persistent = await request(url, path + '/connect', { method: 'POST', data: {}, cookie: remembered.cookie, csrf: remembered.body.csrfToken });
+    const maxAge = Number(/Max-Age=(\d+)/.exec(persistent.setCookie)?.[1]);
+    assert.ok(maxAge > 2_590_000 && maxAge <= 2_592_000);
+    assert.equal(persistent.cookie, remembered.cookie);
+    assert.equal((await request(url, path + '/oauth/callback?code=server-only&state=bound', admin)).status, 200);
+    assert.equal(calls.at(-1).route, '/marketing/instagram/oauth/callback');
+  }, { marketingInstagram });
+});
 
 test('publicações de Marketing persistem horário/legenda, controlam conclusão e rejeitam versões antigas', async () => fixture(async ({ url, store }) => {
   const admin = await setup(url);
@@ -533,7 +570,7 @@ test('lembrar de mim controla a duração no navegador e no servidor e sair revo
     const result = await login(options);
     assert.equal(result.status, 200);
     assert.match(result.setCookie, /HttpOnly/);
-    assert.match(result.setCookie, /SameSite=Strict/);
+    assert.match(result.setCookie, /SameSite=Lax/);
     if (options.rememberMe) assert.match(result.setCookie, /Max-Age=2592000(?:;|$)/);
     else assert.doesNotMatch(result.setCookie, /Max-Age|Expires/i);
     const session = store.sessions.get(sha256(result.cookie.split('=')[1]));

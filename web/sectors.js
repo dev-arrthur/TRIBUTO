@@ -32,6 +32,17 @@ function activityPanel(sector) {
 }
 
 function sectionOptions(sector) {
+  if (sector.id === 'marketing') {
+    const options = [{ id: 'overview', label: 'Visão Geral', icon: 'grid' }];
+    if (sector.activities) options.push({ id: 'calendar', label: 'Calendário de Posts', icon: 'calendar3' });
+    if (sector.crm) options.push({ id: 'crm', label: 'CRM', icon: 'envelope' });
+    if (sector.activities) options.push({ heading: true, label: 'MARKETING' },
+      { id: 'tasks', label: 'Tarefas', icon: 'list-task' }, { id: 'metrics', label: 'Métricas', icon: 'graph-up' });
+    if (sector.stories) options.push({ heading: true, label: 'CLIENTE' }, { id: 'stories', label: 'Stories', icon: 'broadcast' });
+    if (sector.instagram) options.push({ heading: true, label: 'GERENCIAMENTO' },
+      { id: 'settings', label: 'Configurações', icon: 'gear', children: [{ id: 'instagram', label: 'Instagram', icon: 'instagram' }] });
+    return options;
+  }
   if (sector.id === 'rh') return rhNavigation(sector);
   if (sector.id === 'fiscal') {
     const panels = fiscalNavigation({ activities: sector.activities, company: Boolean(sector.companyKey), canConfigure: sector.canConfigure });
@@ -44,12 +55,6 @@ function sectionOptions(sector) {
   if (sector.id === 'sucesso-do-cliente' && sector.successClients) options.push({ id:'clientes-sucesso', label:'Clientes', icon:'buildings', divider:true });
   if (sector.id === 'tecnologia' && sector.clientApp) options.push({id:'app-cliente', label:'APP Cliente', divider:true});
   if (sector.activities) options.push({ id: 'tasks', label: 'Tarefas' });
-  if (sector.id === 'marketing') {
-    if (sector.activities) options.splice(1, 0, { id: 'calendar', label: 'Calendário de posts', icon: 'calendar3' });
-    if (sector.activities) options.push({ id: 'metrics', label: 'Métricas' });
-    if (sector.crm) options.push({ id: 'crm', label: 'CRM' });
-    if (sector.stories) options.push({ id: 'stories', label: 'Stories', icon: 'broadcast' });
-  }
   if (sector.dossier) options.push({ id: 'dossier', label: 'Dossiês' });
   if (sector.notifications) options.push({ id: 'notifications', label: 'Notificações e envios' });
   if (sector.admin && sector.id === 'tecnologia') {
@@ -130,6 +135,7 @@ export function mountSectorNavigation() {
   let badgeTimer;
   let badgeRequest;
   const fiscalOpenGroups = new Set();
+  let marketingSettingsOpen = false;
 
   const rail = get('globalRail');
   const railToggle = get('railToggle');
@@ -316,14 +322,79 @@ export function mountSectorNavigation() {
     }
   }
 
+  function renderMarketingLinks(items, target, depth = 0) {
+    for (const item of items) {
+      if (item.heading) {
+        const heading = document.createElement('h3');
+        heading.className = 'sector-nav-heading marketing-nav-heading';
+        heading.textContent = item.label;
+        target.append(heading);
+        continue;
+      }
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.className = 'sector-subnav-link' + (depth ? ' sector-subnav-child' : '');
+      const icon = document.createElement('i');
+      icon.className = `bi bi-${item.icon}`;
+      icon.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      label.className = 'marketing-nav-label';
+      label.textContent = item.label;
+      control.append(icon, label);
+      if (item.children) {
+        const group = document.createElement('div');
+        group.className = 'marketing-nav-group';
+        control.id = 'marketingSettingsToggle';
+        control.classList.add('marketing-nav-disclosure');
+        control.toggleAttribute('data-active', containsPanel(item, selectedPanel));
+        const chevron = document.createElement('i');
+        chevron.className = 'bi bi-chevron-down marketing-nav-chevron';
+        chevron.setAttribute('aria-hidden', 'true');
+        control.append(chevron);
+        const children = document.createElement('div');
+        children.id = 'marketingSettingsLinks';
+        children.className = 'sector-subnav-children marketing-nav-children';
+        children.setAttribute('role', 'group');
+        children.setAttribute('aria-labelledby', control.id);
+        control.setAttribute('aria-controls', children.id);
+        const setOpen = value => {
+          marketingSettingsOpen = value;
+          children.hidden = !value;
+          control.setAttribute('aria-expanded', String(value));
+        };
+        setOpen(marketingSettingsOpen);
+        control.addEventListener('click', () => setOpen(children.hidden));
+        renderMarketingLinks(item.children, children, depth + 1);
+        group.append(control, children);
+        target.append(group);
+        continue;
+      }
+      control.dataset.marketingPanel = item.id;
+      if (item.id === selectedPanel && item.id !== 'crm') control.setAttribute('aria-current', 'page');
+      control.addEventListener('click', () => selectPanel(item.id, { fromSubnav: true }));
+      target.append(control);
+      if (item.id === 'crm' && selectedPanel === 'crm') {
+        const group = document.createElement('div');
+        group.className = 'sector-subnav-children';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', 'Áreas do CRM');
+        control.classList.add('sector-subnav-parent');
+        renderCrmLinks(group);
+        target.append(group);
+      }
+    }
+  }
+
   function renderSubnav() {
     const list = get('sectorSubnavList');
     const scrollTop = subnav.scrollTop;
     get('sectorSubnavTitle').textContent = context.companyKey && context.companyName ? context.label + ' · ' + context.companyName : context.label;
     subnav.toggleAttribute('data-fiscal', context.id === 'fiscal');
+    subnav.toggleAttribute('data-marketing', context.id === 'marketing');
     list.replaceChildren();
     let target = list;
     if (context.id === 'fiscal') renderFiscalLinks(sectionOptions(context), list);
+    else if (context.id === 'marketing') renderMarketingLinks(sectionOptions(context), list);
     else for (const { id, label, href, divider, heading, icon: itemIcon } of sectionOptions(context)) {
       if (divider) { const line = document.createElement('hr'); line.className = 'tech-app-divider'; list.append(line); }
       if (heading) {
@@ -377,6 +448,9 @@ export function mountSectorNavigation() {
     }
     if (id !== activityPanel(context) && !(context.id === 'fiscal' && ['obrigacoes', 'entregas'].includes(id))) url.searchParams.delete('atividade');
     if (context.id === 'marketing' && id !== 'tasks') url.searchParams.delete('novoPost');
+    if (context.id === 'marketing' && id !== 'instagram') {
+      for (const key of ['instagram', 'erro', 'conta']) url.searchParams.delete(key);
+    }
     if (context.id === 'marketing' && !['calendar', 'overview'].includes(id)) {
       for (const key of ['data', 'post', 'agenda']) url.searchParams.delete(key);
     }
@@ -452,10 +526,11 @@ export function mountSectorNavigation() {
     const candidate = requested === 'activities' || (!requested && query.has('atividade')) ? activityPanel(context) : requested || 'overview';
     const priorPanel = selectedPanel;
     selectedPanel = panelAllowed(context, candidate) ? candidate : 'overview';
+    if (context.id === 'marketing' && selectedPanel === 'instagram' && priorPanel !== selectedPanel) marketingSettingsOpen = true;
     if (context.id === 'fiscal' && priorPanel !== selectedPanel) revealFiscalPanel(sectionOptions(context));
     selectedCrmSection = crmSectionFromQuery(query).section;
     const area = urlArea();
-    if (['crm', 'humor', 'dossier', 'notifications'].includes(selectedPanel) && area === 'setor' && (priorPanel !== selectedPanel || activeArea !== 'setor')
+    if (['crm', 'instagram', 'humor', 'dossier', 'notifications'].includes(selectedPanel) && area === 'setor' && (priorPanel !== selectedPanel || activeArea !== 'setor')
       && !narrowViewport.matches) expanded = true;
     app.dataset.sectorPanel = selectedPanel;
     renderSubnav();
@@ -484,6 +559,7 @@ export function mountSectorNavigation() {
     context = activeArea = selectedPanel = undefined;
     expanded = false;
     fiscalOpenGroups.clear();
+    marketingSettingsOpen = false;
     setWhatsAppUnread(0);
     nav.hidden = whatsapp.hidden = subnav.hidden = crmRail.hidden = true;
     for (const button of Object.values(buttons)) {
@@ -528,12 +604,21 @@ export function mountSectorNavigation() {
         return;
       }
     }
+    const marketingGroup = context?.id === 'marketing' && event.target.closest('.marketing-nav-group');
+    if (marketingGroup) {
+      const disclosure = marketingGroup.querySelector('.marketing-nav-disclosure');
+      if (disclosure.getAttribute('aria-expanded') === 'true') {
+        disclosure.click();
+        disclosure.focus();
+        return;
+      }
+    }
     open('setor', { updateHistory: false });
     buttons.setor.focus();
   });
   narrowViewport.addEventListener('change', ({ matches }) => {
     setRailExpanded(!matches && savedRailWidth());
-    if (activeArea !== 'setor' || !['crm', 'humor', 'dossier', 'notifications'].includes(selectedPanel)) return;
+    if (activeArea !== 'setor' || !['crm', 'instagram', 'humor', 'dossier', 'notifications'].includes(selectedPanel)) return;
     expanded = !matches;
     showArea(activeArea);
   });

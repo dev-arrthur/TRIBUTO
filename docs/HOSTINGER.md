@@ -55,6 +55,12 @@ Guarde `$setupToken` até concluir o primeiro acesso. Não inclua esse valor, a 
 
 Os valores de `CRM_RESEND_API_KEY` e `CRM_RESEND_WEBHOOK_SECRET` são segredos do servidor. Exercite a fila com uma lista de teste antes de preparar campanhas para a base de assinantes.
 
+## Instagram do Marketing
+
+O painel em **Marketing → Configurações → Instagram** utiliza o **Unified Login da Meta**. Configure `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`, `INSTAGRAM_CONFIG_ID`, `INSTAGRAM_REDIRECT_URI` e `INSTAGRAM_TOKEN_ENCRYPTION_KEY` no ambiente do Web App. A versão padrão é `v27.0`, configurável em `INSTAGRAM_API_VERSION`. Preserve a chave de criptografia entre implantações e use `COOKIE_SECURE=true` em HTTPS.
+
+A URL de retorno termina em `/v1/platform/marketing/instagram/oauth/callback` e precisa coincidir exatamente com a cadastrada na Meta. Publique/reinicie o processo após salvar as variáveis. Sem as credenciais, a aplicação permanece disponível e o módulo mostra as etapas de configuração. Consulte [Instagram no Marketing](INSTAGRAM_MARKETING.md) para criar o aplicativo, liberar as permissões e conectar várias contas.
+
 ## Ativar o coletor das 22h
 
 1. Mantenha o Web App com o processo Node ativo continuamente e reinício em caso de falha. O coletor inicia junto com `src/api/main.mjs` e usa o fuso `America/Sao_Paulo`. A fila roda dentro do processo. O navegador da equipe pode estar fechado às 22h.
