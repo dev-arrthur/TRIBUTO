@@ -122,6 +122,14 @@
   border-inline-start: 1px solid var(--portal-edge);
 }
 .sector-subnav-child { min-height: 34px; }
+.sector-subnav[data-marketing] .marketing-nav-heading { margin: 19px 10px 6px; font-size: 10px; letter-spacing: .11em; font-weight: 700; }
+.marketing-nav-label { flex: 1; min-width: 0; }
+.marketing-nav-group { min-width: 0; }
+.marketing-nav-children { margin-top: 5px; }
+.marketing-nav-children[hidden] { display: none; }
+.marketing-nav-disclosure[data-active] { background: var(--portal-hover); color: var(--blue); }
+.marketing-nav-chevron { margin-inline-start: auto; font-size: 11px !important; transition: transform .18s ease; }
+.marketing-nav-disclosure[aria-expanded="true"] .marketing-nav-chevron { transform: rotate(180deg); }
 .sector-subnav[data-fiscal] { width: clamp(250px, 21vw, 310px); }
 .sector-subnav[data-fiscal] .sector-subnav-link { font-size: .875rem; line-height: 1.4; }
 .fiscal-nav-heading, .sector-nav-heading { margin: 6px 10px 5px; font-size: .8125rem; color: var(--muted); font-weight: 600; }
@@ -150,6 +158,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .fiscal-nav-chevron { transition: none; }
+  .marketing-nav-chevron { transition: none; }
 }
 .app-shell[data-sector-active] .main-content {
   min-height: calc(100dvh - var(--portal-header-size));

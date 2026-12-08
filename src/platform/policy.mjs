@@ -12,7 +12,8 @@ const MODULE_ACTIONS = Object.freeze({
 });
 const FISCAL_ACTIONS = Object.freeze({ ...MODULE_ACTIONS, fiscalDocumentsRead: 'view' });
 const MARKETING_ACTIONS = Object.freeze({ ...MODULE_ACTIONS, marketingCrmRead: 'edit', marketingCrmManage: 'edit',
-  marketingStoryRead: 'view', marketingStoryManage: 'edit' });
+  marketingStoryRead: 'view', marketingStoryManage: 'edit',
+  marketingInstagramRead: 'view', marketingInstagramManage: 'edit' });
 const RH_ACTIONS = Object.freeze({ ...MODULE_ACTIONS, clubMoodRead: 'manage' });
 const TECHNOLOGY_ACTIONS = Object.freeze({ ...MODULE_ACTIONS, smtpManage: 'manage', clientAppManage: 'manage', agentRead: 'view', agentManage: 'manage' });
 const DOSSIER_MODULES = Object.freeze(['sucesso-do-cliente', 'diretoria']);
@@ -33,6 +34,7 @@ const ACTION_PREREQUISITES = new Map([
   ['whatsappTicketUpdate', 'whatsappRead'],
   ['marketingCrmManage', 'marketingCrmRead'],
   ['marketingStoryManage', 'marketingStoryRead'],
+  ['marketingInstagramManage', 'marketingInstagramRead'],
   ['agentManage', 'agentRead'],
   ['dossierCreate', 'dossierRead'],
   ['dossierLink', 'dossierRead'],

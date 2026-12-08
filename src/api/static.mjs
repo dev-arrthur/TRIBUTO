@@ -106,6 +106,8 @@ const ALLOWED = new Map([
   ['/marketing.css', ['marketing.css', 'text/css; charset=utf-8']],
   ['/marketing-stories.js', ['marketing-stories.js', 'text/javascript; charset=utf-8']],
   ['/marketing-stories.css', ['marketing-stories.css', 'text/css; charset=utf-8']],
+  ['/marketing-instagram.js', ['marketing-instagram.js', 'text/javascript; charset=utf-8']],
+  ['/marketing-instagram.css', ['marketing-instagram.css', 'text/css; charset=utf-8']],
   ['/club.js', ['club.js', 'text/javascript; charset=utf-8']],
   ['/club-routes.js', ['club-routes.js', 'text/javascript; charset=utf-8']],
   ['/club.css', ['club.css', 'text/css; charset=utf-8']],
@@ -180,14 +182,16 @@ export async function serveStatic(req, res, pathname) {
   try {
     const data = await readFile(file);
     const images = pathname === '/setor/marketing' ? "'self' data: https:"
-      : asset[0] === 'client-portal.html' ? "'self' data: blob:" : "'self' data:";
+      : asset[0] === 'client-portal.html' ? "'self' data: blob:"
+        : asset[0] === 'index.html' ? "'self' data: https://*.cdninstagram.com https://*.fbcdn.net" : "'self' data:";
+    const media = asset[0] === 'index.html' ? "'self' https://*.cdninstagram.com https://*.fbcdn.net" : "'self'";
     res.writeHead(200, {
       'content-type': asset[1],
       'cache-control': pathname.startsWith('/assets/') ? 'public, max-age=86400' : 'no-store',
       'x-content-type-options': 'nosniff',
       'x-frame-options': 'DENY',
       'referrer-policy': asset[0] === 'dossier-public.html' ? 'no-referrer' : 'same-origin',
-      'content-security-policy': `default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self'; img-src ${images}; connect-src 'self'; frame-src ${asset[0] === 'client-portal.html' ? "'none'" : "'self' https://www.google.com"}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+      'content-security-policy': `default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self'; img-src ${images}; media-src ${media}; connect-src 'self'; frame-src ${asset[0] === 'client-portal.html' ? "'none'" : "'self' https://www.google.com"}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
     });
     res.end(req.method === 'HEAD' ? undefined : data);
   } catch (error) {

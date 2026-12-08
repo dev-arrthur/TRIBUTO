@@ -47,6 +47,11 @@ import { ClientNewsFeed } from '../clients/news-feed.mjs';
 import { ClientNewsLikesStore } from '../clients/news-likes-store.mjs';
 import { MarketingStoriesStore } from '../marketing/stories-store.mjs';
 import { createMarketingStoriesRouter } from '../marketing/stories-routes.mjs';
+import { readInstagramConfig } from '../marketing/instagram-config.mjs';
+import { createInstagramClient } from '../marketing/instagram-client.mjs';
+import { MarketingInstagramStore } from '../marketing/instagram-store.mjs';
+import { createInstagramService } from '../marketing/instagram-service.mjs';
+import { createMarketingInstagramRouter } from '../marketing/instagram-routes.mjs';
 import { ClientAssistanceStore } from '../clients/assistance-store.mjs';
 import { createClientAccessAdminRouter, createClientPortalRouter } from '../clients/access-routes.mjs';
 import { createClientAdminRouter } from '../clients/admin-routes.mjs';
@@ -91,6 +96,13 @@ await avatarStore.initialize();
 await documentRequests.initialize();
 await clientNewsLikes.initialize();
 await marketingStoriesStore.initialize();
+const instagramConfig = readInstagramConfig();
+const marketingInstagramStore = new MarketingInstagramStore(platformStore);
+await marketingInstagramStore.initialize();
+const marketingInstagram = createInstagramService({
+  store: marketingInstagramStore, config: instagramConfig,
+  client: instagramConfig.configured ? createInstagramClient(instagramConfig) : undefined,
+});
 const agentPackages = new AgentPackages(platformStore);
 await agentPackages.initialize();
 const agentMonitor = new AgentMonitorStore(platformStore);
@@ -148,6 +160,7 @@ if (bridge) await bridge.initialize();
 const whatsapp = createWhatsAppService({ config: whatsappConfig, store: whatsappStore, bridge, workspace: whatsappWorkspace });
 const platformRouter = createPlatformRouter({ agentPackages, agentManagement: createAgentManagementRouter(platformStore), agentMonitoring: createAgentMonitorRouter(agentMonitor), store: platformStore, chat, whatsapp, club: createClubRouter(clubStore),
   crm: createMarketingCrmRouter(marketingCrmStore), marketingStories: createMarketingStoriesRouter(marketingStoriesStore),
+  marketingInstagram: createMarketingInstagramRouter(marketingInstagram),
   people: createPeopleRouter(peopleStore),
   maxhubObjectives: createObjectiveRouter(objectives), maxhubAssessments: createMaxHubAssessmentRouter(assessments),
   maxhubCore: createMaxHubCoreRouter(maxhubCore), maxhubFeed: createMaxHubFeedRouter(maxhubFeed),
