@@ -2,6 +2,7 @@ import { hydrateClientFeed, closeClientStories } from './client-feed-ui.js';
 import { fetchClientJson } from './client-network.js';
 import { renderClientBilling } from './client-billing.js';
 import { renderDocumentRequests } from './client-document-requests.js';
+import { prepareClientDocument, CLIENT_DOCUMENT_MAX_BYTES } from './client-document-compression.js';
 import { bottomNavigationModules, clientProfileInitials, dockIndicatorGeometry } from './client-navigation.js';
 import { openClientAssistance } from './client-assist.js';
 import { buildClientNotifications, unreadClientNotifications } from './client-notifications.js';
@@ -729,7 +730,7 @@ function uploadForm(module) {
   const file = addField('Arquivo', element('input'));
   file.type = 'file'; file.required = true;
   file.accept = '.pdf,.docx,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp';
-  const help = element('small', 'PDF, Word (.docx), Excel (.xlsx), CSV, TXT ou imagem PNG, JPEG ou WebP. Até 2 MB por envio.');
+  const help = element('small', 'PDF, Word (.docx), Excel (.xlsx), CSV, TXT ou imagem. Até 12 MB; acima de 2 MB tentamos compactar automaticamente.');
   file.after(help);
   const title = addField('Título (opcional)', element('input'));
   title.maxLength = 160;
@@ -745,22 +746,18 @@ function uploadForm(module) {
     event.preventDefault();
     if (send.disabled) return;
     const document = file.files[0];
-    if (!document?.size || document.size > 2 * 1024 * 1024) {
-      message.textContent = 'Escolha um arquivo de até 2 MB.'; return;
+    if (!document?.size || document.size > CLIENT_DOCUMENT_MAX_BYTES) {
+      message.textContent = 'Escolha um arquivo de até 12 MB.'; return;
     }
     send.disabled = true;
     message.textContent = 'Enviando documento…';
     const version = moduleVersion;
     try {
-      const base64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result.split(',')[1]);
-        reader.onerror = () => reject(new Error('Não foi possível ler o arquivo.'));
-        reader.readAsDataURL(document);
-      });
+      const prepared = await prepareClientDocument(document,{onProgress:text=>message.textContent=text});
+      message.textContent='Enviando documento à Maximum…';
       if (version !== moduleVersion) return;
       await request('modules/documentos', { title: title.value.trim() || document.name.slice(0,160),
-        competence: competence.value, description: description.value, file: { name: document.name, base64 } });
+        competence: competence.value, description: description.value, file: prepared.file });
       if (version !== moduleVersion) return;
       await openModule(module, 1, false, 'Documento enviado à Maximum.');
     } catch (error) {

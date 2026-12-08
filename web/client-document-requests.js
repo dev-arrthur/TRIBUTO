@@ -1,13 +1,10 @@
+import { prepareClientDocument, CLIENT_DOCUMENT_MAX_BYTES } from './client-document-compression.js';
 const departments={sucesso:'Sucesso do Cliente',fiscal:'Fiscal',contabil:'Contábil',dp:'Departamento Pessoal'};
 const purposes={abertura:'Abertura',continuidade:'Continuidade',regularizacao:'Regularização'};
 const statusText={pendente:'Aguardando envio',enviado:'Arquivo recebido','em-analise':'Em análise',concluido:'Concluído'};
 const labelClass={concluido:'is-complete',enviado:'is-processing','em-analise':'is-processing'};
 function el(tag,text='',cls=''){const e=document.createElement(tag);e.textContent=text;e.className=cls;return e;}
 function icon(name){const e=el('i','','bi bi-'+name);e.setAttribute('aria-hidden','true');return e;}
-function readBase64(file){return new Promise((resolve,reject)=>{const reader=new FileReader();
-  reader.onerror=()=>reject(Error('Não foi possível ler o arquivo.'));
-  reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');
-  reader.readAsDataURL(file);});}
 export function renderDocumentRequests(data,{request,assistMode=false,onUpdated}={}){
   const wrap=el('section','','client-requests-section');
   wrap.append(el('h2','Documentos solicitados pela Maximum','client-requests-heading'),
@@ -43,12 +40,13 @@ export function renderDocumentRequests(data,{request,assistMode=false,onUpdated}
       form.addEventListener('submit',async event=>{
         event.preventDefault();
         const file=input.files?.[0];
-        if(!file||!file.size||file.size>2*1024*1024){feedback.textContent='Escolha um arquivo com até 2 MB.';return;}
+        if(!file||!file.size||file.size>CLIENT_DOCUMENT_MAX_BYTES){feedback.textContent='Escolha um arquivo com até 12 MB.';return;}
         submit.disabled=true;feedback.textContent='Enviando documento…';
         try{
-          const base64=await readBase64(file);
-          await request('document-requests/'+encodeURIComponent(item.id)+'/respond',{file:{name:file.name,base64}});
-          feedback.textContent='Documento recebido. Atualizando situação…';
+          const prepared=await prepareClientDocument(file,{onProgress:text=>feedback.textContent=text});
+          feedback.textContent='Enviando documento…';
+          await request('document-requests/'+encodeURIComponent(item.id)+'/respond',{file:prepared.file});
+          feedback.textContent=prepared.notice+' Documento enviado com sucesso. Atualizando…';
           if(typeof onUpdated==='function')await onUpdated();
         }catch(error){feedback.textContent=error.message||'Falha ao enviar documento.';}
         finally{submit.disabled=false;}

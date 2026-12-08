@@ -40,6 +40,7 @@ const ALLOWED = new Map([
   ['/client-due-alert.js', ['client-due-alert.js', 'text/javascript; charset=utf-8']],
   ['/client-billing.js', ['client-billing.js', 'text/javascript; charset=utf-8']],
   ['/client-document-requests.js', ['client-document-requests.js', 'text/javascript; charset=utf-8']],
+  ['/client-document-compression.js', ['client-document-compression.js', 'text/javascript; charset=utf-8']],
   ['/client-notifications.js', ['client-notifications.js', 'text/javascript; charset=utf-8']],
   ['/client-navigation.js', ['client-navigation.js', 'text/javascript; charset=utf-8']],
   ['/client-assist.js', ['client-assist.js', 'text/javascript; charset=utf-8']],
