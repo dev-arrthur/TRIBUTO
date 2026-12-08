@@ -4,13 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#670c14">
+  <meta name="color-scheme" content="light dark">
+  <script src="/client-theme-init.js"></script>
   <meta name="description" content="Portal Maximum: boletos e cobranças, documentos e guias da sua empresa em um só lugar.">
   <title>Portal do Cliente | Maximum Contábil</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/icons.css">
   <link rel="stylesheet" href="/client-portal.css">
   <link rel="stylesheet" href="/client-desktop.css">
+  <link rel="stylesheet" href="/client-theme.css">
   <script defer src="/client-boot-guard.js"></script>
+  <script type="module" src="/client-theme.js"></script>
   <script type="module" src="/client-portal.js"></script>
 </head>
 <body>
@@ -82,6 +86,14 @@
             <i class="bi bi-shield-check" aria-hidden="true"></i>
             <span>Primeiro acesso? Seu código é de uso único e vale por 24 horas. Caso não funcione, solicite um novo à Maximum.</span>
           </div>
+          <div class="client-theme-setting client-theme-setting-login">
+            <span class="client-theme-setting-title"><i class="bi bi-sun" aria-hidden="true"></i> Aparência</span>
+  <div class="client-theme-options" role="group" aria-label="Escolher tema do Portal do Cliente">
+    <button type="button" class="client-theme-option" data-client-theme-choice="light" aria-pressed="false" title="Tema claro"><i class="bi bi-sun" aria-hidden="true"></i><span>Claro</span></button>
+    <button type="button" class="client-theme-option" data-client-theme-choice="dark" aria-pressed="false" title="Tema escuro"><i class="bi bi-moon-stars" aria-hidden="true"></i><span>Escuro</span></button>
+    <button type="button" class="client-theme-option" data-client-theme-choice="auto" aria-pressed="true" title="Seguir tema do dispositivo"><i class="bi bi-laptop" aria-hidden="true"></i><span>Auto</span></button>
+  </div>
+          </div>
           <noscript><p>Ative o JavaScript para acessar o portal.</p></noscript>
         </section>
       </div>
@@ -105,6 +117,14 @@
             <strong>Precisa de ajuda?</strong>
             <small>O time Maximum está aqui para você.</small>
             <a href="mailto:maximum@maximumcontabil.com.br">Falar com a Maximum <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+          </div>
+          <div class="client-theme-setting client-theme-setting-sidebar">
+            <span class="client-theme-setting-title"><i class="bi bi-sun" aria-hidden="true"></i> Aparência</span>
+  <div class="client-theme-options" role="group" aria-label="Escolher tema do Portal do Cliente">
+    <button type="button" class="client-theme-option" data-client-theme-choice="light" aria-pressed="false" title="Tema claro"><i class="bi bi-sun" aria-hidden="true"></i><span>Claro</span></button>
+    <button type="button" class="client-theme-option" data-client-theme-choice="dark" aria-pressed="false" title="Tema escuro"><i class="bi bi-moon-stars" aria-hidden="true"></i><span>Escuro</span></button>
+    <button type="button" class="client-theme-option" data-client-theme-choice="auto" aria-pressed="true" title="Seguir tema do dispositivo"><i class="bi bi-laptop" aria-hidden="true"></i><span>Auto</span></button>
+  </div>
           </div>
           <span class="client-sidebar-signature">Maximum Contábil · Área segura</span>
         </div>
@@ -144,6 +164,15 @@
                     <input id="clientPhotoFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
                     <button id="clientRemovePhoto" class="client-profile-action" type="button" hidden><i class="bi bi-x-lg" aria-hidden="true"></i> Remover foto</button>
                     <small>PNG, JPG ou WebP · até 512 KB</small>
+                  </div>
+                  <div class="client-theme-setting client-theme-setting-profile">
+                    <span class="client-theme-setting-title"><i class="bi bi-sun" aria-hidden="true"></i> Aparência do portal</span>
+  <div class="client-theme-options" role="group" aria-label="Escolher tema do Portal do Cliente">
+    <button type="button" class="client-theme-option" data-client-theme-choice="light" aria-pressed="false" title="Tema claro"><i class="bi bi-sun" aria-hidden="true"></i><span>Claro</span></button>
+    <button type="button" class="client-theme-option" data-client-theme-choice="dark" aria-pressed="false" title="Tema escuro"><i class="bi bi-moon-stars" aria-hidden="true"></i><span>Escuro</span></button>
+    <button type="button" class="client-theme-option" data-client-theme-choice="auto" aria-pressed="true" title="Seguir tema do dispositivo"><i class="bi bi-laptop" aria-hidden="true"></i><span>Auto</span></button>
+  </div>
+                    <small class="client-theme-setting-hint" data-client-theme-status role="status">Aparência automática</small>
                   </div>
                   <button id="clientEditPassword" class="client-profile-action" type="button"><i class="bi bi-key" aria-hidden="true"></i> Alterar senha</button>
                   <button id="clientAccountLogout" class="client-profile-action client-profile-logout" type="button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sair da conta</button>
