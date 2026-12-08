@@ -2,7 +2,8 @@
 const BASE = '/clients/success/document-requests';
 const STATES = Object.freeze({
   pendente:'Aguardando envio',
-  enviado:'Recebido',
+  enviado:'Enviado pelo cliente',
+  recebido:'Recebido pela equipe',
   'em-analise':'Em análise',
   concluido:'Concluído',
 });
@@ -140,6 +141,20 @@ export function mountSuccessClients(root,{request,canCreate=false,canReview=fals
   const detail=el('section','cs-v3-detail');
   layout.append(directory,detail);shell.append(layout);
   root.replaceChildren(shell);
+  const requestDialog=el('dialog','cs-v4-dialog');
+  requestDialog.setAttribute('aria-label','Detalhes da solicitação de documentos');
+  requestDialog.hidden=true;
+  shell.append(requestDialog);
+  let dialogVersion=0;
+  function closeRequestDialog() {
+    dialogVersion++;
+    if(requestDialog.open && typeof requestDialog.close==='function')requestDialog.close();
+    requestDialog.hidden=true;
+  }
+  requestDialog.addEventListener('close',()=>{requestDialog.hidden=true;dialogVersion++;});
+  requestDialog.addEventListener('click',event=>{
+    if(event.target===requestDialog)closeRequestDialog();
+  });
 
   function drawKpis() {
     const active=companies.filter(c=>c.active).length;
@@ -283,6 +298,153 @@ export function mountSuccessClients(root,{request,canCreate=false,canReview=fals
     }
   }
 
+  function documentPreview(company,item) {
+    if(!item.responseFilename)return el('p','cs-v4-no-document',
+      'Ainda não existe arquivo anexado a esta solicitação. Você pode registrar o recebimento por outro canal, com uma observação.');
+    const result=el('section','cs-v4-file');
+    const title=el('div','cs-v4-file-title');
+    title.append(icon('file-earmark-check'),el('strong','',item.responseFilename));
+    if(item.responseSize)title.append(el('small','',Math.round(item.responseSize/1024)+' KB'));
+    const base='/v1/platform'+companyPath(company.id)+'/'+encodeURIComponent(item.id);
+    const actions=el('div','cs-v4-file-actions');
+    const download=el('a','button button-quiet','Baixar documento');
+    download.href=base+'/file';
+    download.prepend(icon('download'));
+    actions.append(download);
+    const extension=item.responseFilename.split('.').at(-1).toLowerCase();
+    if(['png','jpg','jpeg','webp','pdf'].includes(extension)){
+      const preview=el('div','cs-v4-preview');
+      if(extension==='pdf'){
+        const pdf=el('iframe');
+        pdf.src=base+'/preview';pdf.title='Visualização do PDF enviado';
+        pdf.loading='lazy';pdf.referrerPolicy='no-referrer';
+        preview.append(pdf);
+      }else{
+        const img=el('img');img.src=base+'/preview';
+        img.alt='Imagem enviada para '+item.title;img.loading='lazy';
+        preview.append(img);
+      }
+      const open=el('a','button button-quiet','Abrir em nova guia');
+      open.href=base+'/preview';open.target='_blank';open.rel='noopener noreferrer';
+      actions.append(open);
+      result.append(preview);
+    }else{
+      result.append(el('p','cs-v4-file-warning','Visualização interna disponível para PDF e imagens. Este formato está disponível para download.'));
+    }
+    result.prepend(title,actions);
+    return result;
+  }
+
+  async function openRequest(company,item,version) {
+    if(!alive||version!==companyVersion)return;
+    const serial=++dialogVersion;
+    requestDialog.hidden=false;
+    const header=el('header','cs-v4-dialog-header');
+    const subtitle=el('span','cs-v3-mini','SOLICITAÇÃO DE DOCUMENTAÇÃO');
+    const top=el('div','cs-v4-dialog-title');
+    top.append(el('h2','',item.title),el('p','',company.name));
+    const close=act('Fechar',()=>closeRequestDialog(),'button button-quiet');
+    close.setAttribute('aria-label','Fechar detalhes da solicitação');
+    header.append(subtitle,top,close);
+    const body=el('div','cs-v4-dialog-body');
+    placeholder(body,3);
+    requestDialog.replaceChildren(header,body);
+    if(typeof requestDialog.showModal==='function' && !requestDialog.open) requestDialog.showModal();
+    else requestDialog.hidden=false;
+    try{
+      const data=await load(companyPath(company.id)+'/'+encodeURIComponent(item.id));
+      if(!alive||version!==companyVersion||serial!==dialogVersion)return;
+      if(!data?.item)throw Error('Não foi possível abrir esta solicitação.');
+      const record=data.item;
+      body.replaceChildren();
+      const metadata=el('div','cs-v4-metadata');
+      for(const [title,text] of [
+        ['Situação',STATES[record.status]||record.status],
+        ['Finalidade',PURPOSES[record.purpose]||'Documentação'],
+        ['Prazo',record.dueDate?dateBR(record.dueDate):'Sem prazo'],
+        ['Solicitada em',ptDateTime(record.createdAt)||'—']
+      ]){
+        const row=el('div');
+        row.append(el('small','',title),el('strong','',text));
+        metadata.append(row);
+      }
+      body.append(metadata);
+      if(record.description){
+        const note=el('section','cs-v4-instructions');
+        note.append(el('h3','','Orientações enviadas ao cliente'),el('p','',record.description));
+        body.append(note);
+      }
+      body.append(documentPreview(company,record));
+      if(canReview){
+        const control=el('form','cs-v4-status-form');
+        control.append(el('h3','','Registrar atendimento e recebimento'));
+        const state=select({
+          pendente:'Aguardando envio',
+          enviado:'Arquivo enviado pelo cliente',
+          recebido:'Recebido pela equipe (inclusive por outro canal)',
+          'em-analise':'Em análise',
+          concluido:'Concluído'
+        },record.status);
+        const notes=el('textarea');notes.rows=2;notes.maxLength=500;
+        notes.placeholder='Ex.: Recebido por e-mail, conferido com o responsável…';
+        const notice=el('p','cs-v4-status-feedback');
+        notice.setAttribute('role','status');
+        const save=el('button','Salvar situação','button button-primary');
+        save.type='submit';
+        control.append(label('Situação do documento',state),
+          label('Observação para o histórico (opcional)',notes),save,notice);
+        const quick=el('div','cs-v4-quick-actions');
+        const mark=act('Marcar como recebido',()=>{
+          state.value='recebido';
+          notes.focus();
+          notice.textContent='Confirme o recebimento e registre a origem do documento, se necessário.';
+        });
+        mark.prepend(icon('check2-circle'));
+        quick.append(mark);
+        control.insertBefore(quick,control.lastChild.previousSibling);
+        control.addEventListener('submit',async event=>{
+          event.preventDefault();
+          if(save.disabled||serial!==dialogVersion)return;
+          save.disabled=true;notice.textContent='Salvando atendimento…';
+          try{
+            const body={status:state.value,note:notes.value.trim()};
+            await load(companyPath(company.id)+'/'+encodeURIComponent(item.id),{method:'PATCH',body});
+            if(!alive||version!==companyVersion||serial!==dialogVersion)return;
+            closeRequestDialog();
+            void loadSummary(company,version);
+            void loadHistory(company,version);
+          }catch(error){
+            if(serial===dialogVersion)notice.textContent=error.message||'Não foi possível salvar a situação.';
+          }finally{save.disabled=false;}
+        });
+        body.append(control);
+      }
+      const history=el('section','cs-v4-timeline');
+      history.append(el('h3','','Histórico de movimentações'));
+      const events=Array.isArray(data.history)?data.history:[];
+      if(!events.length){
+        history.append(el('p','cs-v4-no-document','Esta solicitação foi criada antes do registro detalhado de movimentações.'));
+      }
+      for(const event of events){
+        const entry=el('div','cs-v4-event');
+        entry.append(el('span','cs-v4-event-dot'));
+        const content=el('div');
+        content.append(el('strong','',
+          ({criado:'Solicitação criada',arquivo:'Arquivo enviado pelo cliente',situacao:'Situação atualizada'}[event.kind]||'Atualização')+
+          (event.status?' · '+(STATES[event.status]||event.status):'')));
+        content.append(el('small','',ptDateTime(event.createdAt)+' · '+(event.actorType==='cliente'?'Cliente':'Equipe Maximum')));
+        if(event.note)content.append(el('p','',event.note));
+        entry.append(content);
+        history.append(entry);
+      }
+      body.append(history);
+    }catch(error){
+      if(!alive||version!==companyVersion||serial!==dialogVersion)return;
+      message(body,error.message||'Erro ao abrir a solicitação.','error',
+        ()=>void openRequest(company,item,version));
+    }
+  }
+
   function createRequestCard(company,item,version) {
     const card=el('article','cs-v3-request');
     const top=el('div','cs-v3-request-top');
@@ -301,34 +463,20 @@ export function mountSuccessClients(root,{request,canCreate=false,canReview=fals
     }
     if(item.updatedAt)meta.append(el('span','','Atualizado '+ptDateTime(item.updatedAt)));
     card.append(meta);
-    if(item.responseFilename) {
-      const link=el('a','button button-quiet cs-v3-download','Baixar arquivo: '+item.responseFilename);
+    const controls=el('div','cs-v3-review');
+    const open=act('Abrir solicitação',()=>void openRequest(company,item,version),'button button-primary');
+    open.prepend(icon('box-arrow-up-right'));
+    controls.append(open);
+    if(item.responseFilename){
+      const link=el('a','button button-quiet cs-v3-download','Baixar arquivo');
       link.href='/v1/platform'+companyPath(company.id)+'/'+encodeURIComponent(item.id)+'/file';
-      link.prepend(icon('download'));card.append(link);
+      link.prepend(icon('download'));controls.append(link);
     }
-    if(canReview && item.responseFilename) {
-      const controls=el('div','cs-v3-review');
-      const choices={pendente:'Solicitar nova versão',enviado:'Recebido','em-analise':'Em análise',concluido:'Concluído'};
-      const statusSelect=select(choices,item.status);
-      statusSelect.setAttribute('aria-label','Situação de '+item.title);
-      const save=act('Salvar situação',null,'button button-quiet');
-      const feedback=el('span','cs-v3-save-feedback');feedback.setAttribute('role','status');
-      save.addEventListener('click',async()=>{
-        if(save.disabled||!alive||version!==companyVersion)return;
-        save.disabled=true;feedback.textContent='Salvando…';
-        try {
-          await load(companyPath(company.id)+'/'+encodeURIComponent(item.id),
-            {method:'PATCH',body:{status:statusSelect.value}});
-          if(!alive||version!==companyVersion)return;
-          feedback.textContent='Situação atualizada.';
-          void loadSummary(company,version);
-          void loadHistory(company,version);
-        } catch(error) {
-          if(alive&&version===companyVersion)feedback.textContent=error.message||'Não foi possível atualizar.';
-        } finally {save.disabled=false;}
-      });
-      controls.append(statusSelect,save,feedback);card.append(controls);
+    if(canReview && ['pendente','enviado'].includes(item.status)){
+      const receipt=act('Registrar recebimento',()=>void openRequest(company,item,version));
+      receipt.prepend(icon('check2-circle'));controls.append(receipt);
     }
+    card.append(controls);
     return card;
   }
   async function loadHistory(company,version) {
@@ -357,6 +505,7 @@ export function mountSuccessClients(root,{request,canCreate=false,canReview=fals
   async function openCompany(id) {
     const company=companies.find(c=>c.id===id);
     if(!company||!alive)return;
+    closeRequestDialog();
     currentId=id;chosen=null;currentPage=1;currentStatus='todos';
     const version=++companyVersion;
     drawDirectory();
@@ -417,6 +566,7 @@ export function mountSuccessClients(root,{request,canCreate=false,canReview=fals
   message(detail,'Selecione uma empresa na carteira para acompanhar seus documentos.');
   void refreshDirectory();
   return () => {
+    closeRequestDialog();
     alive=false;
     companyVersion++;directoryVersion++;historyVersion++;summaryVersion++;
     for(const controller of controllers)controller.abort();
