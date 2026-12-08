@@ -24,8 +24,18 @@ html[data-client-accent="ocean"] {
 html[data-client-theme="dark"] {
   --client-nav-tint:#f8eff5;
 }
-html[data-client-theme="dark"][data-client-accent="plum"] { --client-nav-tint:#f3eefa; }
-html[data-client-theme="dark"][data-client-accent="ocean"] { --client-nav-tint:#e8f7f9; }
+html[data-client-theme="dark"][data-client-accent="plum"] {
+  --client-nav-ink:#fff4f9;
+  --client-nav-shadow:#07071370;
+  --client-nav-hover:#ffffff1b;
+  --client-nav-surface:#ffffff12;
+  --client-nav-muted:#e3d4f3; --client-nav-tint:#f3eefa; }
+html[data-client-theme="dark"][data-client-accent="ocean"] {
+  --client-nav-ink:#fff4f9;
+  --client-nav-shadow:#07071370;
+  --client-nav-hover:#ffffff1b;
+  --client-nav-surface:#ffffff12;
+  --client-nav-muted:#c9e5eb; --client-nav-tint:#e8f7f9; }
 
 /* Escolha de cor disponível apenas no menu Meu perfil. */
 .client-profile-color-heading {display:grid;gap:3px;margin-top:7px;padding:10px 2px 0;border-top:1px solid var(--cp-border);}
@@ -220,40 +230,51 @@ html[data-client-theme="dark"] .client-accent-option[aria-pressed="true"] {
  * Tokens garantem Vinho/Ameixa/Azul tanto em Claro quanto em Escuro.
  */
 html[data-client-accent="wine"],html:not([data-client-accent]) {
-  --client-nav-panel-from:#492337;
-  --client-nav-panel-to:#221620;
-  --client-nav-panel-glow:#a94f6c52;
-  --client-nav-dock-from:#63384d;
-  --client-nav-dock-to:#29202d;
-  --client-nav-border:#d1a2b35e;
-  --client-nav-muted:#eecbd9;
-  --client-nav-hover:#ffffff1b;
-  --client-nav-surface:#ffffff12;
+  --client-nav-panel-from:#fffafc;
+  --client-nav-panel-to:#f8edf2;
+  --client-nav-panel-glow:#e9adc135;
+  --client-nav-dock-from:#fffafd;
+  --client-nav-dock-to:#f4e7ed;
+  --client-nav-border:#e8ccd7;
+  --client-nav-muted:#805968;
+  --client-nav-hover:#f2dfe7;
+  --client-nav-surface:#ffffffb8;
+  --client-nav-ink:#422935;
+  --client-nav-shadow:#5a21301c;
 }
 html[data-client-accent="plum"] {
-  --client-nav-panel-from:#44305b;
-  --client-nav-panel-to:#241b35;
-  --client-nav-panel-glow:#a07cc260;
-  --client-nav-dock-from:#59436e;
-  --client-nav-dock-to:#2c243b;
-  --client-nav-border:#c1aad96b;
-  --client-nav-muted:#e3d4f3;
-  --client-nav-hover:#ffffff20;
-  --client-nav-surface:#ffffff14;
+  --client-nav-panel-from:#fcfaff;
+  --client-nav-panel-to:#f0e9f8;
+  --client-nav-panel-glow:#c8abec3b;
+  --client-nav-dock-from:#fdfbff;
+  --client-nav-dock-to:#ece4f5;
+  --client-nav-border:#daccdf;
+  --client-nav-muted:#76618b;
+  --client-nav-hover:#eadff6;
+  --client-nav-surface:#ffffffc4;
+  --client-nav-ink:#372b46;
+  --client-nav-shadow:#43225a20;
 }
 html[data-client-accent="ocean"] {
-  --client-nav-panel-from:#245a6b;
-  --client-nav-panel-to:#142a37;
-  --client-nav-panel-glow:#64a4b65c;
-  --client-nav-dock-from:#326c7b;
-  --client-nav-dock-to:#192f3b;
-  --client-nav-border:#95ccd56b;
-  --client-nav-muted:#c9e5eb;
-  --client-nav-hover:#ffffff1d;
-  --client-nav-surface:#ffffff13;
+  --client-nav-panel-from:#f8fdfe;
+  --client-nav-panel-to:#e5f3f5;
+  --client-nav-panel-glow:#9dd7e544;
+  --client-nav-dock-from:#f9feff;
+  --client-nav-dock-to:#e0f0f3;
+  --client-nav-border:#bedce2;
+  --client-nav-muted:#4a7180;
+  --client-nav-hover:#dceff2;
+  --client-nav-surface:#ffffffc7;
+  --client-nav-ink:#213d48;
+  --client-nav-shadow:#1647581e;
 }
 /* Escuro: manter a tonalidade selecionada, com luminância menor. */
 html[data-client-theme="dark"][data-client-accent="wine"] {
+  --client-nav-ink:#fff4f9;
+  --client-nav-shadow:#07071370;
+  --client-nav-hover:#ffffff1b;
+  --client-nav-surface:#ffffff12;
+  --client-nav-muted:#eecbd9;
   --client-nav-panel-from:#34202f;
   --client-nav-panel-to:#16131f;
   --client-nav-panel-glow:#8c476451;
@@ -430,4 +451,68 @@ html[data-client-accent] .client-sidebar-account.active .client-sidebar-account-
 html[data-client-accent] .client-sidebar-account.active .client-sidebar-account-copy small,
 html[data-client-accent] .client-sidebar-account.active .client-sidebar-account-arrow {
   color:#fff1f6;
+}
+
+/* Tema visual integrado: a navegação inteira segue Claro/Escuro + cor do perfil.
+   O tema claro não pode herdar texto branco do design escuro legado. */
+html[data-client-accent] .client-shell .client-side-link,
+html[data-client-accent] .client-sidebar-account,
+html[data-client-accent] .client-sidebar-collapse {
+  color:var(--client-nav-ink);
+}
+html[data-client-accent] .client-shell .client-side-link:hover:not(.active),
+html[data-client-accent] .client-sidebar-account:hover,
+html[data-client-accent] .client-sidebar-collapse:hover {
+  color:var(--client-nav-ink);
+}
+html[data-client-accent] .client-sidebar-account-icon {
+  color:#fff;
+}
+html[data-client-accent] .client-shell .client-sidebar {
+  box-shadow:8px 0 30px var(--client-nav-shadow);
+  transition:background .22s,color .22s,border-color .22s;
+}
+html[data-client-accent] .client-sidebar-brand-row .client-sidebar-logo,
+html[data-client-accent] .client-sidebar-support {
+  color:var(--client-nav-ink);
+}
+html[data-client-accent] .client-sidebar-support strong,
+html[data-client-accent] .client-sidebar-account-copy strong {
+  color:inherit;
+}
+html[data-client-accent] .client-shell .client-side-link.active,
+html[data-client-accent] .client-shell .client-side-link[aria-current="page"],
+html[data-client-accent] .client-sidebar-account.active {
+  color:#fff;
+}
+html[data-client-accent] .client-sidebar-account.active .client-sidebar-account-copy strong {
+  color:#fff;
+}
+html[data-client-accent] .client-sidebar-account.active .client-sidebar-account-copy small,
+html[data-client-accent] .client-sidebar-account.active .client-sidebar-account-arrow {
+  color:#fff1f6;
+}
+html[data-client-accent] .client-sidebar-collapse:focus-visible,
+html[data-client-accent] .client-sidebar-account:focus-visible {
+  outline-color:var(--client-nav-accent);
+}
+@media(max-width:900px) {
+  html[data-client-accent] .client-shell .client-bottom-nav {
+    box-shadow:0 12px 32px var(--client-nav-shadow),inset 0 1px 0 #ffffffa0;
+  }
+  html[data-client-accent] .client-bottom-nav .client-bottom-item:not(.active):not([aria-expanded="true"]) {
+    color:var(--client-nav-ink);
+  }
+  html[data-client-accent] .client-bottom-nav .client-bottom-item:not(.active):not([aria-expanded="true"])>.bi {
+    color:var(--client-nav-muted);
+  }
+  html[data-client-accent] .client-bottom-nav .client-bottom-item:hover:not(.active):not([aria-expanded="true"]) {
+    color:var(--client-nav-ink);
+  }
+  html[data-client-accent] .client-shell .client-bottom-nav::before {
+    background:linear-gradient(120deg,#ffffff38,transparent 45%,#ffffff10 75%,transparent);
+  }
+  html[data-client-theme="dark"][data-client-accent] .client-shell .client-bottom-nav::before {
+    background:linear-gradient(120deg,#ffffff14,transparent 44%,#ffffff06 75%,transparent);
+  }
 }
