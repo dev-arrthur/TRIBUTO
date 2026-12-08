@@ -47,7 +47,7 @@ async function request(path, body) {
       ...(session?.csrfToken ? { 'x-csrf-token': session.csrfToken } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }, {timeoutMs:body?.file ? 90_000 : 10_000});
 }
 
 const documentAlerts=mountClientDocumentAlerts({
