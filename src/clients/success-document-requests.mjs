@@ -2,10 +2,11 @@ import { ApiError } from '../api/validation.mjs';
 import { canPerform } from '../platform/policy.mjs';
 import { listDirectory, requireDirectoryClient } from './directory-admin.mjs';
 import { sendAttachment } from '../chat/attachments.mjs';
+import { attachmentMime } from '../api/file-types.mjs';
 
 const UUID = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}';
 const BASE = '/clients/success/document-requests';
-const ROUTE = new RegExp('^' + BASE + '(?:/(' + UUID + ')(?:/(' + UUID + ')(?:/(file))?)?)?$', 'i');
+const ROUTE = new RegExp('^' + BASE + '(?:/(' + UUID + ')(?:/(' + UUID + ')(?:/(file|preview))?)?)?$', 'i');
 const PROFILE_ROUTE = new RegExp('^' + BASE + '/(' + UUID + ')/profile$', 'i');
 const SUMMARY_ROUTE = new RegExp('^' + BASE + '/(' + UUID + ')/summary$', 'i');
 const MODULE = 'sucesso-do-cliente';
@@ -70,16 +71,36 @@ export async function handleSuccessDocumentRequests({ req, res, route, user, sen
       ...input, department:'sucesso',
     }, user._id, verifyScope) });
   }
+  if (requestId && !file && req.method === 'GET') {
+    return send(res, 200, await documentRequests.detail(client.id,requestId,'sucesso'));
+  }
   if (requestId && file && ['GET','HEAD'].includes(req.method)) {
     const attachment = await documentRequests.getFile(client.id, requestId, 'sucesso');
     if (!attachment) throw new ApiError(404, 'FILE_NOT_FOUND', 'Documento ainda não enviado.');
+    if (file === 'preview') {
+      const mime=attachmentMime(attachment.name,attachment.data);
+      if (!['application/pdf','image/png','image/jpeg','image/webp'].includes(mime)) {
+        throw new ApiError(415,'DOCUMENT_PREVIEW_NOT_SUPPORTED',
+          'Este formato pode ser baixado, mas não possui visualização segura no navegador.');
+      }
+      const filename=encodeURIComponent(attachment.name.toWellFormed());
+      res.writeHead(200,{
+        'content-type':mime,'content-length':attachment.size,
+        'content-disposition':"inline; filename*=UTF-8''"+filename,
+        'cache-control':'no-store','x-content-type-options':'nosniff',
+        'x-frame-options':'SAMEORIGIN','cross-origin-resource-policy':'same-origin',
+        'content-security-policy':"default-src 'none'; script-src 'none'; object-src 'none'; sandbox",
+      });
+      res.end(req.method==='HEAD'?undefined:attachment.data);
+      return true;
+    }
     return sendAttachment(res, attachment, req.method === 'HEAD');
   }
   if (requestId && !file && req.method === 'PATCH') {
     requirePermission(user, 'clientDocumentManage');
-    const { status } = await readBody(req, 1024);
+    const { status, note } = await readBody(req, 2048);
     return send(res, 200, await documentRequests.updateStatus(
-      client.id, requestId, status, user._id, verifyScope, 'sucesso'
+      client.id, requestId, status, user._id, verifyScope, 'sucesso', note
     ));
   }
   throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Método não permitido.');
