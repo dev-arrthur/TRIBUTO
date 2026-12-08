@@ -28,7 +28,7 @@ const admin={role:'admin',active:true,_id:randomUUID()};
 function invoke(method,route,body,user=admin) {
   return handleSuccessDocumentRequests({
     req:{method,url:'/v1/platform'+route},res:{},
-    route,user,send:(_res,status,body)=>({status,body}),
+    route:route.split('?')[0],user,send:(_res,status,body)=>({status,body}),
     readBody:async()=>body
   },clients,documentRequests);
 }
