@@ -36,6 +36,7 @@
 .mstory-form-hint {margin:-5px 0 5px;}
 .mstory-form h3 {font-size:15px;margin:10px 0 0;}
 .mstory-remove-image {justify-self:start;gap:7px;}
+.mstory-remove-image .bi-trash::before {content:"\f5de";}
 .mstory-action-row {display:grid;grid-template-columns:1fr 1.25fr .8fr auto;align-items:end;gap:8px;padding:12px;border:1px solid var(--portal-edge);border-radius:13px;margin:7px 0;}
 .mstory-action-row>.mstory-button {margin-bottom:0;}
 .mstory-preview-panel {position:sticky;top:96px;display:grid;justify-items:center;gap:11px;padding:18px 12px;background:var(--portal-surface);border:1px solid var(--portal-edge);border-radius:20px;}
