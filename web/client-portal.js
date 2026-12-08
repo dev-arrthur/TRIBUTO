@@ -5,6 +5,7 @@ import { renderDocumentRequests } from './client-document-requests.js';
 import { bottomNavigationModules, clientProfileInitials, dockIndicatorGeometry } from './client-navigation.js';
 import { openClientAssistance } from './client-assist.js';
 import { buildClientNotifications, unreadClientNotifications } from './client-notifications.js';
+import { mountClientSidebar } from './client-navbar.js';
 
 const assistMode = new URLSearchParams(window.location.search).get('assist') === '1';
 
@@ -32,6 +33,7 @@ let notificationVersion = 0;
 let notificationItems = [];
 let notificationErrors = false;
 let profileVersion = 0;
+mountClientSidebar();
 
 async function request(path, body) {
   return fetchClientJson('/v1/client/' + path, {
@@ -240,6 +242,8 @@ function renderModuleLinks() {
   $('clientSidebarModuleLinks').replaceChildren(...modules.map(({ id, label, icon }) => {
     const link = element('a', '', 'client-side-link');
     link.href = '#modulo-' + id;
+    link.setAttribute('aria-label', label);
+    link.title = label;
     link.append(glyph(icon), element('span', label));
     return link;
   }));
@@ -490,6 +494,8 @@ function closeProfileMenu({ focus = false } = {}) {
   $('clientProfileDetails').hidden = true;
   $('clientProfileViewDetails').setAttribute('aria-expanded', 'false');
   $('clientProfileTrigger').setAttribute('aria-expanded', 'false');
+  $('clientSidebarProfile').setAttribute('aria-expanded', 'false');
+  $('clientSidebarProfile').classList.remove('active');
   if (focus && view === 'account') $('clientProfileTrigger').focus();
 }
 
@@ -558,9 +564,14 @@ $('clientProfileTrigger').addEventListener('click', () => {
   closeHeaderPopovers();
   menu.hidden = !open;
   $('clientProfileTrigger').setAttribute('aria-expanded', String(open));
+  $('clientSidebarProfile').setAttribute('aria-expanded', String(open));
+  $('clientSidebarProfile').classList.toggle('active', open);
   if (open) {
     $('clientProfileViewDetails').focus();
   }
+});
+$('clientSidebarProfile').addEventListener('click', () => {
+  $('clientProfileTrigger').click();
 });
 $('clientProfileViewDetails').addEventListener('click', () => {
   const details = $('clientProfileDetails');
@@ -573,7 +584,7 @@ $('clientProfileViewDetails').addEventListener('click', () => {
 $('clientProfileClose').addEventListener('click', () => closeProfileMenu({ focus: true }));
 document.addEventListener('pointerdown', event => {
   if (view !== 'account') return;
-  if (!$('clientProfileWrap').contains(event.target)) closeProfileMenu();
+  if (!$('clientProfileWrap').contains(event.target) && !$('clientSidebarProfile').contains(event.target)) closeProfileMenu();
   if (!$('clientQuickWrap').contains(event.target)) closeQuickMenu();
   if (!$('clientNotifyWrap').contains(event.target)) closeNotificationPanel();
 });

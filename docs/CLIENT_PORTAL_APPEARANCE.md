@@ -1,23 +1,35 @@
-# Portal do Cliente Maximum — Temas Claro, Escuro e Automático
+# Portal do Cliente Maximum — Navegação e aparência
 
-## Como selecionar o tema
-- **No computador:** abra a área **Aparência** no rodapé da barra lateral ou em **Foto da empresa → Aparência do portal**.
-- **No celular:** toque no avatar da empresa e selecione **Claro**, **Escuro** ou **Auto**.
-- **Antes de entrar:** o seletor também aparece abaixo do formulário de acesso.
+## Onde alterar tema e cor
 
-A opção **Auto** segue a preferência de aparência configurada no navegador/sistema operacional e acompanha suas alterações. A escolha manual persiste no próprio dispositivo e acompanha outras abas do mesmo site, inclusive após atualização da página.
+**Todos os ajustes visuais ficam em Meu perfil**, sem ocupar espaço no login ou na navegação.
 
-## Cobertura visual
+- **Computador:** clique na foto da empresa no cabeçalho ou em **Meu perfil** no rodapé da navbar lateral.
+- **Celular:** toque na foto da empresa no cabeçalho.
+- Na seção **Aparência e cor** escolha **Claro**, **Escuro** ou **Auto** e a cor de destaque: **Vinho Maximum**, **Ameixa** ou **Azul petróleo**.
 
-A aparência funciona na área de login, na ativação da conta, na tela inicial, na faixa de stories, no alerta de vencimentos, em Boletos e cobranças, em Documentos e Guias, em Minha empresa e em notificações, perfil, ações rápidas e menu Mais. O visual noturno usa grafite com detalhes vinho, textos de alto contraste, cores semânticas para pagamento e ícones com foco visível.
+O modo **Auto** segue o tema do sistema operacional e atualiza quando a configuração do aparelho muda. A escolha é mantida no navegador, inclusive quando a página é atualizada, e acompanha outras abas do portal.
 
-O player de stories usa temas editoriais independentes escolhidos pelo Marketing; a arte publicada não deve ser recolorida pelo tema do cliente.
+A seleção de **cor de destaque** altera detalhes de navegação, botões e estados ativos. As cores semânticas de status de pagamento e o alerta vermelho de vencimento não são alterados para evitar confusão.
+
+## Navbar do computador
+
+A barra lateral exibe **Início**, somente os serviços liberados para sua empresa e o atalho **Meu perfil**. Use o botão de recolher próximo ao logotipo para deixar a navbar com **82 px** e ganhar espaço para os cartões, documentos e cobranças. Os ícones mantêm rótulos acessíveis e dicas de navegação.
+
+A opção expandido/recolhido também fica salva no navegador. Em computadores compactos e celulares, a navegação se ajusta automaticamente ao espaço disponível.
+
+## Navbar do celular
+
+O portal mantém uma **dock flutuante**, com ícones acessíveis e indicador que acompanha a opção ativa. No máximo quatro posições (Início, atalhos principais e Mais). A opção **Mais** apresenta os demais serviços autorizados. O tema pode ser alterado somente pelo menu de perfil no cabeçalho.
+
+A escolha de tema não interfere na navegação, no histórico, nas permissões da empresa nem no envio de documentos.
 
 ## Segurança e privacidade
 
-A preferência utiliza apenas a chave local \`maximum:client:appearance:v1\`, com valor \`light\`, \`dark\` ou \`auto\`. Nenhum dado cadastral, financeiro ou de login é salvo para controlar o tema. A configuração de aparência não altera módulos, permissões ou o escopo da empresa. Se o navegador bloquear armazenamento local, a escolha funciona durante a sessão.
+Os ajustes são locais e armazenam apenas \`maximum:client:appearance:v1\` (light/dark/auto), \`maximum:client:accent:v1\` (wine/plum/ocean) e \`maximum:client:sidebar:v1\` (expanded/collapsed). Nenhum CNPJ, dado financeiro, arquivo ou senha é salvo nesse mecanismo.
 
-A aplicação carrega o tema antes das folhas de estilo para reduzir mudanças visuais perceptíveis ao abrir a página. Scripts continuam servidos pela mesma origem conforme a política de segurança já existente.
+A aplicação inicializa o tema antes das folhas de estilo para evitar mudança brusca na abertura. A política de segurança do portal continua bloqueando scripts inline e conteúdo não autorizado.
 
-## Publicação
-A atualização exige que a Hostinger faça deploy do commit integrado à \`main\`. Depois, valide os três modos em celular e desktop, além do login e das páginas Boletos, Documentos e Notificações.
+## Implantação
+
+Depois de integrar o PR à \`main\`, faça o deploy da nova versão do TRIBUTO na Hostinger e teste a escolha das três cores, os temas, as duas larguras da navbar desktop e a dock em celular. O merge no GitHub não confirma a publicação na hospedagem.
