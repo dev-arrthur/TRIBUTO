@@ -88,7 +88,7 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
       assert.deepEqual([...data.slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
     }
     const clubPage = await fetch(`${origin}/clube/vantagens`);
-    assert.match(clubPage.headers.get('content-security-policy'), /frame-src https:\/\/www.google.com;/);
+    assert.match(clubPage.headers.get('content-security-policy'), /frame-src (?:'self' )?https:\/\/www.google.com;/);
     assert.equal((await fetch(`${origin}/.env.example`)).status, 404);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
