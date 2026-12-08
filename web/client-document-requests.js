@@ -29,6 +29,19 @@ function clientRequestFileUrl(requestId,assistMode=false,versionId=null){
     +(assistMode?'?assist=1':'');
 }
 const canUpload=status=>['pendente','correcao-solicitada'].includes(status);
+export function clientDocumentRequestBucket(status) {
+  if (canUpload(status)) return 'action';
+  if (status==='concluido') return 'complete';
+  return 'review';
+}
+export function clientDocumentRequestCounts(items=[]) {
+  const result={all:0,action:0,review:0,complete:0};
+  for(const item of Array.isArray(items)?items:[]) {
+    result.all++;
+    result[clientDocumentRequestBucket(item?.status)]++;
+  }
+  return result;
+}
 export function renderDocumentRequests(data,{
   request,assistMode=false,onUpdated,expanded=false
 }={}){
@@ -38,8 +51,13 @@ export function renderDocumentRequests(data,{
     el('p','Selecione uma solicitação para consultar os detalhes e encaminhar a documentação.','client-requests-intro')
   );
   const list=el('div','','client-document-requests');
-  const records=Array.isArray(data?.items)?data.items:[];
-  if(!records.length)list.append(el('p','Nenhuma solicitação de documentação encontrada.','client-feed-message'));
+  const records=Array.isArray(data?.items)?[...data.items]:[];
+  let activeFilter='all';
+  let page=Number.isSafeInteger(data?.page)&&data.page>0?data.page:1;
+  let hasMore=Boolean(data?.hasMore);
+  const choices=[
+    ['all','Todas'],['action','Para enviar'],['review','Em conferência'],['complete','Concluídas']
+  ];
   const detailDialog=!expanded?el('dialog','','client-request-detail-dialog'):null;
   let openVersion=0;
   const closeDetail=()=>{
@@ -210,8 +228,74 @@ export function renderDocumentRequests(data,{
       slot.replaceChildren(message,retry);
     }
   }
-  for(const item of records)list.append(makeCard(item,expanded,expanded?data:null));
+  const toolbar=expanded?null:el('div','','client-request-filters');
+  const pager=expanded?null:el('div','','client-request-pagination');
+  const info=expanded?null:el('p','','client-request-results');
+  const filters=new Map();
+  if(toolbar){
+    toolbar.setAttribute('role','group');
+    toolbar.setAttribute('aria-label','Filtrar solicitações pela situação');
+    for(const [key,label] of choices){
+      const btn=el('button','','client-request-filter');
+      btn.type='button';
+      btn.addEventListener('click',()=>{
+        activeFilter=key;
+        paint();
+      });
+      filters.set(key,{button:btn,label});
+      toolbar.append(btn);
+    }
+    wrap.append(toolbar,info);
+  }
+  function paint(){
+    const counts=clientDocumentRequestCounts(records);
+    const selected=activeFilter==='all'?records:records.filter(item=>clientDocumentRequestBucket(item.status)===activeFilter);
+    list.replaceChildren();
+    if(!selected.length)list.append(el('p',records.length
+      ? 'Nenhuma solicitação encontrada nesta situação.'
+      : 'Nenhuma solicitação de documentação encontrada.','client-feed-message'));
+    else for(const item of selected)list.append(makeCard(item,expanded,expanded?data:null));
+    if(toolbar){
+      for(const [key,{button,label}] of filters){
+        button.setAttribute('aria-pressed',String(key===activeFilter));
+        button.textContent=label+' · '+counts[key];
+      }
+      info.textContent=selected.length+' solicitação(ões) exibida(s) nesta lista'
+        +(hasMore?' · há páginas adicionais':'');
+    }
+    renderPager();
+  }
+  function renderPager(){
+    if(!pager)return;
+    pager.replaceChildren();
+    if(!hasMore)return;
+    const more=el('button','Carregar mais solicitações','client-request-load-more');
+    more.type='button';
+    const status=el('span','','client-request-load-status');
+    status.setAttribute('role','status');
+    more.addEventListener('click',async()=>{
+      if(more.disabled||typeof request!=='function')return;
+      more.disabled=true;status.textContent='Consultando os próximos pedidos…';
+      try{
+        const next=await request('document-requests?page='+(page+1));
+        if(!Array.isArray(next?.items))throw Error('Resposta de solicitações indisponível.');
+        const existing=new Set(records.map(item=>item.id));
+        for(const item of next.items){
+          if(!existing.has(item.id)){records.push(item);existing.add(item.id);}
+        }
+        page++;
+        hasMore=Boolean(next.hasMore);
+        paint();
+      }catch(error){
+        status.textContent=error.message||'Falha ao carregar. Tente novamente.';
+        more.disabled=false;
+      }
+    });
+    pager.append(more,status);
+  }
+  paint();
   wrap.append(list);
+  if(pager)wrap.append(pager);
   if(detailDialog)wrap.append(detailDialog);
   return wrap;
 }
@@ -249,24 +333,28 @@ export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,des
     body.replaceChildren(el('p','Abrindo solicitação…','client-feed-message'));
     dialog.hidden=false;
     if(typeof dialog.showModal==='function'&&!dialog.open)dialog.showModal();
-    let info=null;
+    let info=null,loadError='';
     try{info=await request('document-requests/'+encodeURIComponent(item.id));}
-    catch(error){
-      if(!inactive && company===expectedCompany){
-        body.prepend(el('p',error.message||'Não foi possível atualizar os dados; consulte o pedido salvo.','client-feed-message'));
-      }
-    }
+    catch(error){loadError=error.message||'Não foi possível atualizar os detalhes.';}
     if(inactive || company!==expectedCompany || !dialog.open)return;
     if(info?.item)item=info.item;
     title.textContent=item.title||'Documento solicitado';
     subtitle.textContent=(departments[item.department]||'Maximum Contábil')
       +(item.dueDate?' · Prazo '+item.dueDate.split('-').reverse().join('/'):'');
-    body.replaceChildren(renderDocumentRequests({items:[item],versions:info?.versions || []},{
+    const detailView=renderDocumentRequests({items:[item],versions:info?.versions || []},{
       request,assistMode:assisted,expanded:true,onUpdated:async()=>{
         pending=pending.filter(row=>row.id!==item.id);
         render();close();await onUploaded?.();
       }
-    }));
+    });
+    if(loadError){
+      const warning=el('p','A consulta dos detalhes falhou: '+loadError
+        +'. Confira os dados antes de encaminhar um documento.','client-feed-message');
+      const retry=el('button','Consultar novamente','client-request-open');
+      retry.type='button';
+      retry.addEventListener('click',()=>void openRequest(item));
+      body.replaceChildren(warning,retry,detailView);
+    }else body.replaceChildren(detailView);
   }
   function render(){
     if(inactive)return;
