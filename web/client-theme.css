@@ -724,3 +724,67 @@ html[data-client-theme="dark"] .client-request-success{background:#224030;color:
 .client-rail-open-request:focus-visible{
   outline:2px solid var(--cp-focus);outline-offset:2px;
 }
+
+
+/* Central de documentos 4.0 — atalhos rápidos por situação e paginação. */
+.client-request-filters {
+  display:flex;flex-wrap:wrap;gap:8px;
+  margin:17px 0 11px;
+}
+.client-request-filter {
+  appearance:none;display:inline-flex;justify-content:center;align-items:center;
+  min-height:38px;gap:5px;padding:8px 12px;border-radius:100px;
+  background:var(--cp-soft);border:1px solid var(--cp-border);
+  font:inherit;font-size:11px;font-weight:750;
+  color:var(--cp-muted);cursor:pointer;
+  transition:background-color .15s,border-color .15s;
+}
+.client-request-filter:hover {
+  background:var(--cp-soft-strong);
+  color:var(--cp-text);
+}
+.client-request-filter[aria-pressed="true"] {
+  color:var(--cp-text);
+  border-color:var(--cp-accent);
+  background:var(--cp-soft-strong);
+  box-shadow:0 0 0 1px var(--cp-accent);
+}
+.client-request-filter:focus-visible,
+.client-request-load-more:focus-visible {
+  outline:2px solid var(--cp-focus);
+  outline-offset:3px;
+}
+.client-request-results {
+  margin:0 0 16px;
+  color:var(--cp-muted);
+  font-size:11px;
+  line-height:1.45;
+}
+.client-request-pagination {
+  display:flex;align-items:center;justify-content:center;
+  flex-wrap:wrap;gap:12px;margin:16px 0 6px;
+}
+.client-request-load-more {
+  display:inline-flex;align-items:center;justify-content:center;
+  min-height:43px;padding:11px 19px;
+  border-radius:12px;border:1px solid var(--cp-border);
+  background:var(--cp-soft);
+  font:inherit;font-size:12px;font-weight:800;color:var(--cp-text);
+  cursor:pointer;
+}
+.client-request-load-more:hover:not(:disabled) {
+  background:var(--cp-soft-strong);
+  border-color:var(--cp-accent);
+}
+.client-request-load-more:disabled {opacity:.65;cursor:wait;}
+.client-request-load-status{
+  font-size:11px;color:var(--cp-muted);
+  line-height:1.5;
+}
+@media (max-width:620px) {
+  .client-request-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
+  .client-request-filter{padding:9px;min-width:0;}
+}
+@media(prefers-reduced-motion:reduce) {
+  .client-request-filter{transition:none;}
+}
