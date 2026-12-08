@@ -4,7 +4,7 @@ import { decodeClientDocument } from './document-upload.mjs';
 
 const DEPARTMENTS = new Set(['sucesso', 'fiscal', 'contabil', 'dp']);
 const PURPOSES = new Set(['abertura', 'continuidade', 'regularizacao']);
-const STATES = new Set(['pendente', 'enviado', 'recebido', 'em-analise', 'concluido']);
+const STATES = new Set(['pendente', 'enviado', 'aguardando-aprovacao', 'recebido', 'em-analise', 'concluido', 'correcao-solicitada']);
 const LIMIT = 25;
 
 function invalid(message) { throw new ApiError(400, 'CLIENT_DOCUMENT_REQUEST_INVALID', message); }
@@ -30,6 +30,7 @@ function rowView(row) {
     id: row.id, department: row.department, purpose: row.purpose,
     title: row.title, description: row.description, dueDate: row.due_date,
     status: row.status, responseFilename: row.response_filename, responseSize: row.response_size == null ? null : Number(row.response_size),
+    correctionNote: row.correction_note || null,
     createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
     updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at,
   };
@@ -76,12 +77,29 @@ export class ClientDocumentRequestStore {
       'KEY idx_document_events (client_id,request_id,created_at,id)',
       ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4',
     ].join(' '));
+    await this.pool.query([
+      'CREATE TABLE IF NOT EXISTS platform_client_document_request_files (',
+      'id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,',
+      'client_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,',
+      'request_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,',
+      'version INT UNSIGNED NOT NULL, filename VARCHAR(180) NOT NULL,',
+      'file_size INT UNSIGNED NOT NULL, content MEDIUMBLOB NOT NULL,',
+      'created_at DATETIME(3) NOT NULL,',
+      'UNIQUE KEY uniq_request_file_version (client_id,request_id,version),',
+      'KEY idx_request_file_versions (client_id,request_id,created_at)',
+      ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4',
+    ].join(' '));
   }
 
   async list(clientId, page = 1, department = null, status = null) {
     if (!Number.isSafeInteger(page) || page < 1 || page > 1000) invalid('Revise a página solicitada.');
     const [rows] = await this.pool.execute(
       'SELECT id,department,purpose,title,description,due_date,status,response_filename,response_size,created_at,updated_at'
+      + ",(SELECT e.note FROM platform_client_document_request_events e"
+      + " WHERE e.client_id=platform_client_document_requests.client_id"
+      + " AND e.request_id=platform_client_document_requests.id"
+      + " AND e.status='correcao-solicitada'"
+      + ' ORDER BY e.created_at DESC,e.id DESC LIMIT 1) AS correction_note'
       + ' FROM platform_client_document_requests WHERE client_id=?'
       + (department ? ' AND department=?' : '')
       + (status ? ' AND status=?' : '')
@@ -96,8 +114,8 @@ export class ClientDocumentRequestStore {
     }).format(new Date());
     const [[row]] = await this.pool.execute(
       'SELECT COUNT(*) AS total,'
-      + " COALESCE(SUM(status='pendente'),0) AS pending,"
-      + " COALESCE(SUM(status IN ('enviado','recebido')),0) AS received,"
+      + " COALESCE(SUM(status IN ('pendente','correcao-solicitada')),0) AS pending,"
+      + " COALESCE(SUM(status IN ('enviado','aguardando-aprovacao','recebido')),0) AS received,"
       + " COALESCE(SUM(status='em-analise'),0) AS reviewing,"
       + " COALESCE(SUM(status='concluido'),0) AS completed,"
       + " COALESCE(SUM(due_date < ? AND status <> 'concluido'),0) AS overdue"
@@ -121,14 +139,31 @@ export class ClientDocumentRequestStore {
     }));
   }
 
+  async versions(clientId, requestId) {
+    const [rows] = await this.pool.execute(
+      'SELECT id,version,filename AS name,file_size AS size,created_at'
+      + ' FROM platform_client_document_request_files WHERE client_id=? AND request_id=?'
+      + ' ORDER BY version DESC', [clientId,requestId]);
+    return rows.map(row=>({
+      id:row.id,version:Number(row.version),name:row.name,size:Number(row.size),
+      createdAt:row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+    }));
+  }
+
   async detail(clientId, id, department = null) {
     const [[row]]=await this.pool.execute(
       'SELECT id,department,purpose,title,description,due_date,status,response_filename,response_size,created_at,updated_at'
+      + ",(SELECT e.note FROM platform_client_document_request_events e"
+      + " WHERE e.client_id=platform_client_document_requests.client_id"
+      + " AND e.request_id=platform_client_document_requests.id"
+      + " AND e.status='correcao-solicitada'"
+      + ' ORDER BY e.created_at DESC,e.id DESC LIMIT 1) AS correction_note'
       + ' FROM platform_client_document_requests WHERE id=? AND client_id=?'
       + (department ? ' AND department=?' : ''),
       department ? [id,clientId,department] : [id,clientId]);
     if (!row) throw new ApiError(404,'DOCUMENT_REQUEST_NOT_FOUND','Solicitação não encontrada.');
-    return {item:rowView(row),history:await this.history(clientId,id)};
+    const [history,versions]=await Promise.all([this.history(clientId,id),this.versions(clientId,id)]);
+    return {item:rowView(row),history,versions};
   }
 
   async logEvent(connection, {clientId,id,actorType,kind,fromStatus=null,status=null,note=null}) {
@@ -160,6 +195,12 @@ export class ClientDocumentRequestStore {
   async updateStatus(clientId, id, status, actorId, verifyScope, department = null, note = null) {
     if (!STATES.has(status)) invalid('Selecione uma situação válida.');
     const safeNote=text(note,500,'a observação');
+    if(status==='correcao-solicitada' && !safeNote) {
+      invalid('Explique ao cliente por que o documento deve ser reenviado.');
+    }
+    if(status==='aguardando-aprovacao') {
+      invalid('O status Aguardando aprovação é definido automaticamente após o envio pelo cliente.');
+    }
     return this.platformStore.transaction(async connection => {
       await verifyScope(connection);
       const [[record]] = await connection.execute(
@@ -182,19 +223,54 @@ export class ClientDocumentRequestStore {
         'SELECT id,status FROM platform_client_document_requests WHERE id=? AND client_id=? FOR UPDATE',
         [id,clientId]);
       if (!request) throw new ApiError(404, 'DOCUMENT_REQUEST_NOT_FOUND', 'Solicitação não encontrada.');
-      if (request.status === 'concluido') throw new ApiError(409, 'DOCUMENT_REQUEST_CLOSED', 'Esta solicitação já foi concluída.');
+      if (!['pendente','correcao-solicitada'].includes(request.status)) {
+        throw new ApiError(409, 'DOCUMENT_REQUEST_NOT_ACCEPTING_FILES',
+          'A solicitação já está em análise ou concluída. Aguarde a conferência ou uma nova solicitação de correção.');
+      }
+      const [[latest]] = await connection.execute(
+        'SELECT COALESCE(MAX(version),0) AS latest FROM platform_client_document_request_files'
+        + ' WHERE client_id=? AND request_id=?', [clientId,id]);
+      let nextVersion=Number(latest?.latest)||0;
+      // Preserve the old blob when this request was created before versioning existed.
+      if(nextVersion===0){
+        const [legacy]=await connection.execute(
+          'INSERT INTO platform_client_document_request_files'
+          + ' (id,client_id,request_id,version,filename,file_size,content,created_at)'
+          + ' SELECT ?,client_id,id,1,response_filename,response_size,response_content,updated_at'
+          + ' FROM platform_client_document_requests'
+          + ' WHERE id=? AND client_id=? AND response_filename IS NOT NULL AND response_content IS NOT NULL',
+          [randomUUID(),id,clientId]);
+        if(Number(legacy?.affectedRows)>0)nextVersion=1;
+      }
+      nextVersion+=1;
+      await connection.execute(
+        'INSERT INTO platform_client_document_request_files'
+        + ' (id,client_id,request_id,version,filename,file_size,content,created_at)'
+        + ' VALUES (?,?,?,?,?,?,?,UTC_TIMESTAMP(3))',
+        [randomUUID(),clientId,id,nextVersion,attachment.name,attachment.size,attachment.data]);
+
       await connection.execute('UPDATE platform_client_document_requests SET status=?,response_filename=?,response_size=?,'
         + 'response_content=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND client_id=?',
-        ['enviado', attachment.name, attachment.size, attachment.data, id, clientId]);
+        ['aguardando-aprovacao', attachment.name, attachment.size, attachment.data, id, clientId]);
       await this.platformStore.insertAudit(connection, 'client.document-request.respond', clientId, clientId,
         { requestId:id, filename:attachment.name });
       await this.logEvent(connection,{clientId,id,actorType:'cliente',kind:'arquivo',
-        fromStatus:request.status,status:'enviado',note:null});
-      return { id, status:'enviado', responseFilename:attachment.name };
+        fromStatus:request.status,status:'aguardando-aprovacao',note:'Versão '+nextVersion});
+      return { id, status:'aguardando-aprovacao', responseFilename:attachment.name,version:nextVersion };
     });
   }
 
-  async getFile(clientId,id,department = null) {
+  async getFile(clientId,id,department = null,versionId = null) {
+    if(versionId) {
+      const [[version]] = await this.pool.execute(
+        'SELECT v.filename AS name,v.file_size AS size,v.content AS data'
+        + ' FROM platform_client_document_request_files v'
+        + ' JOIN platform_client_document_requests r ON r.id=v.request_id AND r.client_id=v.client_id'
+        + ' WHERE v.id=? AND v.request_id=? AND v.client_id=?'
+        + (department ? ' AND r.department=?' : ''),
+        [versionId,id,clientId,...(department ? [department] : [])]);
+      return version || null;
+    }
     const [[file]] = await this.pool.execute(
       'SELECT response_filename AS name,response_size AS size,response_content AS data'
       + ' FROM platform_client_document_requests WHERE id=? AND client_id=? AND response_filename IS NOT NULL'
