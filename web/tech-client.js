@@ -1,7 +1,7 @@
 import { companyGroups, fillGroupFilter, matchesCompanyGroup } from './company-groups.js';
 import { CLIENT_MODULES } from './client-modules.js';
 import { openClientAssistance } from './client-assist.js';
-import { CLIENT_PORTAL_LOGIN_PATH, clientPortalLoginUrl, clientAccessInvitation, clientAccessEmailHref } from './client-access-invite.js';
+import { CLIENT_PORTAL_LOGIN_PATH, clientPortalLoginUrl, clientAccessInvitation, clientAccessEmailHref, clientAccessWhatsAppHref, clientAccessReadiness } from './client-access-invite.js';
 import { withClientTimeout } from './client-network.js';
 
 const workModules = {guias:'Guias', financeiro:'Boletos e cobranças', documentos:'Documentação', requests:'Solicitações por setor'};
@@ -205,12 +205,18 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
     const mail=el('a','button button-quiet','Preparar e-mail de convite');
     const firstEmail=detail.contacts?.find(contact=>typeof contact.email==='string'&&contact.email.includes('@'))?.email||'';
     mail.href=clientAccessEmailHref({to:firstEmail,name:detail.name,username:detail.document,url:link});
+    const whatsapp=el('a','button button-quiet','Preparar WhatsApp');
+    whatsapp.href=clientAccessWhatsAppHref(link);
+    whatsapp.target='_blank';whatsapp.rel='noopener noreferrer';
+    whatsapp.title='Mensagem preparada, sem código de ativação. Revise antes de enviar.';
     const openLogin=el('a','button button-quiet','Abrir tela do cliente');
     openLogin.href=CLIENT_PORTAL_LOGIN_PATH;openLogin.target='_blank';openLogin.rel='noopener noreferrer';
     const copyStatus=statusMessage('');
-    inviteActions.append(copy,invitation,mail,openLogin);
+    inviteActions.append(copy,invitation,mail,whatsapp,openLogin);
     invitePanel.append(inviteActions,copyStatus);
-    access.append(state,invitePanel,assist,assistFeedback, action('Gerenciar acesso', async () => {
+    const readiness=el('section','tech-client-readiness');
+    readiness.setAttribute('aria-label','Checklist de acesso do cliente');
+    access.append(state,readiness,invitePanel,assist,assistFeedback, action('Gerenciar acesso', async () => {
       const opening = openAccess(detail);
       const dialog = document.getElementById('clientWizardDialog');
       if (dialog?.open) dialog.addEventListener('close', () => { if (active(ticket)) loadAccess(); }, {once:true});
@@ -218,8 +224,29 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
     }));
     function loadAccess() {
       lookup('/clients/'+encodeURIComponent(detail.id)+'/access')
-        .then(({access})=>{if (active(ticket)) state.textContent=accessStates[access.status] || 'Sem acesso';})
-        .catch(err=>{if (active(ticket)) state.textContent=err.message;});
+        .then(({access})=>{
+          if(!active(ticket))return;
+          state.textContent=accessStates[access.status] || 'Sem acesso';
+          const records=clientAccessReadiness(detail,access);
+          readiness.replaceChildren();
+          const heading=el('div','tech-client-readiness-head');
+          heading.append(el('strong','','Pronto para o aplicativo?'),
+            el('span','',records.filter(item=>!item.optional&&item.ready).length+'/3 essenciais'));
+          readiness.append(heading);
+          for(const entry of records){
+            const item=el('div','tech-client-readiness-item'+(entry.ready?' is-ready':''));
+            const symbol=el('i','bi bi-'+(entry.ready?'check-circle-fill':'exclamation-circle'));
+            symbol.setAttribute('aria-hidden','true');
+            item.append(symbol,el('span','',entry.label),el('small','',entry.detail));
+            readiness.append(item);
+          }
+        })
+        .catch(err=>{
+          if(active(ticket)){
+            state.textContent=err.message;
+            readiness.replaceChildren(el('p','tech-app-note','Não foi possível conferir a preparação do acesso.'));
+          }
+        });
     }
     loadAccess();
     const form = el('form','tech-modules');

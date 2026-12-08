@@ -1323,3 +1323,27 @@
 .tech-client-invite p{margin:0;line-height:1.6;}
 .tech-client-invite .tech-app-actions{display:flex;flex-wrap:wrap;gap:9px;}
 .tech-client-invite .tech-app-actions .button{white-space:normal;font-size:12px;}
+
+
+/* Verificação de prontidão do APP Cliente, dentro de Tecnologia. */
+.tech-client-readiness{
+  display:grid;gap:9px;padding:15px;
+  border:1px solid var(--portal-edge,var(--line));
+  border-radius:15px;
+  background:var(--portal-floor,var(--canvas));
+}
+.tech-client-readiness-head{
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+  font-size:13px;
+}
+.tech-client-readiness-head span{font-size:11px;color:var(--muted);}
+.tech-client-readiness-item{
+  display:grid;grid-template-columns:20px minmax(0,1fr);
+  gap:4px 8px;padding:10px;border-radius:11px;
+  background:var(--portal-surface,#fff);
+  border:1px solid var(--portal-edge,var(--line));
+}
+.tech-client-readiness-item .bi{grid-column:1;grid-row:1/3;color:var(--muted);}
+.tech-client-readiness-item.is-ready .bi{color:#26916d;}
+.tech-client-readiness-item span{font-weight:750;font-size:12px;color:var(--ink);}
+.tech-client-readiness-item small{grid-column:2;color:var(--muted);line-height:1.5;}

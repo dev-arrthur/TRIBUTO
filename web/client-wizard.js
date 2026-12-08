@@ -2,7 +2,7 @@ import { companyGroups, groupPicker } from './company-groups.js';
 import { CLIENT_REGIMES as regimes, formatCaepf, validCaepf } from './client-registration.js';
 import { CLIENT_MODULES } from './client-modules.js';
 import { openClientAssistance } from './client-assist.js';
-import { CLIENT_PORTAL_LOGIN_PATH, clientPortalLoginUrl, clientAccessInvitation, clientAccessEmailHref } from './client-access-invite.js';
+import { CLIENT_PORTAL_LOGIN_PATH, clientPortalLoginUrl, clientAccessInvitation, clientAccessEmailHref, clientAccessWhatsAppHref, clientAccessReadiness } from './client-access-invite.js';
 
 const states = new Map([
   ['AC', 'Acre'], ['AL', 'Alagoas'], ['AP', 'Amapá'], ['AM', 'Amazonas'], ['BA', 'Bahia'], ['CE', 'Ceará'],
@@ -978,6 +978,10 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
     const copyInvite=button(activationCode?'Copiar convite com código':'Copiar instruções',{glyph:'clipboard'});
     const emailLink=el('a','button button-quiet','Enviar convite por e-mail');
     emailLink.href=clientAccessEmailHref({to:email,name:client?.name||client?.nickname,username:login,url:portalUrl});
+    const whatsapp=el('a','button button-quiet','Preparar WhatsApp');
+    whatsapp.href=clientAccessWhatsAppHref(portalUrl);
+    whatsapp.target='_blank';whatsapp.rel='noopener noreferrer';
+    whatsapp.title='Abre mensagem para revisão; não inclui senhas nem códigos de acesso.';
     emailLink.setAttribute('title','Abre o e-mail para revisão e envio. O código de ativação não será incluído automaticamente.');
     const direct=el('a','button button-quiet','Abrir login do cliente');
     direct.href=CLIENT_PORTAL_LOGIN_PATH;
@@ -1000,9 +1004,36 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
       });
       void copyText(invitation);
     });
-    actions.append(copyLink,copyInvite,emailLink,direct);
+    actions.append(copyLink,copyInvite,emailLink,whatsapp,direct);
     const section=el('section','client-wizard-access-invite');
     section.append(title,help,url,actions,note);
+    refs.accessPanel.append(section);
+  }
+
+  function appendAccessReadiness(access) {
+    const entries=clientAccessReadiness(client,access);
+    const mandatory=entries.filter(entry=>!entry.optional);
+    const ready=mandatory.filter(entry=>entry.ready).length;
+    const section=el('section','client-wizard-readiness');
+    section.setAttribute('aria-label','Preparação do aplicativo');
+    const top=el('header','client-wizard-readiness-head');
+    top.append(el('h4','','Preparação do aplicativo'),
+      el('span','client-wizard-readiness-count',ready+' de '+mandatory.length+' etapas'));
+    const progress=el('progress','client-wizard-readiness-progress');
+    progress.max=mandatory.length;progress.value=ready;
+    progress.setAttribute('aria-label','Etapas essenciais concluídas');
+    section.append(top,progress);
+    const list=el('div','client-wizard-readiness-list');
+    for(const entry of entries){
+      const row=el('div','client-wizard-readiness-item'+(entry.ready?' is-ready':''));
+      const mark=el('i','bi bi-'+(entry.ready?'check-circle-fill':'circle'));
+      mark.setAttribute('aria-hidden','true');
+      const text=el('span');
+      text.append(el('strong','',entry.label+(entry.optional?' · opcional':'')),
+        el('small','',entry.detail));
+      row.append(mark,text);list.append(row);
+    }
+    section.append(list);
     refs.accessPanel.append(section);
   }
 
@@ -1055,6 +1086,7 @@ export function mountClientWizard({ request, modules = CLIENT_MODULES, onSaved, 
       controls.append(reset, revoke, cancelAction);
       refs.accessPanel.append(controls, message);
     }
+    appendAccessReadiness(access);
     appendAccessInvite(access,activationCode);
     if (isAdmin() && client?.active) {
       const assist = button('Visualizar como suporte (somente leitura)', { primary: true, glyph: 'eye' });
