@@ -1,64 +1,212 @@
 import { prepareClientDocument, CLIENT_DOCUMENT_MAX_BYTES } from './client-document-compression.js';
 const departments={sucesso:'Sucesso do Cliente',fiscal:'Fiscal',contabil:'Contábil',dp:'Departamento Pessoal'};
 const purposes={abertura:'Abertura',continuidade:'Continuidade',regularizacao:'Regularização'};
-const statusText={pendente:'Aguardando envio',enviado:'Arquivo enviado',recebido:'Recebido pela Maximum','em-analise':'Em análise',concluido:'Concluído'};
-const labelClass={concluido:'is-complete',enviado:'is-processing','em-analise':'is-processing'};
+const statusText={
+  pendente:'Aguardando envio',
+  enviado:'Enviado — aguardando conferência',
+  'aguardando-aprovacao':'Aguardando aprovação',
+  recebido:'Recebido pela Maximum',
+  'em-analise':'Em análise',
+  'correcao-solicitada':'Correção solicitada',
+  concluido:'Aprovado e concluído'
+};
+const labelClass={
+  concluido:'is-complete',
+  enviado:'is-processing',
+  'aguardando-aprovacao':'is-processing',
+  recebido:'is-processing',
+  'em-analise':'is-processing',
+  'correcao-solicitada':'is-correction'
+};
 function el(tag,text='',cls=''){const e=document.createElement(tag);e.textContent=text;e.className=cls;return e;}
 function icon(name){const e=el('i','','bi bi-'+name);e.setAttribute('aria-hidden','true');return e;}
-export function renderDocumentRequests(data,{request,assistMode=false,onUpdated}={}){
+function humanSize(bytes){return bytes >= 1024*1024 ?
+  (bytes/(1024*1024)).toFixed(2).replace('.',',')+' MB' :
+  Math.max(1,Math.round(bytes/1024))+' KB';}
+function clientRequestFileUrl(requestId,assistMode=false,versionId=null){
+  const base='/v1/client/document-requests/'+encodeURIComponent(requestId);
+  return base+(versionId?'/versions/'+encodeURIComponent(versionId)+'/arquivo':'/arquivo')
+    +(assistMode?'?assist=1':'');
+}
+const canUpload=status=>['pendente','correcao-solicitada'].includes(status);
+export function renderDocumentRequests(data,{
+  request,assistMode=false,onUpdated,expanded=false
+}={}){
   const wrap=el('section','','client-requests-section');
-  wrap.append(el('h2','Documentos solicitados pela Maximum','client-requests-heading'),
-    el('p','Acompanhe pedidos de Sucesso do Cliente, Fiscal, Contábil e Departamento Pessoal para abertura, regularização ou continuidade dos seus serviços.','client-requests-intro'));
+  if(!expanded)wrap.append(
+    el('h2','Documentos solicitados pela Maximum','client-requests-heading'),
+    el('p','Selecione uma solicitação para consultar os detalhes e encaminhar a documentação.','client-requests-intro')
+  );
   const list=el('div','','client-document-requests');
   const records=Array.isArray(data?.items)?data.items:[];
-  if(!records.length)list.append(el('p','Nenhum pedido de documentos foi registrado pela Maximum até o momento.','client-feed-message'));
-  for(const item of records){
-    const card=el('article','','client-request-card');
+  if(!records.length)list.append(el('p','Nenhuma solicitação de documentação encontrada.','client-feed-message'));
+  const detailDialog=!expanded?el('dialog','','client-request-detail-dialog'):null;
+  let openVersion=0;
+  const closeDetail=()=>{
+    ++openVersion;
+    if(detailDialog?.open && typeof detailDialog.close==='function')detailDialog.close();
+  };
+  if(detailDialog){
+    detailDialog.setAttribute('aria-label','Detalhes da solicitação');
+    detailDialog.addEventListener('click',event=>{
+      if(event.target===detailDialog)closeDetail();
+    });
+    detailDialog.addEventListener('close',()=>{openVersion++;});
+  }
+  function renderHistory(detail) {
+    const records=Array.isArray(detail?.versions)?detail.versions:[];
+    const section=el('section','','client-request-versions');
+    section.append(el('h4','Histórico de arquivos enviados'));
+    if(!records.length){
+      section.append(el('p','Os arquivos anteriores aparecerão aqui quando houver novos envios.'));
+      return section;
+    }
+    const ul=el('ul');
+    for(const file of records){
+      const li=el('li');
+      const text=el('span','Versão '+file.version+' · '+file.name
+        +(file.size?' · '+humanSize(file.size):''));
+      const anchor=el('a','Baixar','client-file-download');
+      anchor.href=clientRequestFileUrl(detail.item.id,assistMode,file.id);
+      li.append(text,anchor);ul.append(li);
+    }
+    section.append(ul);
+    return section;
+  }
+  function makeCard(item,full=false,detail=null){
+    const card=el('article','','client-request-card'+(full?' is-detail':''));
     const meta=el('div','','client-request-meta');
-    const sector=el('span',departments[item.department]||'Maximum','client-request-sector');sector.prepend(icon('buildings'));
+    const sector=el('span',departments[item.department]||'Maximum','client-request-sector');
+    sector.prepend(icon('buildings'));
     meta.append(sector,el('span',purposes[item.purpose]||'Continuidade','client-request-purpose'));
-    card.append(meta,el('h3',item.title));
+    card.append(meta);
+    if(!full){
+      const title=el('button',item.title||'Documento solicitado','client-request-title-action');
+      title.type='button';title.prepend(icon('file-earmark-text'));
+      title.addEventListener('click',()=>void openDetail(item));
+      card.append(title);
+    }else{
+      card.append(el('h3',item.title||'Documento solicitado'));
+    }
     if(item.description)card.append(el('p',item.description));
+    if(item.status==='correcao-solicitada'){
+      const reason=el('div','','client-request-correction');
+      reason.append(icon('exclamation-circle-fill'),
+        el('span',(item.correctionNote||'A Maximum solicitou uma nova versão deste documento.')));
+      card.append(reason);
+    }
     const details=el('div','','client-request-card-details');
-    const state=el('span',statusText[item.status]||item.status||'Pendente','client-request-status '+(labelClass[item.status]||''));
-    details.append(state);
+    details.append(el('span',statusText[item.status]||item.status||'Aguardando envio',
+      'client-request-status '+(labelClass[item.status]||'')));
     if(item.dueDate)details.append(el('span','Prazo: '+item.dueDate.split('-').reverse().join('/')));
     if(item.responseFilename){
-      const link=el('a','Baixar arquivo enviado: '+item.responseFilename,'client-file-download');
-      link.href='/v1/client/document-requests/'+encodeURIComponent(item.id)+'/arquivo'+(assistMode?'?assist=1':'');
-      details.append(link);
+      const file=el('a','Baixar arquivo enviado','client-file-download');
+      file.href=clientRequestFileUrl(item.id,assistMode);
+      details.append(file);
     }
     card.append(details);
-    if(item.status!=='concluido'&&!assistMode){
-      const form=el('form','','client-request-upload');
-      const input=el('input');input.type='file';input.required=true;
-      input.accept='.pdf,.docx,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp';
-      input.setAttribute('aria-label','Documento para '+(item.title||'esta solicitação'));
-      const submit=el('button',item.responseFilename?'Enviar nova versão':'Enviar documento');submit.type='submit';
-      const feedback=el('p','','client-request-upload-status');feedback.setAttribute('role','status');
-      form.append(input,submit,feedback);
-      form.addEventListener('submit',async event=>{
-        event.preventDefault();
-        const file=input.files?.[0];
-        if(!file||!file.size||file.size>CLIENT_DOCUMENT_MAX_BYTES){feedback.textContent='Escolha um arquivo com até 12 MB.';return;}
-        submit.disabled=true;feedback.textContent='Enviando documento…';
-        try{
-          const prepared=await prepareClientDocument(file,{onProgress:text=>feedback.textContent=text});
-          feedback.textContent='Enviando documento…';
-          await request('document-requests/'+encodeURIComponent(item.id)+'/respond',{file:prepared.file});
-          feedback.textContent=prepared.notice+' Documento enviado com sucesso. Atualizando…';
-          if(typeof onUpdated==='function')await onUpdated();
-        }catch(error){feedback.textContent=error.message||'Falha ao enviar documento.';}
-        finally{submit.disabled=false;}
-      });
-      card.append(form);
+    if(!full){
+      const actions=el('div','','client-request-card-actions');
+      const open=el('button',canUpload(item.status)
+        ? item.status==='correcao-solicitada'?'Abrir e corrigir documento':'Abrir e enviar documento'
+        : 'Abrir solicitação','client-request-open');
+      open.type='button';open.prepend(icon('box-arrow-up-right'));
+      open.addEventListener('click',()=>void openDetail(item));
+      actions.append(open);card.append(actions);
+    }else{
+      if(canUpload(item.status) && !assistMode){
+        const form=el('form','','client-request-upload');
+        const input=el('input');
+        input.type='file';input.required=true;
+        input.accept='.pdf,.docx,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp';
+        input.setAttribute('aria-label','Selecionar arquivo para '+(item.title||'esta solicitação'));
+        const picker=el('label','','client-request-file-picker');
+        picker.append(icon('cloud-arrow-up'),el('strong','Selecionar arquivo'),el('small','PDF, Word, Excel, CSV, TXT ou imagem • até 12 MB'));
+        picker.append(input);
+        const selected=el('p','Nenhum arquivo selecionado.','client-request-file-selected');
+        const setFile=(file)=>{
+          selected.textContent=file
+            ? 'Selecionado: '+file.name+' ('+humanSize(file.size)+')'
+            : 'Nenhum arquivo selecionado.';
+        };
+        input.addEventListener('change',()=>setFile(input.files?.[0]));
+        picker.addEventListener('dragover',e=>{e.preventDefault();picker.classList.add('is-drag-over');});
+        picker.addEventListener('dragleave',()=>picker.classList.remove('is-drag-over'));
+        picker.addEventListener('drop',e=>{
+          e.preventDefault();picker.classList.remove('is-drag-over');
+          if(e.dataTransfer?.files?.length){
+            try{input.files=e.dataTransfer.files;}catch{ /* seleção por clique disponível */ }
+            setFile(input.files?.[0]);
+          }
+        });
+        const submit=el('button',item.status==='correcao-solicitada'
+          ? 'Enviar versão corrigida':'Encaminhar para aprovação');
+        submit.type='submit';submit.prepend(icon('send'));
+        const feedback=el('p','','client-request-upload-status');
+        feedback.setAttribute('role','status');
+        form.append(picker,selected,submit,feedback);
+        form.addEventListener('submit',async event=>{
+          event.preventDefault();if(submit.disabled)return;
+          const file=input.files?.[0];
+          if(!file||!file.size||file.size>CLIENT_DOCUMENT_MAX_BYTES){
+            feedback.textContent='Escolha um arquivo com até 12 MB.';return;
+          }
+          submit.disabled=true;
+          feedback.textContent='Preparando o arquivo…';
+          try{
+            const prepared=await prepareClientDocument(file,{onProgress:text=>feedback.textContent=text});
+            feedback.textContent='Enviando documento com segurança…';
+            const saved=await request('document-requests/'+encodeURIComponent(item.id)+'/respond',{file:prepared.file});
+            if(saved.status!=='aguardando-aprovacao')throw Error('A resposta não confirmou o recebimento. Consulte o andamento antes de tentar novamente.');
+            feedback.textContent='Documento enviado! Situação: Aguardando aprovação da Maximum.';
+            form.replaceChildren(el('p','Documento enviado com sucesso. Agora está aguardando aprovação.','client-request-success'));
+            await onUpdated?.();
+          }catch(error){feedback.textContent=error.message||'Não foi possível enviar o arquivo. Tente novamente.';}
+          finally{submit.disabled=false;}
+        });
+        card.append(form);
+      }else if(item.status==='aguardando-aprovacao'||item.status==='enviado'){
+        card.append(el('p','Arquivo enviado! A Maximum está conferindo a documentação. Aguarde a aprovação ou um pedido de correção.','client-request-step-message'));
+      }else if(item.status==='concluido'){
+        card.append(el('p','Documento aprovado e solicitação concluída.','client-request-step-message'));
+      }else if(!assistMode){
+        card.append(el('p','Este documento está sendo analisado. Caso seja necessário corrigir algo, a Maximum solicitará uma nova versão.','client-request-step-message'));
+      }
+      if(detail?.versions)card.append(renderHistory(detail));
     }
-    list.append(card);
+    return card;
   }
+  async function openDetail(item){
+    if(expanded||!detailDialog)return;
+    const serial=++openVersion;
+    detailDialog.replaceChildren();
+    const heading=el('header','','client-request-detail-header');
+    heading.append(el('h2',item.title||'Documentação solicitada'));
+    const close=el('button','Fechar','client-request-close');close.type='button';
+    close.addEventListener('click',closeDetail);
+    heading.append(close);
+    const slot=el('div','','client-request-detail-content');
+    slot.append(el('p','Carregando detalhes da solicitação…','client-feed-message'));
+    detailDialog.append(heading,slot);
+    if(typeof detailDialog.showModal==='function'&&!detailDialog.open)detailDialog.showModal();
+    try{
+      const detail=await request('document-requests/'+encodeURIComponent(item.id));
+      if(serial!==openVersion || !detailDialog.open)return;
+      if(!detail?.item)throw Error('A solicitação não pôde ser localizada.');
+      slot.replaceChildren(makeCard(detail.item,true,detail));
+    }catch(error){
+      if(serial!==openVersion || !detailDialog.open)return;
+      const message=el('p',error.message||'Não foi possível carregar a solicitação.','client-feed-message');
+      const retry=el('button','Tentar novamente','client-request-open');retry.type='button';
+      retry.addEventListener('click',()=>void openDetail(item));
+      slot.replaceChildren(message,retry);
+    }
+  }
+  for(const item of records)list.append(makeCard(item,expanded,expanded?data:null));
   wrap.append(list);
+  if(detailDialog)wrap.append(detailDialog);
   return wrap;
 }
-
 
 // O alerta utiliza somente pedidos publicados e visíveis na sessão autenticada.
 export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,description,
@@ -86,12 +234,12 @@ export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,des
   }
   async function openRequest(item){
     if(!item||inactive)return;
-    remember(item.id);
+    remember(item.id+':'+item.status+':'+(item.updatedAt||item.createdAt||''));
     title.textContent=item.title||'Documento solicitado';
     subtitle.textContent=(departments[item.department]||'Maximum Contábil')
       +(item.dueDate?' · Prazo '+item.dueDate.split('-').reverse().join('/'):'');
     body.replaceChildren(renderDocumentRequests({items:[item]},{
-      request,assistMode:assisted,onUpdated:async()=>{
+      request,assistMode:assisted,expanded:true,onUpdated:async()=>{
         pending=pending.filter(row=>row.id!==item.id);
         render();close();await onUploaded?.();
       }
@@ -104,8 +252,10 @@ export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,des
     banner.hidden=pending.length===0;
     if(!pending.length)return;
     banner.querySelector('#clientDocumentAlertTitle').textContent=pending.length===1
-      ? pending[0].title : pending.length+' documentos aguardando envio';
-    description.textContent='A Maximum solicitou documentação para sua empresa. Abra o aviso para encaminhar os arquivos.';
+      ? (pending[0].status==='correcao-solicitada'?'Correção: ':'')+pending[0].title : pending.length+' documentos aguardando envio';
+    description.textContent=pending.some(item=>item.status==='correcao-solicitada')
+      ? 'Uma solicitação precisa de correção. Abra o pedido para conferir o motivo e reenviar.'
+      : 'A Maximum solicitou documentação para sua empresa. Abra o aviso para encaminhar os arquivos.';
     openButton.textContent=assisted?'Ver solicitação':'Enviar documentação';
   }
   openButton.addEventListener('click',()=>void openRequest(pending[0]));
@@ -117,11 +267,12 @@ export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,des
       const changed=company!==id;
       company=id;assisted=Boolean(options.assistMode);
       pending=Array.isArray(data?.items)?data.items.filter(item=>
-        item?.status==='pendente'&&typeof item.id==='string'):[];
+        ['pendente','correcao-solicitada'].includes(item?.status)&&typeof item.id==='string'):[];
       if(changed&&dialog.open)close();
       render();
       const acknowledged=new Set(seen());
-      const fresh=pending.find(item=>!acknowledged.has(item.id));
+      const fresh=pending.find(item=>!acknowledged.has(item.id+':'+item.status+':'+(item.updatedAt||item.createdAt||'')));
+      
       if(fresh&&!assisted)void openRequest(fresh);
     },
     hide(){pending=[];company=null;banner.hidden=true;close();},
