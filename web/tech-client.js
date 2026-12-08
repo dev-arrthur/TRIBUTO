@@ -183,7 +183,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
     invitePanel.append(el('h3','','Enviar acesso ao cliente'));
     invitePanel.append(el('p','tech-app-note','O link abre o login normal do aplicativo. Se for o primeiro acesso, gere o código na ficha da empresa e entregue-o ao cliente.'));
     const link=clientPortalLoginUrl(window.location.origin);
-    const actions=el('div','tech-app-actions');
+    const inviteActions=el('div','tech-app-actions');
     const copy=action('Copiar link de acesso',async()=>{
       try{
         await navigator.clipboard.writeText(link);
@@ -208,8 +208,8 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
     const openLogin=el('a','button button-quiet','Abrir tela do cliente');
     openLogin.href=CLIENT_PORTAL_LOGIN_PATH;openLogin.target='_blank';openLogin.rel='noopener noreferrer';
     const copyStatus=statusMessage('');
-    actions.append(copy,invitation,mail,openLogin);
-    invitePanel.append(actions,copyStatus);
+    inviteActions.append(copy,invitation,mail,openLogin);
+    invitePanel.append(inviteActions,copyStatus);
     access.append(state,invitePanel,assist,assistFeedback, action('Gerenciar acesso', async () => {
       const opening = openAccess(detail);
       const dialog = document.getElementById('clientWizardDialog');
