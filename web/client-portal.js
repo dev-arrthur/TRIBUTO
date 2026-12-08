@@ -1,7 +1,7 @@
 import { hydrateClientFeed, closeClientStories } from './client-feed-ui.js';
 import { fetchClientJson } from './client-network.js';
 import { renderClientBilling } from './client-billing.js';
-import { renderDocumentRequests } from './client-document-requests.js';
+import { renderDocumentRequests, mountClientDocumentAlerts } from './client-document-requests.js';
 import { prepareClientDocument, CLIENT_DOCUMENT_MAX_BYTES } from './client-document-compression.js';
 import { bottomNavigationModules, clientProfileInitials, dockIndicatorGeometry } from './client-navigation.js';
 import { openClientAssistance } from './client-assist.js';
@@ -49,6 +49,25 @@ async function request(path, body) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
+
+const documentAlerts=mountClientDocumentAlerts({
+  banner:$('clientDocumentAlert'),
+  dialog:$('clientDocumentRequestDialog'),
+  body:$('clientDocumentRequestDialogBody'),
+  title:$('clientDocumentRequestDialogTitle'),
+  subtitle:$('clientDocumentRequestDialogSubtitle'),
+  description:$('clientDocumentAlertDescription'),
+  openButton:$('clientDocumentAlertOpen'),
+  closeButton:$('clientDocumentRequestDialogClose'),
+  request,
+  onUploaded:async()=>{
+    if(view!=='account')return;
+    await loadNotifications();
+    const docs=session?.modules?.find(item=>item.id==='documentos');
+    if(docs && location.hash==='#modulo-documentos')
+      await openModule(docs,1,false,'Documento enviado com sucesso.');
+  },
+});
 
 async function requestPlatform(path, { method = 'GET', body } = {}) {
   return fetchClientJson('/v1/platform' + path, {
@@ -160,6 +179,7 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   $('clientModuleData').replaceChildren();
   closeHeaderPopovers();
   if (!isActive) {
+    documentAlerts.hide();
     closeClientStories();
     notificationVersion++;
     notificationItems = [];
@@ -444,9 +464,22 @@ async function loadNotifications() {
   await Promise.all(tasks);
   if (version !== notificationVersion || view !== 'account' || session?.client?.id !== companyId) return;
   notificationItems = buildClientNotifications(loaded, todayInSaoPaulo());
+  if(allowed.has('documentos')&&loaded.requests){
+    documentAlerts.update(loaded.requests,companyId,{assistMode:Boolean(session?.assisted)});
+  } else if(!allowed.has('documentos'))documentAlerts.hide();
   notificationErrors = errors.length > 0;
   renderNotifications();
 }
+
+// Confere avisos periodicamente apenas enquanto o portal está aberto e visível.
+setInterval(()=>{
+  if(view==='account'&&!document.hidden&&session?.modules?.some(m=>m.id==='documentos'))
+    void loadNotifications();
+},60000);
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&view==='account'&&session?.modules?.some(m=>m.id==='documentos'))
+    void loadNotifications();
+});
 
 $('clientQuickTrigger').addEventListener('click', () => {
   const menu = $('clientQuickMenu');
@@ -840,7 +873,10 @@ async function openModule(module, page, focus, notice = '') {
     const blocks = renderModule(module, data);
     if (module.id === 'documentos') {
       const requestSection = renderDocumentRequests(requestData?.error ? { items: [] } : requestData,
-        { request, assistMode, onUpdated: () => openModule(module, page, false, 'Documento enviado com sucesso.') });
+        { request, assistMode, onUpdated: async () => {
+          await openModule(module,page,false,'Documento enviado com sucesso.');
+          await loadNotifications();
+        } });
       if (requestData?.error) requestSection.prepend(element('p',
         'Não foi possível consultar os pedidos de documentos: ' + requestData.error.message, 'client-feed-message'));
       blocks.unshift(requestSection);

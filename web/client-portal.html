@@ -258,6 +258,18 @@
             </div>
           </div>
         </header>
+        <aside id="clientDocumentAlert" class="client-document-banner" role="status" aria-live="polite" hidden>
+          <div class="client-document-banner-icon"><i class="bi bi-file-earmark-check" aria-hidden="true"></i></div>
+          <div class="client-document-banner-copy">
+            <span>NOVA SOLICITAÇÃO DA MAXIMUM</span>
+            <strong id="clientDocumentAlertTitle">Documentação solicitada</strong>
+            <small id="clientDocumentAlertDescription"></small>
+          </div>
+          <div class="client-document-banner-actions">
+            <button id="clientDocumentAlertOpen" type="button">Enviar documentação</button>
+            <a href="#modulo-documentos">Ver todos</a>
+          </div>
+        </aside>
         <section id="atualizacoes" class="client-stories-strip" aria-labelledby="clientStoriesHeading" hidden>
           <div class="client-stories-topline">
             <div class="client-stories-title"><span class="client-story-kicker">MAXIMUM INFORMA</span><h2 id="clientStoriesHeading">Atualizações <span class="client-story-live" aria-hidden="true"></span></h2></div>
@@ -354,6 +366,16 @@
           </button>
         </div>
         <div id="clientMoreLinks" class="client-more-links"></div>
+      </dialog>
+      <dialog id="clientDocumentRequestDialog" class="client-document-dialog" aria-labelledby="clientDocumentRequestDialogTitle">
+        <header class="client-document-dialog-heading">
+          <div><span>MAXIMUM CONTÁBIL · DOCUMENTOS</span>
+            <h2 id="clientDocumentRequestDialogTitle">Documentação solicitada</h2>
+            <p id="clientDocumentRequestDialogSubtitle">Envie o arquivo de forma segura.</p>
+          </div>
+          <button id="clientDocumentRequestDialogClose" type="button" aria-label="Fechar aviso"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+        </header>
+        <div id="clientDocumentRequestDialogBody" class="client-document-dialog-body"></div>
       </dialog>
       <dialog id="clientStoryDialog" class="client-story-dialog" aria-label="Visualizador de notícias">
         <article id="clientStoryCanvas" class="client-story-canvas" tabindex="-1">

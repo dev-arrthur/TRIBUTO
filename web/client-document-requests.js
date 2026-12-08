@@ -58,3 +58,68 @@ export function renderDocumentRequests(data,{request,assistMode=false,onUpdated}
   wrap.append(list);
   return wrap;
 }
+
+
+// O alerta utiliza somente pedidos publicados e visíveis na sessão autenticada.
+export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,description,
+  openButton,closeButton,request,onUploaded}={}) {
+  let company=null,assisted=false,pending=[],inactive=false;
+  const key=()=> 'maximum:client:requests:notice:v1:'+company;
+  function seen(){
+    try {const records=JSON.parse(localStorage.getItem(key())||'[]');
+      return Array.isArray(records)?records.filter(id=>typeof id==='string').slice(-100):[];}
+    catch{return [];}
+  }
+  function remember(id){
+    if(!company||assisted)return;
+    try{localStorage.setItem(key(),JSON.stringify([...new Set([...seen(),id])].slice(-100)));}
+    catch{/* Sem armazenamento, o envio continua funcionando. */}
+  }
+  function close(){
+    if(typeof dialog.close==='function'&&dialog.open)dialog.close();
+    else dialog.hidden=true;
+  }
+  async function openRequest(item){
+    if(!item||inactive)return;
+    remember(item.id);
+    title.textContent=item.title||'Documento solicitado';
+    subtitle.textContent=(departments[item.department]||'Maximum Contábil')
+      +(item.dueDate?' · Prazo '+item.dueDate.split('-').reverse().join('/'):'');
+    body.replaceChildren(renderDocumentRequests({items:[item]},{
+      request,assistMode:assisted,onUpdated:async()=>{
+        pending=pending.filter(row=>row.id!==item.id);
+        render();close();await onUploaded?.();
+      }
+    }));
+    dialog.hidden=false;
+    if(typeof dialog.showModal==='function'&&!dialog.open)dialog.showModal();
+  }
+  function render(){
+    if(inactive)return;
+    banner.hidden=pending.length===0;
+    if(!pending.length)return;
+    banner.querySelector('#clientDocumentAlertTitle').textContent=pending.length===1
+      ? pending[0].title : pending.length+' documentos aguardando envio';
+    description.textContent='A Maximum solicitou documentação para sua empresa. Abra o aviso para encaminhar os arquivos.';
+    openButton.textContent=assisted?'Ver solicitação':'Enviar documentação';
+  }
+  openButton.addEventListener('click',()=>void openRequest(pending[0]));
+  closeButton.addEventListener('click',close);
+  dialog.addEventListener('cancel',()=>{dialog.hidden=true;});
+  return {
+    update(data,id,options={}){
+      if(inactive)return;
+      const changed=company!==id;
+      company=id;assisted=Boolean(options.assistMode);
+      pending=Array.isArray(data?.items)?data.items.filter(item=>
+        item?.status==='pendente'&&typeof item.id==='string'):[];
+      if(changed&&dialog.open)close();
+      render();
+      const acknowledged=new Set(seen());
+      const fresh=pending.find(item=>!acknowledged.has(item.id));
+      if(fresh&&!assisted)void openRequest(fresh);
+    },
+    hide(){pending=[];company=null;banner.hidden=true;close();},
+    dispose(){this.hide();inactive=true;}
+  };
+}

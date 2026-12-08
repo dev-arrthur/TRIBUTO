@@ -180,7 +180,7 @@ export async function serveStatic(req, res, pathname) {
       'x-content-type-options': 'nosniff',
       'x-frame-options': 'DENY',
       'referrer-policy': asset[0] === 'dossier-public.html' ? 'no-referrer' : 'same-origin',
-      'content-security-policy': `default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self'; img-src ${images}; connect-src 'self'; frame-src ${asset[0] === 'client-portal.html' ? "'none'" : 'https://www.google.com'}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
+      'content-security-policy': `default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self'; img-src ${images}; connect-src 'self'; frame-src ${asset[0] === 'client-portal.html' ? "'none'" : "'self' https://www.google.com"}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`
     });
     res.end(req.method === 'HEAD' ? undefined : data);
   } catch (error) {
