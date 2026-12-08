@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises';
 const colors = ['wine', 'plum', 'ocean'];
 
 function ruleBody(stylesheet, selector) {
-  const start = stylesheet.indexOf(selector + ' {');
+  // A folha traz regras legadas no início; a última declaração determina a paleta final.
+  const start = stylesheet.lastIndexOf(selector + ' {');
   assert.notEqual(start, -1, 'Regra CSS não encontrada: ' + selector);
   const open = stylesheet.indexOf('{', start);
   const close = stylesheet.indexOf('}', open);
