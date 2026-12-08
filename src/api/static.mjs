@@ -75,6 +75,7 @@ const ALLOWED = new Map([
   ...MODULES.map(({ id }) => [`/setor/${id}`, ['index.html', 'text/html; charset=utf-8']]),
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/customer-success.js', ['customer-success.js', 'text/javascript; charset=utf-8']],
+  ['/customer-success-clients.js', ['customer-success-clients.js', 'text/javascript; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/user-wizard.js', ['user-wizard.js', 'text/javascript; charset=utf-8']],
   ['/user-badges.js', ['user-badges.js', 'text/javascript; charset=utf-8']],
