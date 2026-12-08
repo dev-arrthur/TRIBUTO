@@ -1313,3 +1313,13 @@
   .client-story-cta{min-height:40px;padding:10px 13px;font-size:11px;}
 }
 @media(prefers-reduced-motion:reduce){.client-story-cta{transition:none!important;}.client-story-cta:hover{transform:none;}}
+
+
+/* Tecnologia • acesso ao APP Cliente sem confundir login e suporte. */
+.tech-client-invite{display:grid;gap:11px;padding:16px;margin:14px 0;
+  border-radius:15px;border:1px solid var(--portal-edge,var(--line));
+  background:var(--portal-floor,var(--canvas));}
+.tech-client-invite h3{margin:0;color:var(--ink);font-size:14px;}
+.tech-client-invite p{margin:0;line-height:1.6;}
+.tech-client-invite .tech-app-actions{display:flex;flex-wrap:wrap;gap:9px;}
+.tech-client-invite .tech-app-actions .button{white-space:normal;font-size:12px;}

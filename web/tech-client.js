@@ -1,6 +1,7 @@
 import { companyGroups, fillGroupFilter, matchesCompanyGroup } from './company-groups.js';
 import { CLIENT_MODULES } from './client-modules.js';
 import { openClientAssistance } from './client-assist.js';
+import { CLIENT_PORTAL_LOGIN_PATH, clientPortalLoginUrl, clientAccessInvitation, clientAccessEmailHref } from './client-access-invite.js';
 import { withClientTimeout } from './client-network.js';
 
 const workModules = {guias:'Guias', financeiro:'Boletos e cobranças', documentos:'Documentação', requests:'Solicitações por setor'};
@@ -55,8 +56,9 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
   const shell = el('section','tech-app');
   const heading = el('header','tech-app-head');
   heading.append(el(clientId ? 'h2' : 'h1','','APP Cliente'));
-  const portal = el('a','button button-quiet','Escolher cliente para acessar');
-  portal.href = '/cliente';
+  const portal = el('a','button button-quiet','Abrir login do cliente');
+  portal.href = CLIENT_PORTAL_LOGIN_PATH;
+  portal.target='_blank';portal.rel='noopener noreferrer';
   heading.append(portal);
   const grid = el('div','tech-app-grid');
   const directory = el('aside','tech-app-directory');
@@ -162,7 +164,7 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
   function drawAccess(panel,ticket) {
     const access = el('div','tech-access-status');
     const state = statusMessage('Consultando acesso…');
-    const assist = action('Entrar no painel deste cliente', async () => {
+    const assist = action('Visualizar como suporte (leitura)', async () => {
       if (assist.disabled) return;
       assist.disabled = true;
       assistFeedback.textContent = 'Abrindo painel do cliente…';
@@ -177,7 +179,38 @@ export function mountTechClientApp(root, {request, openAccess, clientId, onModul
     const assistFeedback = statusMessage(detail.active
       ? 'Acesso imediato, sem senha do cliente. Apenas leitura por 15 minutos.'
       : 'Ative a empresa antes de iniciar o acesso assistido.');
-    access.append(state, assist, assistFeedback, action('Gerenciar acesso', async () => {
+    const invitePanel=el('section','tech-client-invite');
+    invitePanel.append(el('h3','','Enviar acesso ao cliente'));
+    invitePanel.append(el('p','tech-app-note','O link abre o login normal do aplicativo. Se for o primeiro acesso, gere o código na ficha da empresa e entregue-o ao cliente.'));
+    const link=clientPortalLoginUrl(window.location.origin);
+    const actions=el('div','tech-app-actions');
+    const copy=action('Copiar link de acesso',async()=>{
+      try{
+        await navigator.clipboard.writeText(link);
+        copyStatus.textContent='Link copiado. O cliente precisará da própria senha ou código de ativação.';
+      }catch(error){
+        copyStatus.textContent='Não foi possível copiar automaticamente. Abra o login para copiar o endereço.';
+      }
+    });
+    const invitation=action('Copiar mensagem pronta',async()=>{
+      try{
+        await navigator.clipboard.writeText(clientAccessInvitation({
+          name:detail.name,username:detail.document,url:link,
+        }));
+        copyStatus.textContent='Mensagem copiada para compartilhar com o cliente.';
+      }catch{
+        copyStatus.textContent='Não foi possível copiar a mensagem. Use a aba Gerenciar acesso.';
+      }
+    });
+    const mail=el('a','button button-quiet','Preparar e-mail de convite');
+    const firstEmail=detail.contacts?.find(contact=>typeof contact.email==='string'&&contact.email.includes('@'))?.email||'';
+    mail.href=clientAccessEmailHref({to:firstEmail,name:detail.name,username:detail.document,url:link});
+    const openLogin=el('a','button button-quiet','Abrir tela do cliente');
+    openLogin.href=CLIENT_PORTAL_LOGIN_PATH;openLogin.target='_blank';openLogin.rel='noopener noreferrer';
+    const copyStatus=statusMessage('');
+    actions.append(copy,invitation,mail,openLogin);
+    invitePanel.append(actions,copyStatus);
+    access.append(state,invitePanel,assist,assistFeedback, action('Gerenciar acesso', async () => {
       const opening = openAccess(detail);
       const dialog = document.getElementById('clientWizardDialog');
       if (dialog?.open) dialog.addEventListener('close', () => { if (active(ticket)) loadAccess(); }, {once:true});

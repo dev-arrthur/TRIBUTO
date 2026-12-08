@@ -410,3 +410,32 @@
 .company-import-issues ul { max-height: 200px; overflow: auto; padding-left: 22px; font-size: 13px; }
 .company-import-source { padding: 14px; margin: 12px 0; }
 .company-import-source .client-wizard-record { margin-top: 12px; }
+
+
+/* Convite seguro dentro de Cadastro de Empresas → Dados de acesso. */
+.client-wizard-access-invite {
+  display:grid;gap:12px;margin:18px 0 12px;
+  padding:18px;border-radius:16px;
+  border:1px solid var(--portal-edge,var(--line));
+  background:var(--portal-floor,var(--canvas));
+}
+.client-wizard-access-invite > h4{margin:0;font-size:15px;color:var(--ink);}
+.client-wizard-access-invite > p{margin:0;line-height:1.6;}
+.client-wizard-access-invite .client-wizard-invite-link{
+  display:block;width:100%;min-width:0;padding:12px;
+  border:1px solid var(--portal-edge,var(--line));border-radius:11px;
+  background:var(--portal-surface,var(--white));color:var(--ink);
+  font:inherit;font-size:12px;overflow-wrap:anywhere;
+}
+.client-wizard-access-invite-actions{display:flex;align-items:center;flex-wrap:wrap;gap:9px;}
+.client-wizard-access-invite-actions .button{flex:0 1 auto;min-height:38px;white-space:normal;}
+.client-wizard-access-invite .client-wizard-invite-manual{
+  width:100%;min-height:95px;resize:vertical;
+  border-radius:10px;padding:12px;
+  border:1px solid var(--portal-edge,var(--line));
+  background:var(--portal-surface,var(--white));color:var(--ink);
+}
+@media(max-width:620px){
+  .client-wizard-access-invite{padding:14px;}
+  .client-wizard-access-invite-actions .button{flex:1 1 160px;}
+}

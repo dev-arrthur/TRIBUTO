@@ -28,6 +28,7 @@ const ALLOWED = new Map([
   ['/cliente', ['client-portal.html', 'text/html; charset=utf-8']],
   ['/cliente/', ['client-portal.html', 'text/html; charset=utf-8']],
   ['/client-portal.js', ['client-portal.js', 'text/javascript; charset=utf-8']],
+  ['/client-access-invite.js', ['client-access-invite.js', 'text/javascript; charset=utf-8']],
   ['/client-theme-init.js', ['client-theme-init.js', 'text/javascript; charset=utf-8']],
   ['/client-theme.js', ['client-theme.js', 'text/javascript; charset=utf-8']],
   ['/client-navbar.js', ['client-navbar.js', 'text/javascript; charset=utf-8']],
