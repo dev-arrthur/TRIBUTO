@@ -37,7 +37,7 @@ export function closeClientStories() { storyController?.close(); }
 
 // Widgets independentes: o erro ou a lentidão de um endpoint jamais bloqueia os demais.
 // Todos os acessos ao servidor são limitados em tempo pelo client-network.js.
-export async function hydrateClientFeed({ modules, request, isCurrent, clientId, assisted = false }) {
+export async function hydrateClientFeed({ modules, request, isCurrent, clientId, assisted = false, onRequestOpen } = {}) {
   const allowed = new Set((modules || []).map(module => module.id));
   const grants = [...allowed];
   const loaded = {};
@@ -159,14 +159,27 @@ export async function hydrateClientFeed({ modules, request, isCurrent, clientId,
       const pending = activeDocumentRequests(data).slice(0, 3);
       if (!pending.length) { empty(requests, 'Nenhum documento pendente.'); return; }
       for (const item of pending) {
-        const link = node('a','client-rail-item');
-        link.href = '#modulo-documentos';
+        const link = node(typeof onRequestOpen==='function'?'button':'a','client-rail-item');
+        if(typeof onRequestOpen==='function'){
+          link.type='button';
+          link.classList.add('client-rail-open-request');
+          link.setAttribute('aria-label','Abrir solicitação: '+(item.title||'Documento'));
+          link.addEventListener('click',()=>{if(current())onRequestOpen(item);});
+        }else link.href = '#modulo-documentos';
         const mark = node('span','client-rail-bullet');
         mark.append(icon('folder2-open'));
         const copy = node('span','client-rail-item-copy');
         copy.append(node('strong','',item.title || 'Documento'),
           node('small','',departments[item.department] || 'Maximum'));
-        if (item.status === 'pendente') copy.append(node('span','client-rail-chip','Aguardando envio'));
+        const state={
+          pendente:'Aguardando envio',
+          'correcao-solicitada':'Correção solicitada',
+          'aguardando-aprovacao':'Aguardando aprovação',
+          enviado:'Enviado para conferência',
+          recebido:'Recebido',
+          'em-analise':'Em análise'
+        }[item.status];
+        if(state)copy.append(node('span','client-rail-chip'+(item.status==='correcao-solicitada'?' is-overdue':''),state));
         link.append(mark,copy);
         requests.append(link);
       }

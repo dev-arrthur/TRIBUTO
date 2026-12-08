@@ -68,7 +68,7 @@ export function buildClientFeed({financeiro, guias, documentos, requests, news} 
 }
 export function activeDocumentRequests(requests) {
   return (Array.isArray(requests?.items)?requests.items:[])
-    .filter(item=>['pendente','enviado','em-analise'].includes(item.status)).slice(0,5);
+    .filter(item=>['pendente','correcao-solicitada','enviado','aguardando-aprovacao','recebido','em-analise'].includes(item.status)).slice(0,5);
 }
 export function openGuides(guides, today = new Date()) {
   const now = typeof today === 'number' ? today : isoTime(today);

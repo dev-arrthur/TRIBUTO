@@ -958,6 +958,7 @@ function showAccountRoute(focus = false) {
   $('clientOverview').hidden = false;
   void hydrateClientFeed({
     modules: session.modules ?? [], request, clientId: session.client.id, assisted: Boolean(session.assisted),
+    onRequestOpen: item => documentAlerts.open(item),
     isCurrent: () => view === 'account' && version === moduleVersion,
   });
   if (window.location.hash === '#atualizacoes') {

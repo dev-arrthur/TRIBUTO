@@ -235,17 +235,30 @@ export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,des
   async function openRequest(item){
     if(!item||inactive)return;
     remember(item.id+':'+item.status+':'+(item.updatedAt||item.createdAt||''));
+    const expectedCompany=company;
+    title.textContent=item.title||'Documento solicitado';
+    subtitle.textContent='Consultando os detalhes do documento…';
+    body.replaceChildren(el('p','Abrindo solicitação…','client-feed-message'));
+    dialog.hidden=false;
+    if(typeof dialog.showModal==='function'&&!dialog.open)dialog.showModal();
+    let info=null;
+    try{info=await request('document-requests/'+encodeURIComponent(item.id));}
+    catch(error){
+      if(!inactive && company===expectedCompany){
+        body.prepend(el('p',error.message||'Não foi possível atualizar os dados; consulte o pedido salvo.','client-feed-message'));
+      }
+    }
+    if(inactive || company!==expectedCompany || !dialog.open)return;
+    if(info?.item)item=info.item;
     title.textContent=item.title||'Documento solicitado';
     subtitle.textContent=(departments[item.department]||'Maximum Contábil')
       +(item.dueDate?' · Prazo '+item.dueDate.split('-').reverse().join('/'):'');
-    body.replaceChildren(renderDocumentRequests({items:[item]},{
+    body.replaceChildren(renderDocumentRequests({items:[item],versions:info?.versions || []},{
       request,assistMode:assisted,expanded:true,onUpdated:async()=>{
         pending=pending.filter(row=>row.id!==item.id);
         render();close();await onUploaded?.();
       }
     }));
-    dialog.hidden=false;
-    if(typeof dialog.showModal==='function'&&!dialog.open)dialog.showModal();
   }
   function render(){
     if(inactive)return;
@@ -262,6 +275,7 @@ export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,des
   closeButton.addEventListener('click',close);
   dialog.addEventListener('cancel',()=>{dialog.hidden=true;});
   return {
+    open:item=>void openRequest(item),
     update(data,id,options={}){
       if(inactive)return;
       const changed=company!==id;
@@ -273,7 +287,7 @@ export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,des
       const acknowledged=new Set(seen());
       const fresh=pending.find(item=>!acknowledged.has(item.id+':'+item.status+':'+(item.updatedAt||item.createdAt||'')));
       
-      if(fresh&&!assisted)void openRequest(fresh);
+      if(fresh&&!assisted&&!dialog.open)void openRequest(fresh);
     },
     hide(){pending=[];company=null;banner.hidden=true;close();},
     dispose(){this.hide();inactive=true;}
