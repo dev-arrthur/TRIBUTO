@@ -1,0 +1,98 @@
+/* Kept outside the changing Marketing panels so the reminder follows the sector. */
+.mc-clock-host {
+  position: fixed;
+  inset-inline-end: var(--portal-fab-right, 24px);
+  bottom: calc(var(--portal-fab-bottom, 24px) + var(--portal-fab-step, 66px) * 2);
+  z-index: 26;
+  width: min(320px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.mc-clock-host[hidden], .mc-clock [hidden] { display: none !important; }
+.mc-clock {
+  --mc-surface: var(--portal-surface, #fff);
+  --mc-floor: var(--portal-floor, #faf7f7);
+  --mc-edge: var(--portal-edge, #e9dce0);
+  --mc-accent: var(--blue, #8a1821);
+  --mc-tint: var(--portal-hover, #f7e9ee);
+  --mc-error: #a4432e;
+  position: relative;
+  color: var(--ink, #30262b);
+  border: 1px solid var(--mc-edge);
+  border-radius: 18px;
+  background: var(--mc-surface);
+  box-shadow: 0 14px 45px #40142520, 0 2px 7px #4014250b;
+  pointer-events: auto;
+  animation: mc-arrive .3s ease-out both;
+  overflow: hidden;
+}
+[data-theme="dark"] .mc-clock { --mc-error: #ffc497; --mc-accent: #f1aebc; box-shadow: 0 15px 40px #0006; }
+.mc-clock *, .mc-clock *::before, .mc-clock *::after { box-sizing: border-box; }
+.mc-clock a { color: inherit; text-decoration: none; }
+.mc-clock :is(a,button):focus-visible { outline: 2px solid var(--mc-accent); outline-offset: -3px; }
+.mc-clock button { font: inherit; cursor: pointer; }
+.mc-clock-summary { display: flex; min-width: 0; align-items: center; }
+.mc-clock-open { display: flex; align-items: center; gap: 11px; min-width: 0; flex: 1; padding: 14px 0 14px 14px; }
+.mc-clock-open:hover .mc-clock-title { color: var(--mc-accent); }
+.mc-clock-dial {
+  position: relative; display: grid; place-items: center; flex: 0 0 38px; width: 38px; height: 38px;
+  border: 1px solid var(--mc-edge); border-radius: 50%; background: var(--mc-tint); color: var(--mc-accent); font-size: 19px;
+}
+.mc-clock-dial::after { content: ''; position: absolute; inset: -4px; border: 1px solid var(--mc-accent); border-radius: inherit; opacity: .2; }
+.mc-clock-copy { min-width: 0; display: grid; gap: 3px; }
+.mc-clock-eyebrow { font-size: 8px; font-weight: 800; letter-spacing: .12em; color: var(--mc-accent); }
+.mc-clock-title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.5; font-weight: 650; }
+.mc-clock-time { font-size: 27px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.035em; }
+.mc-clock-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted, #776970); font-size: 9px; }
+.mc-clock-expand { display: grid; place-items: center; align-content: center; flex: 0 0 38px; align-self: stretch; gap: 7px; min-height: 44px; border: 0; padding: 8px 5px; background: transparent; color: var(--mc-accent); }
+.mc-clock-expand:hover { background: var(--mc-floor); }
+.mc-clock-expand > i { transition: transform .2s ease; }
+.mc-clock[data-expanded] .mc-clock-expand > i { transform: rotate(180deg); }
+.mc-clock-count { display: grid; place-items: center; min-width: 20px; height: 20px; border-radius: 7px; padding-inline: 3px; background: var(--mc-tint); color: var(--mc-accent); font-size: 9px; font-weight: 800; }
+.mc-clock[data-state="soon"] .mc-clock-dial::after { animation: mc-pulse 2.5s ease-out infinite; }
+.mc-clock[data-state="due"] { border-color: color-mix(in srgb, var(--mc-error) 38%, var(--mc-edge)); }
+.mc-clock[data-state="due"] :is(.mc-clock-time,.mc-clock-eyebrow,.mc-clock-dial) { color: var(--mc-error); }
+.mc-clock[data-stale] .mc-clock-dial::after { animation: none; }
+.mc-clock-panel { padding: 15px 15px 0; border-bottom: 1px solid var(--mc-edge); background: var(--mc-surface); }
+.mc-clock-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mc-clock-heading > strong { font-size: 12px; }
+.mc-clock-collapse { display: grid; place-items: center; flex: 0 0 28px; width: 28px; height: 28px; border: 0; border-radius: 8px; color: var(--muted); background: var(--mc-floor); font-size: 20px!important; }
+.mc-clock-counts { margin: 5px 0 10px; color: var(--muted); font-size: 9px; line-height: 1.6; }
+.mc-clock-list { display: grid; gap: 0; list-style: none; margin: 0; padding: 0; max-height: min(310px, 38dvh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.mc-clock-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--mc-edge); }
+.mc-clock-row:hover { background: var(--mc-floor); }
+.mc-clock-row-copy { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.mc-clock-row strong { color: var(--ink); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.mc-clock-row small { font-size: 9px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.mc-clock-row-time { font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 700; color: var(--mc-accent); }
+.mc-clock-row[data-state="due"] .mc-clock-row-time { font-size: 9px; color: var(--mc-error); }
+.mc-clock-additional { font-size: 10px; color: var(--muted); padding: 7px 0; }
+.mc-clock-calendar { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 42px; margin: 0 -15px; padding: 9px 15px; background: var(--mc-tint); font-size: 10px; font-weight: 700; color: var(--mc-accent)!important; }
+.mc-clock-sync { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--mc-edge); background: var(--mc-floor); }
+.mc-clock-error { flex: 1; margin: 0; font-size: 9px; color: var(--muted); line-height: 1.5; }
+.mc-clock-retry { flex: none; min-height: 30px; padding: 4px 7px; border: 1px solid var(--mc-edge); border-radius: 6px; background: var(--mc-surface); color: var(--mc-accent); font-size: 10px!important; font-weight: 700; }
+.mc-clock[data-empty] .mc-clock-open { padding-inline-end: 14px; }
+.mc-clock[data-empty] .mc-clock-title { white-space: normal; }
+@keyframes mc-arrive { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes mc-pulse { 0% { opacity: .35; transform: scale(.96); } 90%,100% { opacity: 0; transform: scale(1.15); } }
+@media (max-width: 700px) {
+  .mc-clock-host { width: min(262px, calc(100vw - 28px)); }
+  .mc-clock-open { padding: 10px 0 10px 11px; gap: 9px; }
+  .mc-clock-dial { width: 31px; height: 31px; flex-basis: 31px; font-size: 16px; }
+  .mc-clock-time { font-size: 23px; }
+  .mc-clock-hint { display: none; }
+  .mc-clock-title { font-size: 10px; }
+  .mc-clock-expand { flex-basis: 33px; }
+  .mc-clock-panel { padding: 12px 12px 0; }
+  .mc-clock-calendar { margin-inline: -12px; padding-inline: 12px; }
+  .mc-clock-row { flex-wrap: wrap; }
+  .mc-clock-row-copy { flex-basis: 100%; }
+}
+@media (max-height: 650px) {
+  .mc-clock-host { bottom: calc(var(--portal-fab-bottom, 24px) + var(--portal-fab-step, 66px) * 2); }
+  .mc-clock-list { max-height: 20dvh; }
+  .mc-clock-panel { max-height: 45dvh; overflow-y: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mc-clock, .mc-clock-dial::after, .mc-clock-expand > i { animation: none!important; transition: none!important; }
+}
+@media print { .mc-clock-host { display: none!important; } }

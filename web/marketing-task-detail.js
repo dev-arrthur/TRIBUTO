@@ -4,6 +4,8 @@ import { taskAvatar } from './marketing-tasks-collaboration.js';
 
 const STATES = { open: 'A fazer', in_progress: 'Em andamento', done: 'Concluída', archived: 'Arquivada' };
 const PRIORITIES = { low: 'Baixa', normal: 'Normal', high: 'Alta', urgent: 'Urgente' };
+const PUBLICATION_STATES = { planned: 'Em produção', ready: 'Pronto para postar', published: 'Publicado' };
+const POST_FORMATS = { image: 'Imagem', carousel: 'Carrossel', reel: 'Reel', story: 'Story', video: 'Vídeo', text: 'Texto', email: 'E-mail / newsletter' };
 export const MARKETING_POST_METRICS = Object.freeze([
   { name:'views', label:'Visualizações', icon:'eye' },
   { name:'likes', label:'Curtidas', icon:'heart' },
@@ -18,6 +20,7 @@ const FIELDS = {
   memberIds: 'participantes', mentionIds: 'menções', attachments: 'anexos', removeAttachmentIds: 'anexos',
   companyCnpj: 'empresa', priority: 'prioridade', tags: 'tags', checklist: 'checklist', campaign: 'campanha',
   referenceUrl: 'link do post', socialChannel: 'rede social', desiredReach: 'alcance desejado', estimatedReach: 'alcance estimado',
+  scheduledAt: 'data e horário da publicação', publicationStatus: 'situação da publicação', publishedAt: 'registro da publicação', postFormat: 'formato do post', postCaption: 'legenda do post',
   ...Object.fromEntries(MARKETING_POST_METRICS.map(({name,label}) => [name,label.toLocaleLowerCase('pt-BR')]))
 };
 const SHORT_DATE = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -111,6 +114,10 @@ export function mountMarketingTaskDetail(host, { request, canUpdate, people = ()
               <div class="mtd-metadata" data-detail="metadata"></div>
               <div class="mtd-people" data-detail="people" aria-label="Participantes"></div>
             </header>
+            <section class="mtd-section mtd-post-caption" data-detail="captionSection" hidden>
+              <div class="mtd-section-heading"><h3>Legenda do post</h3><button class="mtd-retry" type="button" data-detail="copyCaption"><i class="bi bi-journal-text" aria-hidden="true"></i> Copiar</button></div>
+              <div data-detail="caption"></div>
+            </section>
             <section class="mtd-section"><h3>Descrição</h3><div class="mtd-description" data-detail="description"></div></section>
             <section class="mtd-section mtd-post-metrics" data-detail="postMetrics" hidden>
               <div class="mtd-section-heading"><h3>Resultados da publicação</h3></div>
@@ -125,8 +132,15 @@ export function mountMarketingTaskDetail(host, { request, canUpdate, people = ()
               <dl data-detail="extra"></dl></details>
           </article>
           <aside class="mtd-side" aria-label="Prazo e acompanhamento">
+            <section class="mtd-publication-schedule" data-detail="publication" hidden>
+              <h3>Publicação</h3>
+              <strong data-detail="publicationDate"></strong>
+              <small>Horário de Brasília</small>
+              <div class="mtd-publication-labels"><span class="mtd-publication-state" data-detail="publicationState"></span><span data-detail="postFormat"></span></div>
+              <p class="mtd-subtle" data-detail="publishedDate" hidden></p>
+            </section>
             <section class="mtd-schedule">
-              <div class="mtd-due"><h3>Prazo</h3><strong data-detail="deadline"></strong></div>
+              <div class="mtd-due"><h3>Prazo da tarefa</h3><strong data-detail="deadline"></strong></div>
             </section>
             <section class="mtd-discussion">
               <div class="mtd-section-heading"><h3>Comentários</h3><button class="mtd-icon" type="button" data-detail="refreshComments" title="Atualizar comentários" aria-label="Atualizar comentários"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button></div>
@@ -238,6 +252,16 @@ export function mountMarketingTaskDetail(host, { request, canUpdate, people = ()
       ui.postMetricsGrid.append(tile);
     }
     ui.postMetrics.hidden = !ui.postMetricsGrid.childElementCount;
+    const hasPublication = Boolean(item.scheduledAt || item.postCaption || item.socialChannel || item.publicationStatus === 'published');
+    ui.publication.hidden = !hasPublication;
+    ui.publicationDate.replaceChildren(icon('clock-history'), item.scheduledAt ? time(item.scheduledAt, TIMESTAMP) : 'Sem horário definido');
+    ui.publicationState.textContent = PUBLICATION_STATES[item.publicationStatus] || PUBLICATION_STATES.planned;
+    ui.publicationState.dataset.state = item.publicationStatus || 'planned';
+    ui.postFormat.textContent = POST_FORMATS[item.postFormat] || POST_FORMATS.image;
+    const publishedDate = item.publishedAt && new Date(item.publishedAt);
+    notice(ui.publishedDate, publishedDate && !Number.isNaN(publishedDate.getTime()) ? 'Marcado como publicado em ' + TIMESTAMP.format(publishedDate) : '');
+    ui.captionSection.hidden = !item.postCaption;
+    ui.caption.textContent = item.postCaption || '';
     const description = item.description || '';
     ui.description.replaceChildren(mentionText(description || 'Sem descrição.', item.mentionIds, team));
     ui.description.classList.toggle('mtd-subtle', !description);
@@ -461,6 +485,16 @@ export function mountMarketingTaskDetail(host, { request, canUpdate, people = ()
       ui.shareUrl.value = address.href; ui.shareUrl.hidden = false;
       ui.shareUrl.focus(); ui.shareUrl.select();
       notice(ui.feedback, 'Copie o link selecionado.');
+    }
+  });
+  ui.copyCaption.addEventListener('click', async () => {
+    const state = view;
+    if (!state?.item?.postCaption) return;
+    try {
+      await navigator.clipboard.writeText(state.item.postCaption);
+      if (current(state)) notice(ui.feedback, 'Legenda copiada.');
+    } catch {
+      if (current(state)) notice(ui.feedback, 'Selecione o texto da legenda para copiá-lo.');
     }
   });
   ui.close.addEventListener('click', () => dialog.close());

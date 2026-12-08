@@ -9,6 +9,7 @@ import { attachNameBadges } from '../maxhub/badges.mjs';
 import { MODULES, canPerform, companyScope, hasAllCompanyAccess } from './policy.mjs';
 import { writeTaskFiles } from '../marketing/task-files.mjs';
 import { MarketingMetricsMySqlStore } from '../marketing/metrics-mysql.mjs';
+import { PUBLICATION_DETAIL_FIELDS } from '../marketing/publication-fields.mjs';
 
 // All dates are UTC. Configure the mysql2 pool with timezone: 'Z'.
 const json = (value) => JSON.stringify(value);
@@ -72,7 +73,32 @@ function workItem(row) {
 
 const WORK_ITEM_SELECT = `SELECT task.*, details.details_json, details.completed_at
   FROM platform_work_items task LEFT JOIN platform_marketing_task_details details ON details.work_item_id = task.id`;
-const TASK_DETAIL_FIELDS = ['memberIds', 'mentionIds', 'attachments', 'prospectName', 'priority', 'tags', 'checklist', 'campaign', 'referenceUrl', 'socialChannel', 'desiredReach', 'estimatedReach', 'views', 'likes', 'postComments', 'shares', 'saves', 'profileVisits', 'reposts'];
+const TASK_DETAIL_FIELDS = ['memberIds', 'mentionIds', 'attachments', 'prospectName', 'priority', 'tags', 'checklist', 'campaign', 'referenceUrl', 'socialChannel', 'desiredReach', 'estimatedReach', 'views', 'likes', 'postComments', 'shares', 'saves', 'profileVisits', 'reposts', ...PUBLICATION_DETAIL_FIELDS];
+
+const publicationJson = field => `NULLIF(JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(details.details_json), details.details_json, NULL), '$.${field}')), 'null')`;
+const PUBLICATION_AT = publicationJson('scheduledAt');
+const PUBLICATION_STATUS = `COALESCE(${publicationJson('publicationStatus')}, 'planned')`;
+const PUBLICATION_PENDING = `task.status IN ('open', 'in_progress') AND ${PUBLICATION_STATUS} <> 'published'`;
+const PUBLICATION_FROM = 'FROM platform_work_items task LEFT JOIN platform_marketing_task_details details ON details.work_item_id = task.id';
+
+function publicationScope({ companyCnpjs, companyCnpj }, { channel, status, search, now, view, from, to } = {}, params) {
+  const clauses = ["task.module = 'marketing'", "task.status NOT IN ('archived', 'deleted')"];
+  clauses.push(workItemCompanyScope(companyCnpjs, params));
+  if (companyCnpj) { clauses.push('task.company_cnpj = ?'); params.push(companyCnpj); }
+  if (channel) { clauses.push(`${publicationJson('socialChannel')} = ?`); params.push(channel); }
+  if (search) {
+    clauses.push(`LOCATE(LOWER(?), LOWER(CONCAT_WS(' ', task.title, task.description, ${publicationJson('campaign')}, ${publicationJson('postCaption')}))) > 0`);
+    params.push(search);
+  }
+  if (status === 'pending') clauses.push(`(${PUBLICATION_PENDING})`);
+  else if (status === 'overdue') { clauses.push(`(${PUBLICATION_PENDING}) AND ${PUBLICATION_AT} < ?`); params.push(now); }
+  else if (status) { clauses.push(`${PUBLICATION_STATUS} = ?`); params.push(status); }
+  if (view === 'unscheduled') clauses.push(`(${PUBLICATION_PENDING}) AND (${PUBLICATION_AT} IS NULL OR ${PUBLICATION_AT} = '')`);
+  else if (view === 'overdue') { clauses.push(`(${PUBLICATION_PENDING}) AND ${PUBLICATION_AT} < ?`); params.push(now); }
+  if (from) { clauses.push(`${PUBLICATION_AT} >= ?`); params.push(from); }
+  if (to) { clauses.push(`${PUBLICATION_AT} < ?`); params.push(to); }
+  return clauses.join(' AND ');
+}
 
 function taskComment(row, authorNameBadges) {
   return { id: String(row.id), text: row.comment_text, authorId: row.author_id, authorName: row.author_name,
@@ -581,6 +607,56 @@ export class PlatformMySqlStore {
       WHERE ${filter} AND task.due_at BETWEEN ? AND ?
       GROUP BY task.due_at ORDER BY task.due_at`, [...params, from, to]);
     return rows.filter(row => /^\d{4}-\d{2}-\d{2}$/.test(row.due_at)).map(row => ({ date: row.due_at, count: Number(row.n) }));
+  }
+
+  async listMarketingPublications(access, { limit = 31, offset = 0, ...filters } = {}) {
+    const params = [];
+    const filter = publicationScope(access, filters, params);
+    const order = filters.view === 'unscheduled' ? 'task.updated_at DESC, task.id DESC' : `${PUBLICATION_AT} ASC, task.id ASC`;
+    const rows = await this.rows(`${WORK_ITEM_SELECT} WHERE ${filter} ORDER BY ${order} LIMIT ? OFFSET ?`, [...params, limit, offset]);
+    return rows.map(workItem);
+  }
+
+  async countMarketingUnscheduled(access, filters = {}) {
+    const params = [];
+    const filter = publicationScope(access, { ...filters, view: 'unscheduled' }, params);
+    return this.count(`SELECT COUNT(*) AS n ${PUBLICATION_FROM} WHERE ${filter}`, params);
+  }
+
+  async countMarketingPublications(access, { days, ...filters }) {
+    const params = [];
+    const filter = publicationScope(access, filters, params);
+    // Parameterized local-day boundaries avoid installing MySQL timezone tables
+    // and keep the Brazilian local date correct during historic DST changes.
+    const cases = days.map(() => `WHEN ${PUBLICATION_AT} >= ? AND ${PUBLICATION_AT} < ? THEN ?`).join(' ');
+    const dayParams = days.flatMap(day => [day.from, day.to, day.date]);
+    const rows = await this.rows(`SELECT CASE ${cases} END AS date, COUNT(*) AS total,
+      SUM(CASE WHEN ${PUBLICATION_PENDING} THEN 1 ELSE 0 END) AS pending,
+      SUM(CASE WHEN ${PUBLICATION_PENDING} AND ${PUBLICATION_STATUS} = 'ready' THEN 1 ELSE 0 END) AS ready,
+      SUM(CASE WHEN ${PUBLICATION_STATUS} = 'published' THEN 1 ELSE 0 END) AS published,
+      SUM(CASE WHEN ${PUBLICATION_PENDING} AND ${PUBLICATION_AT} < ? THEN 1 ELSE 0 END) AS overdue
+      ${PUBLICATION_FROM} WHERE ${filter} GROUP BY date ORDER BY date`, [...dayParams, filters.now, ...params]);
+    return rows.filter(row => row.date).map(row => ({ date: row.date,
+      ...Object.fromEntries(['total', 'pending', 'ready', 'published', 'overdue'].map(key => [key, Number(row[key]) || 0])),
+    }));
+  }
+
+  async marketingPublicationAttention(access, now = new Date()) {
+    const current = now.toISOString();
+    const until = new Date(now.getTime() + 86_400_000).toISOString();
+    const params = [];
+    const filter = publicationScope(access, { status: 'pending' }, params);
+    const totals = await this.one(`SELECT
+      SUM(CASE WHEN ${PUBLICATION_AT} >= ? AND ${PUBLICATION_AT} <= ? THEN 1 ELSE 0 END) AS upcoming,
+      SUM(CASE WHEN ${PUBLICATION_AT} < ? THEN 1 ELSE 0 END) AS overdue
+      ${PUBLICATION_FROM} WHERE ${filter}`, [current, until, current, ...params]);
+    const [upcomingRows, overdueItems] = await Promise.all([
+      this.rows(`${WORK_ITEM_SELECT} WHERE ${filter} AND ${PUBLICATION_AT} >= ? AND ${PUBLICATION_AT} <= ?
+        ORDER BY ${PUBLICATION_AT} ASC, task.id ASC LIMIT 6`, [...params, current, until]),
+      this.listMarketingPublications(access, { view: 'overdue', now: current, limit: 6 }),
+    ]);
+    return { items: upcomingRows.map(workItem), overdueItems,
+      upcomingCount: Number(totals?.upcoming) || 0, overdueCount: Number(totals?.overdue) || 0 };
   }
 
   async listWorkItemDeadlines(access, date, limit, offset) {
