@@ -981,3 +981,17 @@ a.text-button:hover { text-decoration: underline; }
   .cs-v4-dialog-header>.button{font-size:11px;}
 }
 @media(prefers-reduced-motion:reduce){.cs-v4-dialog::backdrop{backdrop-filter:none;}}
+
+
+/* Histórico de versões para auditoria do Sucesso do Cliente. */
+.cs-v4-versions{display:grid;gap:12px;border:1px solid #e9dfe5;border-radius:16px;padding:17px;}
+.cs-v4-versions h3{margin:0;color:#452a39;font-size:14px;}
+.cs-v4-versions-list{display:grid;gap:9px;}
+.cs-v4-version{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:12px;
+  border-radius:12px;border:1px solid #e9dce5;background:#fdf9fb;}
+.cs-v4-version strong{flex:1 1 180px;font-size:12px;overflow-wrap:anywhere;}
+.cs-v4-version small{font-size:11px;color:#816875;}
+.cs-v4-version .button{font-size:11px;}
+.cs-v4-quick-actions{flex-wrap:wrap;}
+.cs-v3-state.is-correcao-solicitada{background:#fff0d9;color:#8c561a;}
+.cs-v3-state.is-aguardando-aprovacao{background:#e5f2ff;color:#276595;}
