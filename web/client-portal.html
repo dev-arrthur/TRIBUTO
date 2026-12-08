@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/icons.css">
   <link rel="stylesheet" href="/client-portal.css">
   <link rel="stylesheet" href="/client-desktop.css">
+  <script defer src="/client-boot-guard.js"></script>
   <script type="module" src="/client-portal.js"></script>
 </head>
 <body>
@@ -32,6 +33,7 @@
           <p id="clientNotice" class="client-access-notice" role="status" hidden></p>
           <p id="clientError" class="form-message" role="alert" hidden></p>
           <button id="clientRetry" class="button button-quiet" type="button" hidden>Tentar novamente</button>
+          <button id="clientBootReload" class="button button-primary" type="button" hidden>Atualizar página</button>
           <section id="clientAdminAccess" class="client-admin-access" aria-label="Acesso direto do administrador" hidden>
             <p class="client-admin-description"><i class="bi bi-shield-check" aria-hidden="true"></i> Você já está conectado à Central Maximum. Selecione a empresa e entre diretamente, sem usar a senha ou o código do cliente.</p>
             <div class="field">
@@ -39,6 +41,7 @@
               <input id="clientAdminSearch" type="search" autocomplete="off" placeholder="Nome, código, CNPJ ou CPF" aria-controls="clientAdminCompanies">
             </div>
             <p id="clientAdminStatus" class="client-admin-status" role="status"></p>
+            <button id="clientAdminReload" class="button button-quiet" type="button" hidden>Tentar novamente</button>
             <div id="clientAdminCompanies" class="client-admin-companies" aria-label="Empresas disponíveis"></div>
             <a class="client-assist-return" href="/painel">Voltar à Central Maximum</a>
           </section>
@@ -245,11 +248,14 @@
           <p id="clientAccountError" class="form-message" role="alert" hidden></p>
           <div id="clientOverview" class="client-home-clean">
             <section class="client-home-greeting" aria-label="Boas-vindas">
-              <div>
+              <div class="client-home-personal">
+                <span class="client-home-eyebrow"><span class="client-home-status-dot" aria-hidden="true"></span> SUA CENTRAL MAXIMUM</span>
                 <span class="client-home-hello" id="clientGreeting">Olá!</span>
                 <h1 id="clientName" tabindex="-1"></h1>
+                <p class="client-home-subtitle">Tudo que importa para sua empresa, em um único lugar.</p>
               </div>
               <div class="client-home-shortcuts">
+                <button id="clientHomeRefresh" class="client-home-refresh" type="button"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Atualizar</button>
                 <a id="clientHeroQuickAction" href="#modulo-financeiro"><i class="bi bi-receipt" aria-hidden="true"></i> Boletos</a>
                 <a id="clientHeroDocuments" href="#modulo-documentos"><i class="bi bi-file-earmark" aria-hidden="true"></i> Documentos</a>
               </div>

@@ -44,7 +44,7 @@ test('home remove KPIs e mantém alerta vermelho abaixo dos stories',async()=>{
   assert.match(html,/id="clientFeedRequests"/);
   assert.match(css,/\.client-deadline-alert \{[\s\S]*?position:sticky;/);
   assert.match(css,/\.client-deadline-alert\[hidden\] \{display:none!important;\}/);
-  assert.match(js,/renderClientDeadlineAlert\(\{ loaded, allowed:\[\.\.\.allowed\], today:todayForBrazil\(\) \}\)/);
+  assert.match(js,/renderClientDeadlineAlert\(\{ loaded, allowed: grants, today:todayForBrazil\(\) \}\)/);
 });
 test('editor de Marketing e scripts do portal não aceitam execução de conteúdo HTML arbitrário',async()=>{
   const marketing=await readFile(new URL('../web/marketing-stories.js',import.meta.url),'utf8');
