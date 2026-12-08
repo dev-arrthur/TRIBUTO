@@ -665,3 +665,82 @@ a.mt-file-name { color: var(--mt-accent); text-decoration: underline; }
   .mt-agenda-nav button { width: 40px; }
   .mt-agenda-task { min-height: 40px; }
 }
+
+
+/* Marketing · métricas por publicação e visualização compacta do quadro */
+.mt-metrics-help {
+  color:var(--muted);font-size:12px;line-height:1.6;
+  margin:0;padding:12px 14px;border:1px solid var(--mt-edge);
+  background:var(--mt-floor);border-radius:12px;
+}
+.mt-engagement-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));
+  gap:10px;
+}
+.mt-engagement-field {
+  min-width:0;
+  padding:13px;
+  border-radius:14px;
+  border:1px solid var(--mt-edge);
+  background:var(--mt-surface);
+  box-shadow:0 5px 16px rgb(57 27 42 / 3%);
+  transition:border-color .16s,box-shadow .16s;
+}
+.mt-engagement-field:focus-within {
+  border-color:var(--mt-accent);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--mt-accent) 16%, transparent);
+}
+.mt-engagement-label {
+  display:flex;align-items:center;gap:8px;line-height:1.35;
+  font-weight:750;color:var(--ink-soft);font-size:12px;
+}
+.mt-engagement-label .bi{
+  display:grid;place-items:center;
+  width:29px;height:29px;border-radius:9px;flex:0 0 29px;
+  font-size:15px;
+  color:var(--mt-accent);
+  background:var(--mt-rose);
+}
+.mt-engagement-field input {
+  font-variant-numeric:tabular-nums;
+  font-weight:700;font-size:14px;
+}
+.mt-legacy-reach {
+  border:1px solid var(--mt-edge);border-radius:12px;
+  background:var(--mt-floor);padding:12px 14px;
+}
+.mt-legacy-reach summary {
+  font-size:12px;font-weight:750;color:var(--ink-soft);cursor:pointer;
+}
+.mt-legacy-reach[open] > .mt-form-grid {margin-top:13px;}
+.mt-show-all {
+  min-width:min(100%,240px);
+  min-height:45px;
+  font-size:13px;font-weight:800;
+  border-color:color-mix(in srgb,var(--mt-accent) 27%,var(--mt-edge));
+  background:var(--mt-rose);
+  color:var(--mt-accent);
+}
+.mt-show-all:hover:not(:disabled){
+  border-color:var(--mt-accent);
+  background:var(--mt-surface);
+}
+.mt-show-all .bi{font-size:15px;}
+.mt-preview-hidden{
+  color:var(--muted);
+  padding:14px 10px;
+  text-align:center;
+  font-size:11px;
+  line-height:1.5;
+}
+@container (max-width:580px) {
+  .mt-engagement-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@container (max-width:380px) {
+  .mt-engagement-grid{grid-template-columns:1fr;}
+  .mt-show-all{width:100%;}
+}
+@media(prefers-reduced-motion:reduce){
+  .mt-engagement-field{transition:none;}
+}

@@ -135,3 +135,37 @@
 .mtd-more dd { margin: 0; overflow-wrap: anywhere; }
 .mtd-more a { color: var(--mtd-accent); }
 .mtd-dialog .mtd-share-url { display: block; width: calc(100% - 40px); margin: 8px auto; color: var(--mtd-text); background: var(--mtd-surface); }
+
+
+/* Indicadores reais de desempenho nos detalhes da tarefa de Marketing. */
+.mtd-post-metrics-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));
+  gap:10px;
+}
+.mtd-post-metric {
+  display:grid;grid-template-columns:28px minmax(0,1fr);
+  grid-template-rows:auto auto;
+  align-items:center;gap:5px 9px;
+  padding:13px;border:1px solid var(--mt-edge, var(--line));
+  border-radius:13px;
+  background:var(--mt-floor, var(--portal-floor,#faf7f7));
+  color:var(--ink);
+}
+.mtd-post-metric .bi {
+  grid-column:1;grid-row:1/3;
+  display:grid;place-items:center;
+  width:28px;height:28px;border-radius:9px;
+  background:var(--mt-rose,#f7ebed);color:var(--mt-accent,var(--blue));
+  font-size:15px;
+}
+.mtd-post-metric span {
+  grid-column:2;color:var(--ink-soft);
+  font-size:11px;line-height:1.3;
+}
+.mtd-post-metric strong {
+  grid-column:2;
+  font-size:19px;line-height:1.1;
+  font-variant-numeric:tabular-nums;
+  color:var(--ink);
+}
