@@ -1,5 +1,5 @@
 import { taskAssignees } from './sector-tasks.js';
-import { mountMarketingTaskDetail } from './marketing-task-detail.js';
+import { mountMarketingTaskDetail, MARKETING_POST_METRICS } from './marketing-task-detail.js';
 import { mountTaskCollaboration } from './marketing-tasks-collaboration.js';
 import { appendPersonName, personOptionLabel } from './person-name.js';
 
@@ -8,7 +8,14 @@ const STATUSES = { open: 'A fazer', in_progress: 'Em andamento', done: 'Concluí
 export { STATUSES as MARKETING_TASK_STATUSES };
 const PRIORITIES = { low: 'Baixa', normal: 'Normal', high: 'Alta', urgent: 'Urgente' };
 const PRIORITY_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
-const WIZARD_STEPS = ['Dados da tarefa', 'Dados de métricas', 'Checklist e link do post'];
+const WIZARD_STEPS = ['Dados da tarefa', 'Métricas da publicação', 'Checklist e link do post'];
+export const MARKETING_BOARD_PREVIEW_LIMIT = 12;
+export function marketingTaskPreviewIds(tasks, limit = MARKETING_BOARD_PREVIEW_LIMIT) {
+  const compare = (a, b) => (PRIORITY_RANK[a.priority || 'normal'] - PRIORITY_RANK[b.priority || 'normal'])
+    || (a.dueAt || '9999').localeCompare(b.dueAt || '9999')
+    || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+  return new Set([...tasks].sort(compare).slice(0,limit).map(task => task.id));
+}
 export const MARKETING_CHANNELS = {
   linkedin: { title: 'LinkedIn', icons: ['linkedin'] },
   'somos-maximum-instagram': { title: 'Somos Maximum — Instagram', icons: ['instagram'] },
@@ -26,6 +33,7 @@ const HISTORY_FIELDS = {
   title: 'título', description: 'descrição', status: 'situação', dueAt: 'prazo', assigneeId: 'responsável',
   companyCnpj: 'empresa', priority: 'prioridade', tags: 'tags', checklist: 'checklist', campaign: 'campanha',
   referenceUrl: 'link do post', socialChannel: 'rede social', desiredReach: 'alcance desejado', estimatedReach: 'alcance estimado',
+  ...Object.fromEntries(MARKETING_POST_METRICS.map(({name,label}) => [name,label.toLocaleLowerCase('pt-BR')])),
 };
 const UTC_DAY = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'UTC' });
 const LOCAL_TIMESTAMP = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
@@ -285,7 +293,11 @@ function buildShell(root) {
     <p class="mt-error" data-mt="error" role="alert" hidden></p>
     <p class="mt-feedback" data-mt="feedback" role="status" hidden></p>
     <div class="mt-board" data-mt="board" aria-label="Quadro por situação"></div>
-    <div class="mt-load-more"><button type="button" class="mt-secondary" data-mt="more" hidden>Carregar mais tarefas</button><button type="button" class="mt-secondary" data-mt="retry" hidden>Tentar novamente</button></div>
+    <div class="mt-load-more">
+      <button type="button" class="mt-secondary mt-show-all" data-mt="showAll" aria-expanded="false" hidden><i class="bi bi-arrows-angle-expand" aria-hidden="true"></i><span>Mostrar todas as tarefas</span></button>
+      <button type="button" class="mt-secondary" data-mt="more" hidden>Carregar mais tarefas</button>
+      <button type="button" class="mt-secondary" data-mt="retry" hidden>Tentar novamente</button>
+    </div>
     </div>
     <dialog class="mt-delete-dialog" data-mt="deleteDialog" aria-labelledby="marketingDeleteTitle">
       <h3 id="marketingDeleteTitle">Excluir tarefa?</h3>
@@ -329,14 +341,28 @@ function buildShell(root) {
               </details>
             </section>
             <section id="marketingTaskStep2" class="mt-dialog-step" aria-labelledby="marketingTaskStep2Title" hidden>
-              <h3 id="marketingTaskStep2Title" tabindex="-1">Dados de métricas</h3>
+              <h3 id="marketingTaskStep2Title" tabindex="-1">Métricas da publicação</h3>
+              <p class="mt-metrics-help" id="marketingPostMetricsHelp">Registre os resultados do conteúdo nas redes sociais. Deixe em branco quando ainda não tiver um número; informe 0 quando o resultado for zero.</p>
               <div class="mt-form-grid">
                 <div class="mt-field mt-wide">
-                  <label for="marketingTaskSocialChannel">Rede social</label>
+                  <label for="marketingTaskSocialChannel">Rede social ou canal</label>
                   <span class="mt-channel-picker"><select id="marketingTaskSocialChannel" name="socialChannel"></select></span>
                 </div>
-                <label class="mt-field">Alcance desejado<input name="desiredReach" type="number" inputmode="numeric" min="0" max="999999999" step="1" placeholder="Ex. 20000"></label>
-                <label class="mt-field">Alcance estimado<input name="estimatedReach" type="number" inputmode="numeric" min="0" max="999999999" step="1" placeholder="Ex. 15000"></label>
+                <div class="mt-engagement-grid mt-wide">
+                  ${MARKETING_POST_METRICS.map(({name,label,icon:metricIcon}) => `
+                    <label class="mt-field mt-engagement-field">
+                      <span class="mt-engagement-label"><i class="bi bi-${metricIcon}" aria-hidden="true"></i>${label}</span>
+                      <input name="${name}" type="number" inputmode="numeric" min="0" max="999999999" step="1" placeholder="0" aria-describedby="marketingPostMetricsHelp">
+                    </label>
+                  `).join('')}
+                </div>
+                <details class="mt-legacy-reach mt-wide">
+                  <summary>Metas de alcance anteriores (opcional)</summary>
+                  <div class="mt-form-grid">
+                    <label class="mt-field">Alcance desejado<input name="desiredReach" type="number" inputmode="numeric" min="0" max="999999999" step="1" placeholder="Ex. 20000"></label>
+                    <label class="mt-field">Alcance estimado<input name="estimatedReach" type="number" inputmode="numeric" min="0" max="999999999" step="1" placeholder="Ex. 15000"></label>
+                  </div>
+                </details>
               </div>
             </section>
             <section id="marketingTaskStep3" class="mt-dialog-step" aria-labelledby="marketingTaskStep3Title" hidden>
@@ -388,6 +414,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   let eligiblePeople = [];
   let peopleRequest = null, peopleError = '';
   let page = 0, more = false, loading = false, disposed = false;
+  let expandedBoard = false, expandingBoard = false;
   let activeItem = null, editing = false, saving = false, checklist = [], detailsRequest = 0, openTaskId = '';
   let deleting = null;
   let draggedId = '', moving = false;
@@ -536,11 +563,15 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       const names = taskAssignees(item, teammates).map(person => person.name);
       return normalize([item.title, item.description, item.campaign, MARKETING_CHANNELS[item.socialChannel]?.title, company?.name, ...names, ...(item.tags || [])].join(' ')).includes(filter);
     });
-    const compare = (a, b) => (PRIORITY_RANK[a.priority || 'normal'] - PRIORITY_RANK[b.priority || 'normal'])
-      || (a.dueAt || '9999').localeCompare(b.dueAt || '9999') || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
-    const groups = Object.fromEntries(Object.keys(STATUSES).map(status => [status, visible.filter(item => item.status === status).sort(compare)]));
+    const rank = (a,b) => (PRIORITY_RANK[a.priority || 'normal'] - PRIORITY_RANK[b.priority || 'normal'])
+      || (a.dueAt || '9999').localeCompare(b.dueAt || '9999')
+      || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+    const groups = Object.fromEntries(Object.keys(STATUSES).map(status => [status, visible.filter(item => item.status === status).sort(rank)]));
+    const preview = !expandedBoard && (visible.length > MARKETING_BOARD_PREVIEW_LIMIT || more)
+      ? marketingTaskPreviewIds(visible) : null;
     ui.result.textContent = loading && !page ? 'Carregando tarefas…'
-      : `${visible.length} ${visible.length === 1 ? 'tarefa' : 'tarefas'}${more ? ' nas páginas carregadas' : ''}`;
+      : `${visible.length} ${visible.length === 1 ? 'tarefa' : 'tarefas'}${more ? ' nas páginas carregadas' : ''}`
+        + (preview ? ` · ${preview.size} em destaque` : '');
     const archiveOpen = Boolean(ui.board.querySelector('.mt-column[data-status="archived"][open]'));
     ui.board.replaceChildren(...Object.entries(groups).map(([status, entries]) => {
       const archive = status === 'archived';
@@ -577,8 +608,10 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
         });
       }
       const content = node('div', 'mt-column-content');
+      const shown = preview ? entries.filter(item => preview.has(item.id)) : entries;
       if (!entries.length) content.append(node('p', 'mt-empty', loading && !page ? 'Carregando…' : 'Nenhuma tarefa nesta situação.'));
-      else for (const [index,item] of entries.entries()) {
+      else if (!shown.length) content.append(node('p','mt-preview-hidden','Mais tarefas ao expandir o quadro.'));
+      else for (const [index,item] of shown.entries()) {
         const card = makeTaskCard(item, { assignees: teammates, companies: portfolio, today, canUpdate, openDetails, openEditor, moveTask, confirmDelete });
         card.dataset.status = status;
         card.dataset.motion = String(Math.min(index,4));
@@ -598,7 +631,12 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       column.append(head, content);
       return column;
     }));
-    ui.more.hidden = !more;
+    ui.showAll.hidden = !expandedBoard && visible.length <= MARKETING_BOARD_PREVIEW_LIMIT && !more;
+    ui.showAll.disabled = loading || expandingBoard;
+    ui.showAll.setAttribute('aria-expanded', String(expandedBoard));
+    ui.showAll.querySelector('span').textContent = expandingBoard ? 'Carregando todas as tarefas…'
+      : expandedBoard ? 'Mostrar apenas 12 tarefas' : 'Mostrar todas as tarefas';
+    ui.more.hidden = !more || !expandedBoard;
     ui.more.disabled = loading;
     ui.more.textContent = loading ? 'Carregando…' : 'Carregar mais tarefas';
     ui.refresh.disabled = loading;
@@ -629,6 +667,27 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       if (nextPage === 1) ui.retry.hidden = false;
     } finally {
       loading = false;
+      if (!disposed) renderBoard();
+    }
+  }
+
+  async function toggleAllTasks() {
+    if (disposed || loading || expandingBoard) return;
+    expandedBoard = !expandedBoard;
+    renderBoard();
+    if (!expandedBoard || !more) return;
+    expandingBoard = true;
+    renderBoard();
+    try {
+      // Carrega as páginas restantes sem exigir repetidos cliques.
+      // Um limite de segurança mantém o quadro responsivo em carteiras muito grandes.
+      for (let round = 0; !disposed && expandedBoard && more && round < 50; round++) {
+        const previousPage = page;
+        await load(page + 1);
+        if (page <= previousPage) break;
+      }
+    } finally {
+      expandingBoard = false;
       if (!disposed) renderBoard();
     }
   }
@@ -773,8 +832,8 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       if (tags.length > 12 || tags.some(tag => tag.length > 32)) return ['tags', 'Use até 12 tags, com no máximo 32 caracteres cada.'];
     }
     if (index === 1) {
-      for (const name of ['desiredReach', 'estimatedReach']) {
-        if (!field(name).validity.valid) return [name, 'Informe um alcance inteiro entre 0 e 999.999.999.'];
+      for (const name of [...MARKETING_POST_METRICS.map(metric => metric.name), 'desiredReach', 'estimatedReach']) {
+        if (!field(name).validity.valid) return [name, 'Use um número inteiro de 0 a 999.999.999 ou deixe em branco.'];
       }
     }
     if (index === 2) {
@@ -822,7 +881,9 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     message(ui.dialogError);
     setOptions(item);
     for (const name of ['title', 'description', 'dueAt', 'companyCnpj', 'campaign', 'referenceUrl']) field(name).value = item?.[name] || '';
-    for (const name of ['desiredReach', 'estimatedReach']) field(name).value = item?.[name] ?? '';
+    for (const name of [...MARKETING_POST_METRICS.map(metric => metric.name), 'desiredReach', 'estimatedReach']) {
+      field(name).value = item?.[name] ?? '';
+    }
     eligiblePeople = [];
     collaboration.reset(item, editing);
     void updateEligiblePeople();
@@ -897,6 +958,9 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       socialChannel: values.socialChannel,
       desiredReach: values.desiredReach === '' ? null : field('desiredReach').valueAsNumber,
       estimatedReach: values.estimatedReach === '' ? null : field('estimatedReach').valueAsNumber,
+      ...Object.fromEntries(MARKETING_POST_METRICS.map(({name}) => [
+        name, values[name] === '' ? null : field(name).valueAsNumber
+      ])),
       tags: inputTags(), checklist, referenceUrl: safeUrl(values.referenceUrl.trim()),
     };
   }
@@ -964,6 +1028,7 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   ui.retry.addEventListener('click', () => void load());
   ui.refresh.addEventListener('click', () => void load());
   ui.more.addEventListener('click', () => void load(page + 1));
+  ui.showAll.addEventListener('click', () => void toggleAllTasks());
   ui.newTask.addEventListener('click', startNew);
   ui.back.addEventListener('click', () => moveStep(step - 1));
   ui.next.addEventListener('click', () => moveStep(step + 1));
