@@ -42,3 +42,50 @@ export function clientAccessEmailHref({to='',name='',username='',url}={}) {
   const body=clientAccessInvitation({name,username,url,includeCode:false});
   return 'mailto:'+encodeURIComponent(recipient)+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
 }
+
+
+// Checklist orientativo; o servidor continua sendo a autoridade de acesso.
+export function clientAccessReadiness(client = {}, access = {}) {
+  const active=client.active===true;
+  const status=access?.status || 'unconfigured';
+  const credentials=status==='active';
+  const pending=status==='activation_pending' || status==='activation_in_progress';
+  const enabled=Array.isArray(client.modules) && client.modules.includes('documentos');
+  const hasContact=Array.isArray(client.contacts) && client.contacts.some(
+    contact=>typeof contact?.email==='string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim())
+  );
+  return [
+    {key:'company',label:'Cadastro da empresa',ready:active,
+      detail:active?'Empresa ativa e disponível para login.':'Ative o cadastro antes de liberar o portal.'},
+    {key:'credentials',label:'Senha de acesso',ready:credentials,
+      detail:credentials?'Cliente já definiu uma senha pessoal.'
+        :pending?'Código enviado ou aguardando definição da senha.'
+        :status==='activation_expired'?'Código expirado; gere um novo em Dados de acesso.'
+        :status==='revoked'?'Acesso revogado; gere um novo código somente com autorização.'
+        :'Gere um código de ativação para o primeiro acesso.'},
+    {key:'documents',label:'Módulo Documentos',ready:enabled,
+      detail:enabled?'Solicitações e envio de documentos habilitados.'
+        :'Habilite o módulo Documentos para permitir envios no aplicativo.'},
+    {key:'contact',label:'E-mail de contato',ready:hasContact,optional:true,
+      detail:hasContact?'Contato disponível para preparar o convite.'
+        :'Cadastre um e-mail para facilitar o compartilhamento do convite.'},
+  ];
+}
+
+// Abre apenas uma mensagem preparada. Nunca inclui código temporário,
+// CNPJ/CPF nem outros dados pessoais em parâmetros enviados ao WhatsApp.
+export function clientAccessWhatsAppHref(url) {
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) {
+    throw new Error('Link do portal inválido.');
+  }
+  const message=[
+    'Olá! Segue o acesso ao Portal do Cliente Maximum Contábil:',
+    '',
+    url,
+    '',
+    'Entre com seu CNPJ, CPF ou CAEPF e a senha pessoal.',
+    'Se for o primeiro acesso, solicite o código de ativação à equipe Maximum.',
+    'Por segurança, não compartilhe senhas ou códigos de acesso.',
+  ].join('\n');
+  return 'https://wa.me/?text='+encodeURIComponent(message);
+}
