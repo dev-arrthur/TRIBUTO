@@ -2,10 +2,11 @@ import { assertVisibilityMember } from './visibility.mjs';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { normalizeAttachments } from '../chat/attachments.mjs';
+import { decodeClientDocument, CLIENT_DOCUMENT_BODY_LIMIT } from './document-upload.mjs';
 
 export const WORKSPACE_MODULES = new Set(['guias', 'financeiro', 'documentos']);
 export const WORKSPACE_UPLOAD_LIMIT = 2 * 1024 * 1024;
-export const WORKSPACE_BODY_LIMIT = 4 * Math.ceil(WORKSPACE_UPLOAD_LIMIT / 3) + 32_000;
+export const WORKSPACE_BODY_LIMIT = CLIENT_DOCUMENT_BODY_LIMIT;
 
 const PAGE_SIZE = 25;
 const invoiceStatuses = ['aberto', 'pago', 'cancelado'];
@@ -47,7 +48,8 @@ function field(value, maximum, label, required = false) {
   return normalized || null;
 }
 
-function fileValue(file) {
+function fileValue(file, clientUpload = false) {
+  if (clientUpload && file != null) return decodeClientDocument(file);
   if (file == null) return null;
   if (typeof file.base64 !== 'string' || !file.base64 || file.base64.length > Math.ceil(WORKSPACE_UPLOAD_LIMIT / 3) * 4) {
     invalid('Envie um arquivo de até 2 MB.');
@@ -136,7 +138,7 @@ export class ClientWorkspaceStore {
   async insert(clientId, module, input, actorId, origin, verifyScope = connection => assertVisibilityMember(connection, clientId, origin === 'cliente' ? null : actorId)) {
     if (!WORKSPACE_MODULES.has(module)) invalid('Módulo inválido.');
     if (!input || typeof input !== 'object' || Array.isArray(input)) invalid('Informe os dados do registro.');
-    const attachment = fileValue(input.file);
+    const attachment = fileValue(input.file, origin === 'cliente' && module === 'documentos');
     if (module === 'documentos' && !attachment) invalid('Escolha o documento para envio.');
     const title = field(input.title || attachment?.name?.slice(0, 160), 160, 'o título', true);
     const description = field(input.description, 2000, 'a descrição');

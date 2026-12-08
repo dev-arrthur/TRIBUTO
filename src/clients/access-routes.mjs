@@ -3,6 +3,7 @@ import { hashPassword, newSecret, safeEqualHex, verifyPassword } from '../platfo
 import { clientAccessView, clientLoginAttemptKey, prepareClientActivation } from './access-store.mjs';
 import { sendAttachment } from '../chat/attachments.mjs';
 import { WORKSPACE_MODULES, WORKSPACE_BODY_LIMIT } from './workspace-store.mjs';
+import { CLIENT_DOCUMENT_BODY_LIMIT } from './document-upload.mjs';
 import { grantedClientModules } from './profile-fields.mjs';
 import { requireDirectoryClient } from './directory-admin.mjs';
 import { assistanceReason } from './assistance-store.mjs';
@@ -378,7 +379,7 @@ export function createClientPortalRouter({ accessStore, assistanceStore, clientS
       if (id && action === 'respond' && req.method === 'POST') {
         if (auth.assisted) fail(403, 'CLIENT_ASSIST_READ_ONLY', 'O suporte assistido permite somente leitura.');
         if (!safeEqualHex(auth.session.csrfToken, req.headers['x-csrf-token'])) fail(403,'CSRF','Token de proteção inválido.');
-        const body = await readBody(req, WORKSPACE_BODY_LIMIT);
+        const body = await readBody(req, CLIENT_DOCUMENT_BODY_LIMIT);
         return send(res, 200, await documentRequests.respond(auth.client.id, id, body.file));
       }
       fail(404, 'NOT_FOUND', 'Rota inexistente.');
