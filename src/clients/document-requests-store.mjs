@@ -78,14 +78,15 @@ export class ClientDocumentRequestStore {
     ].join(' '));
   }
 
-  async list(clientId, page = 1, department = null) {
+  async list(clientId, page = 1, department = null, status = null) {
     if (!Number.isSafeInteger(page) || page < 1 || page > 1000) invalid('Revise a página solicitada.');
     const [rows] = await this.pool.execute(
       'SELECT id,department,purpose,title,description,due_date,status,response_filename,created_at,updated_at'
       + ' FROM platform_client_document_requests WHERE client_id=?'
       + (department ? ' AND department=?' : '')
-      + ' ORDER BY created_at DESC,id DESC LIMIT 26 OFFSET ?', department
-        ? [clientId, department, (page - 1) * LIMIT] : [clientId, (page - 1) * LIMIT]);
+      + (status ? ' AND status=?' : '')
+      + ' ORDER BY created_at DESC,id DESC LIMIT 26 OFFSET ?',
+      [clientId, ...(department ? [department] : []), ...(status ? [status] : []), (page - 1) * LIMIT]);
     return { items: rows.slice(0, LIMIT).map(rowView), page, hasMore: rows.length > LIMIT && page < 1000 };
   }
 
