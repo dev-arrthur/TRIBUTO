@@ -444,6 +444,13 @@ export function mountSuccessClients(root,{request,canCreate=false,canReview=fals
           notice.textContent='Explique exatamente o motivo do reenvio. O cliente verá a justificativa no aplicativo.';
         });
         correct.prepend(icon('arrow-repeat'));quick.append(correct);
+        const repeat=act('Cobrar novamente',()=>{
+          state.value='pendente';
+          notes.required=false;
+          if(!notes.value.trim())notes.value='A Maximum reforça a solicitação deste documento. Por favor, envie uma nova versão.';
+          notice.textContent='Este pedido aparecerá novamente entre as pendências do aplicativo, com histórico preservado.';
+        });
+        repeat.prepend(icon('bell'));quick.append(repeat);
         state.addEventListener('change',()=>{notes.required=state.value==='correcao-solicitada';});
         control.insertBefore(quick,control.lastChild.previousSibling);
         control.addEventListener('submit',async event=>{

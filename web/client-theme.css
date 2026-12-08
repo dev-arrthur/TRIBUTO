@@ -711,3 +711,16 @@ html[data-client-theme="dark"] .client-request-success{background:#224030;color:
   .client-request-detail-content{padding:13px;}
 }
 @media(prefers-reduced-motion:reduce){.client-request-detail-dialog::backdrop{backdrop-filter:none;}}
+
+/* Acesso direto ao pedido pelo quadro inicial. */
+.client-rail-open-request{
+  box-sizing:border-box;width:100%;text-align:left;
+  border:1px solid transparent;font:inherit;cursor:pointer;
+  color:var(--cp-text);background:transparent;
+}
+.client-rail-open-request:hover{
+  background:var(--cp-soft);border-color:var(--cp-border);
+}
+.client-rail-open-request:focus-visible{
+  outline:2px solid var(--cp-focus);outline-offset:2px;
+}

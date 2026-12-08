@@ -275,7 +275,10 @@ export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,des
   closeButton.addEventListener('click',close);
   dialog.addEventListener('cancel',()=>{dialog.hidden=true;});
   return {
-    open:item=>void openRequest(item),
+    open:(item,clientId)=>{
+      if(clientId&&company!==clientId)company=clientId;
+      void openRequest(item);
+    },
     update(data,id,options={}){
       if(inactive)return;
       const changed=company!==id;
