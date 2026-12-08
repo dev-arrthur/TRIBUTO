@@ -3,6 +3,8 @@ const BASE = '/clients/success/document-requests';
 const STATES = Object.freeze({
   pendente:'Aguardando envio',
   enviado:'Enviado pelo cliente',
+  'aguardando-aprovacao':'Aguardando aprovação',
+  'correcao-solicitada':'Correção solicitada',
   recebido:'Recebido pela equipe',
   'em-analise':'Em análise',
   concluido:'Concluído',
@@ -286,7 +288,7 @@ export function mountSuccessClients(root,{request,canCreate=false,canReview=fals
       holder.replaceChildren(
         stat('Total de pedidos',Number(values.total)||0,'Histórico registrado','files'),
         stat('Aguardando envio',Number(values.pending)||0,'Ação do cliente','hourglass-split'),
-        stat('Recebidos',Number(values.received)||0,'Prontos para conferência','inbox'),
+        stat('Aguardando aprovação',Number(values.received)||0,'Documentos enviados','inbox'),
         stat('Em análise',Number(values.reviewing)||0,'Equipe Maximum','search'),
         stat('Concluídos',Number(values.completed)||0,'Documentos finalizados','check-circle'),
         stat('Fora do prazo',Number(values.overdue)||0,'Ainda não concluídos','exclamation-circle'),
@@ -375,18 +377,47 @@ export function mountSuccessClients(root,{request,canCreate=false,canReview=fals
         body.append(note);
       }
       body.append(documentPreview(company,record));
+      if(Array.isArray(data.versions)&&data.versions.length) {
+        const versions=el('section','cs-v4-versions');
+        versions.append(el('h3','','Versões do documento'));
+        const list=el('div','cs-v4-versions-list');
+        for(const file of data.versions){
+          const entry=el('div','cs-v4-version');
+          entry.append(el('strong','','Versão '+file.version+' · '+file.name),
+            el('small','',file.size?Math.ceil(file.size/1024)+' KB':''));
+          const url='/v1/platform'+companyPath(company.id)+'/'+encodeURIComponent(item.id)
+            +'/versions/'+encodeURIComponent(file.id);
+          const download=el('a','Baixar','button button-quiet');
+          download.href=url+'/file';
+          entry.append(download);
+          if(/\.(pdf|png|jpg|jpeg|webp|txt|csv)$/i.test(file.name)){
+            const view=el('a','Visualizar','button button-quiet');
+            view.href=url+'/preview';view.target='_blank';view.rel='noopener noreferrer';
+            entry.append(view);
+          }
+          list.append(entry);
+        }
+        versions.append(list);body.append(versions);
+      }
+      if(record.status==='correcao-solicitada' && record.correctionNote){
+        const feedback=el('section','cs-v4-instructions');
+        feedback.append(el('h3','','Correção solicitada'),el('p','',record.correctionNote));
+        body.append(feedback);
+      }
       if(canReview){
         const control=el('form','cs-v4-status-form');
         control.append(el('h3','','Registrar atendimento e recebimento'));
         const state=select({
           pendente:'Aguardando envio',
-          enviado:'Arquivo enviado pelo cliente',
+          enviado:'Arquivo enviado pelo cliente (legado)',
+          'aguardando-aprovacao':'Aguardando aprovação do time',
+          'correcao-solicitada':'Correção solicitada · reenviar documento',
           recebido:'Recebido pela equipe (inclusive por outro canal)',
           'em-analise':'Em análise',
           concluido:'Concluído'
         },record.status);
         const notes=el('textarea');notes.rows=2;notes.maxLength=500;
-        notes.placeholder='Ex.: Recebido por e-mail, conferido com o responsável…';
+        notes.placeholder='Ex.: documento legível e completo; ou explique exatamente o que precisa ser corrigido…';
         const notice=el('p','cs-v4-status-feedback');
         notice.setAttribute('role','status');
         const save=el('button','Salvar situação','button button-primary');
@@ -401,10 +432,27 @@ export function mountSuccessClients(root,{request,canCreate=false,canReview=fals
         });
         mark.prepend(icon('check2-circle'));
         quick.append(mark);
+        const approve=act('Aprovar documento',()=>{
+          state.value='concluido';
+          notes.required=false;
+          notice.textContent='Confirme a aprovação e conclusão deste pedido.';
+        });
+        approve.prepend(icon('patch-check'));quick.append(approve);
+        const correct=act('Pedir nova versão',()=>{
+          state.value='correcao-solicitada';
+          notes.required=true;notes.focus();
+          notice.textContent='Explique exatamente o motivo do reenvio. O cliente verá a justificativa no aplicativo.';
+        });
+        correct.prepend(icon('arrow-repeat'));quick.append(correct);
+        state.addEventListener('change',()=>{notes.required=state.value==='correcao-solicitada';});
         control.insertBefore(quick,control.lastChild.previousSibling);
         control.addEventListener('submit',async event=>{
           event.preventDefault();
           if(save.disabled||serial!==dialogVersion)return;
+          if(state.value==='correcao-solicitada'&&!notes.value.trim()){
+            notes.required=true;notice.textContent='Informe ao cliente o motivo para reenviar o documento.';
+            notes.focus();return;
+          }
           save.disabled=true;notice.textContent='Salvando atendimento…';
           try{
             const body={status:state.value,note:notes.value.trim()};
@@ -430,7 +478,7 @@ export function mountSuccessClients(root,{request,canCreate=false,canReview=fals
         entry.append(el('span','cs-v4-event-dot'));
         const content=el('div');
         content.append(el('strong','',
-          ({criado:'Solicitação criada',arquivo:'Arquivo enviado pelo cliente',situacao:'Situação atualizada'}[event.kind]||'Atualização')+
+          ({criado:'Solicitação criada',arquivo:'Nova versão enviada pelo cliente',situacao:'Situação atualizada'}[event.kind]||'Atualização')+
           (event.status?' · '+(STATES[event.status]||event.status):'')));
         content.append(el('small','',ptDateTime(event.createdAt)+' · '+(event.actorType==='cliente'?'Cliente':'Equipe Maximum')));
         if(event.note)content.append(el('p','',event.note));
@@ -472,7 +520,7 @@ export function mountSuccessClients(root,{request,canCreate=false,canReview=fals
       link.href='/v1/platform'+companyPath(company.id)+'/'+encodeURIComponent(item.id)+'/file';
       link.prepend(icon('download'));controls.append(link);
     }
-    if(canReview && ['pendente','enviado'].includes(item.status)){
+    if(canReview && ['pendente','enviado','aguardando-aprovacao','recebido','em-analise','correcao-solicitada'].includes(item.status)){
       const receipt=act('Registrar recebimento',()=>void openRequest(company,item,version));
       receipt.prepend(icon('check2-circle'));controls.append(receipt);
     }

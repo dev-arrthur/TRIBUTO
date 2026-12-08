@@ -58,12 +58,14 @@ export function buildClientNotifications(loaded, today, limit = MAX_NOTIFICATION
   }
   const requests = Array.isArray(loaded?.requests?.items) ? loaded.requests.items : [];
   for (const record of requests) {
-    if (record?.status !== 'pendente' || typeof record.id !== 'string') continue;
+    if (!['pendente','correcao-solicitada'].includes(record?.status) || typeof record.id !== 'string') continue;
     const departments = { sucesso: 'Sucesso do Cliente', fiscal: 'Fiscal', contabil: 'Contábil', dp: 'Departamento Pessoal' };
     items.push({
-      id: 'solicitacao:' + record.id,
-      title: 'Documento solicitado',
-      message: String(record.title || 'Envio necessário') + ' · ' + (departments[record.department] || 'Maximum'),
+      id: 'solicitacao:' + record.id + ':' + record.status + ':' + (record.updatedAt || ''),
+      title: record.status==='correcao-solicitada'?'Correção de documento solicitada':'Documento solicitado',
+      message: String(record.title || 'Envio necessário') + ' · '
+        + (record.status==='correcao-solicitada'?(record.correctionNote || 'Enviar nova versão')
+          :(departments[record.department] || 'Maximum')),
       href: '#modulo-documentos',
       icon: 'folder2-open',
       kind: 'warning',
