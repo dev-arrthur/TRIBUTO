@@ -46,7 +46,7 @@
   padding: 10px 17px;
   border-bottom: 1px solid var(--wa-line);
   color: var(--blue);
-  background: var(--portal-hover, #f7ebed);
+  background: var(--portal-hover, var(--brand-soft, #fbf3ee));
   font-size: 12px;
 }
 .wa-unavailable, .wa-thread-empty { flex: 1; display: grid; place-items: center; padding: var(--wa-chat-space); }
@@ -128,10 +128,10 @@
 }
 
 .wa-navigation {
-  --wa-bar-background: var(--blue-dark, #670c14);
-  --wa-bar-hover: #7f2730;
-  --wa-bar-active: #923641;
-  --wa-bar-indicator: #ffd6dd;
+  --wa-bar-background: var(--brand-primary, #770004);
+  --wa-bar-hover: var(--brand-primary-hover, #5c0003);
+  --wa-bar-active: var(--brand-primary-hover, #5c0003);
+  --wa-bar-indicator: var(--brand-accent, #e49451);
   position: sticky;
   top: var(--portal-header-size, 0px);
   z-index: 10;
@@ -146,11 +146,6 @@
   background: var(--wa-bar-background);
   border-bottom: 1px solid rgba(255, 255, 255, .16);
 }
-[data-theme="dark"] .wa-navigation {
-  --wa-bar-background: #45252e;
-  --wa-bar-hover: #60353f;
-  --wa-bar-active: #713c49;
-}
 .wa-nav-group { position: relative; min-width: 0; }
 .wa-nav-button {
   position: relative;
@@ -164,7 +159,7 @@
   padding: 0;
   border: 0;
   border-radius: 9px;
-  color: #fff2f4;
+  color: var(--brand-on-primary, #fff);
   background: transparent;
   font-size: 17px;
   transition: background-color .16s ease, color .16s ease;
@@ -179,7 +174,7 @@
   background: var(--wa-bar-indicator);
   content: "";
 }
-.wa-inbox .wa-nav-button:focus-visible { outline: 2px solid #fff2f4; outline-offset: -2px; }
+.wa-inbox .wa-nav-button:focus-visible { outline: 2px solid var(--brand-on-primary, #fff); outline-offset: -2px; }
 .wa-nav-button:disabled { opacity: .55; cursor: default; }
 .wa-nav-chevron { font-size: 8px; transition: transform .16s ease; }
 .wa-nav-button[aria-expanded="true"] .wa-nav-chevron { transform: rotate(180deg); }
@@ -191,7 +186,7 @@
   padding: 2px 3px;
   border: 1px solid var(--wa-bar-indicator);
   border-radius: 10px;
-  background: #ad2943;
+  background: var(--brand-primary, #770004);
   color: white;
   font-size: 9px;
   font-weight: 700;
@@ -204,7 +199,7 @@
   z-index: 1;
   padding: 5px 8px;
   border-radius: 6px;
-  background: #41232b;
+  background: var(--brand-primary, #770004);
   color: #fff;
   content: attr(data-label);
   font-size: 11px;
@@ -253,7 +248,7 @@
   text-align: start;
   transition: background-color .14s ease, color .14s ease;
 }
-.wa-nav-option:is(:hover, [aria-current]) { color: var(--blue, #8a1821); background: var(--portal-hover, #f7ebed); }
+.wa-nav-option:is(:hover, [aria-current]) { color: var(--brand-link, #770004); background: var(--portal-hover, var(--brand-soft, #fbf3ee)); }
 .wa-nav-option:not([aria-current]) .bi { visibility: hidden; }
 .wa-nav-option:focus-visible { outline-offset: -2px; }
 @keyframes wa-nav-reveal {
@@ -344,8 +339,8 @@
 .wa-pill { padding: 5px 9px; border-radius: 100px; background: var(--wa-background); color: var(--wa-muted); font-size: 11px; font-weight: 650; }
 .wa-pill-active { background: var(--wa-soft); color: var(--wa-accent); }
 .wa-connection-area {
-  --wa-accent: var(--blue, #8a1821);
-  --wa-soft: var(--portal-hover, #f7ebed);
+  --wa-accent: var(--brand-link, #770004);
+  --wa-soft: var(--portal-hover, var(--brand-soft, #fbf3ee));
   --wa-connected-ink: #146445;
   --wa-connected-fill: #e5f4ed;
   --wa-pending-ink: #815517;

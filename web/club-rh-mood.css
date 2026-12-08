@@ -1,10 +1,10 @@
 .club-rh-mood {
   --rh-surface: var(--portal-surface, #fff);
-  --rh-edge: var(--portal-edge, #ebdfe1);
-  --rh-light: var(--portal-floor, #faf7f7);
-  --rh-accent: var(--blue, #8a1821);
-  --rh-chart-ink: #984461;
-  --rh-rose: #963a59;
+  --rh-edge: var(--portal-edge, var(--brand-border, #e4d9d3));
+  --rh-light: var(--portal-floor, var(--brand-canvas, #faf8f6));
+  --rh-accent: var(--brand-link, #770004);
+  --rh-chart-ink: var(--brand-link, #770004);
+  --rh-rose: var(--brand-link, #770004);
   --rh-amber: #8b5e15;
   --rh-blue: #326991;
   --rh-green: #287463;
@@ -22,8 +22,6 @@
 }
 
 [data-theme="dark"] .club-rh-mood {
-  --rh-chart-ink: #f1a1bd;
-  --rh-rose: #faaec7;
   --rh-amber: #f1c36e;
   --rh-blue: #9bcef6;
   --rh-green: #82dac2;
@@ -56,7 +54,7 @@
   width: clamp(34px, 5cqi, 48px);
   aspect-ratio: 1;
   border-radius: 12px;
-  background: #8a3454;
+  background: var(--brand-primary, #770004);
   color: #fff;
   font-size: clamp(17px, 2.4cqi, 24px);
 }

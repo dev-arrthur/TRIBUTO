@@ -89,13 +89,10 @@
 .ta-primary,
 .ta-primary:hover {
   color: white;
-  background: var(--blue);
-  border-color: var(--blue);
+  background: var(--brand-primary, #770004);
+  border-color: var(--brand-primary, #770004);
 }
-[data-theme='dark'] .ta-primary,
-[data-theme='dark'] .ta-primary:hover {
-  color: #2a1820;
-}
+.ta-primary:hover { background: var(--brand-primary-hover, #5c0003); border-color: var(--brand-primary-hover, #5c0003); }
 .ta-danger {
   color: #9c283a;
 }

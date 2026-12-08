@@ -2,8 +2,8 @@
   position: fixed; z-index: 30; inset-inline-end: var(--portal-fab-right);
   bottom: calc(var(--portal-fab-bottom) + var(--portal-fab-step));
   display: grid; place-items: center; width: var(--portal-fab-size); height: var(--portal-fab-size);
-  padding: 0; background: var(--portal-surface, white); border: 1px solid var(--portal-edge, #dcccd0);
-  border-radius: 50%; color: var(--blue, #86283c); box-shadow: 0 5px 16px rgb(60 24 32 / .17); cursor: pointer;
+  padding: 0; background: var(--portal-surface, white); border: 1px solid var(--portal-edge, var(--brand-border, #e4d9d3));
+  border-radius: 50%; color: var(--brand-link, #770004); box-shadow: 0 5px 16px rgb(60 24 32 / .17); cursor: pointer;
 }
 .va-launcher:hover, .va-launcher[aria-expanded=true] { background: var(--portal-hover); border-color: currentColor; }
 .va-star { position: relative; font: 700 26px/1 system-ui,sans-serif; }
@@ -12,7 +12,7 @@
   position: fixed; inset: 0;
   box-sizing: border-box; margin: auto; padding: 0; width: min(370px, calc(100vw - 24px));
   max-height: min(510px, calc(100dvh - 24px));
-  border: 1px solid var(--portal-edge, #e7dadc); border-radius: 17px; color: var(--ink, #332629);
+  border: 1px solid var(--portal-edge, var(--brand-border, #e4d9d3)); border-radius: 17px; color: var(--ink, var(--brand-text, #545454));
   background: var(--portal-surface, white); box-shadow: 0 16px 48px rgb(49 19 29 / .2);
 }
 .va-panel:popover-open { display: flex; flex-direction: column; }

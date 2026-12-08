@@ -1,7 +1,7 @@
 // Editor de stories Maximum: prévia 9:16, rascunho, publicação,
 // artes enviadas pelo time e botões HTTPS. Sem HTML arbitrário.
 const COLORS = [
-  ['wine', 'Vinho Maximum'],
+  ['wine', 'Marsala Maximum'],
   ['ocean', 'Azul editorial'],
   ['gold', 'Dourado'],
   ['violet', 'Roxo'],

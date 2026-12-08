@@ -1,0 +1,40 @@
+/* Maximum · paleta oficial compartilhada pelo painel e pelo Portal do Cliente. */
+:root {
+  --brand-primary: #770004;
+  --brand-primary-hover: #5c0003;
+  --brand-accent: #e49451;
+  --brand-accent-hover: #de8b4e;
+  --brand-gray-dark: #545454;
+  --brand-gray-light: #a6a6a6;
+  --brand-on-primary: #fff;
+  --brand-on-primary-muted: #fbe8d8;
+  --brand-on-accent: #5c0003;
+  --brand-link: var(--brand-primary);
+  --brand-link-hover: var(--brand-primary-hover);
+  --brand-text: var(--brand-gray-dark);
+  --brand-muted: #6b6b6b;
+  --brand-canvas: #faf8f6;
+  --brand-surface: #fff;
+  --brand-soft: #fbf3ee;
+  --brand-soft-strong: #f6e4d7;
+  --brand-accent-soft: #fff0e2;
+  --brand-border: #e4d9d3;
+  --brand-focus: var(--brand-primary);
+  --brand-gradient: linear-gradient(135deg, #4d0003 0%, #770004 65%, #8f291f 100%);
+  --brand-logo-filter: brightness(0) saturate(100%) invert(18.83%) sepia(50.89%) saturate(3025.31%) hue-rotate(337.06deg) brightness(70.35%) contrast(124.19%);
+}
+
+/* O marsala continua nos botões; o laranja dá contraste a links e foco no escuro. */
+:root[data-theme="dark"], :root[data-client-theme="dark"] {
+  --brand-link: var(--brand-accent);
+  --brand-link-hover: #f2b17c;
+  --brand-text: #f4f2f0;
+  --brand-muted: #c2bcb7;
+  --brand-canvas: #191919;
+  --brand-surface: #242424;
+  --brand-soft: #302923;
+  --brand-soft-strong: #403026;
+  --brand-accent-soft: #3b2b20;
+  --brand-border: #48403a;
+  --brand-focus: var(--brand-accent);
+}

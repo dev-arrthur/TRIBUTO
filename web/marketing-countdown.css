@@ -9,23 +9,23 @@
 }
 .mc-clock-host[hidden], .mc-clock [hidden] { display: none !important; }
 .mc-clock {
-  --mc-surface: var(--portal-surface, #fff);
-  --mc-floor: var(--portal-floor, #faf7f7);
-  --mc-edge: var(--portal-edge, #e9dce0);
-  --mc-accent: var(--blue, #8a1821);
-  --mc-tint: var(--portal-hover, #f7e9ee);
+  --mc-surface: var(--brand-surface, #fff);
+  --mc-floor: var(--brand-canvas, #faf8f6);
+  --mc-edge: var(--brand-border, #e4d9d3);
+  --mc-accent: var(--blue, var(--brand-link, #770004));
+  --mc-tint: var(--brand-soft, #fbf3ee);
   --mc-error: #a4432e;
   position: relative;
-  color: var(--ink, #30262b);
+  color: var(--ink, var(--brand-text, #545454));
   border: 1px solid var(--mc-edge);
   border-radius: 18px;
   background: var(--mc-surface);
-  box-shadow: 0 14px 45px #40142520, 0 2px 7px #4014250b;
+  box-shadow: 0 14px 45px rgb(84 84 84 / 13%), 0 2px 7px rgb(84 84 84 / 4%);
   pointer-events: auto;
   animation: mc-arrive .3s ease-out both;
   overflow: hidden;
 }
-[data-theme="dark"] .mc-clock { --mc-error: #ffc497; --mc-accent: #f1aebc; box-shadow: 0 15px 40px #0006; }
+[data-theme="dark"] .mc-clock { --mc-error: #ffc497; box-shadow: 0 15px 40px #0006; }
 .mc-clock *, .mc-clock *::before, .mc-clock *::after { box-sizing: border-box; }
 .mc-clock a { color: inherit; text-decoration: none; }
 .mc-clock :is(a,button):focus-visible { outline: 2px solid var(--mc-accent); outline-offset: -3px; }
@@ -37,12 +37,12 @@
   position: relative; display: grid; place-items: center; flex: 0 0 38px; width: 38px; height: 38px;
   border: 1px solid var(--mc-edge); border-radius: 50%; background: var(--mc-tint); color: var(--mc-accent); font-size: 19px;
 }
-.mc-clock-dial::after { content: ''; position: absolute; inset: -4px; border: 1px solid var(--mc-accent); border-radius: inherit; opacity: .2; }
+.mc-clock-dial::after { content: ''; position: absolute; inset: -4px; border: 1px solid var(--brand-accent, #e49451); border-radius: inherit; opacity: .2; }
 .mc-clock-copy { min-width: 0; display: grid; gap: 3px; }
 .mc-clock-eyebrow { font-size: 8px; font-weight: 800; letter-spacing: .12em; color: var(--mc-accent); }
 .mc-clock-title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.5; font-weight: 650; }
 .mc-clock-time { font-size: 27px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.035em; }
-.mc-clock-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted, #776970); font-size: 9px; }
+.mc-clock-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted, var(--brand-muted, #6b6b6b)); font-size: 9px; }
 .mc-clock-expand { display: grid; place-items: center; align-content: center; flex: 0 0 38px; align-self: stretch; gap: 7px; min-height: 44px; border: 0; padding: 8px 5px; background: transparent; color: var(--mc-accent); }
 .mc-clock-expand:hover { background: var(--mc-floor); }
 .mc-clock-expand > i { transition: transform .2s ease; }

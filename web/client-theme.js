@@ -47,7 +47,7 @@ export function mountClientAppearance({
     root.dataset.clientThemePreference = preference;
     root.dataset.clientAccent = accent;
     documentRef.querySelector?.('meta[name="theme-color"]')
-      ?.setAttribute('content', resolved === 'dark' ? '#16151f' : '#fffaf9');
+      ?.setAttribute('content', '#770004');
     for (const control of documentRef.querySelectorAll('[data-client-theme-choice]')) {
       const selected = control.dataset.clientThemeChoice === preference;
       control.setAttribute('aria-pressed', String(selected));
@@ -62,7 +62,7 @@ export function mountClientAppearance({
       control.setAttribute('aria-pressed', String(selected));
     }
     for (const status of documentRef.querySelectorAll('[data-client-accent-status]')) {
-      status.textContent = 'Cor: ' + ({ wine: 'Vinho Maximum', plum: 'Ameixa', ocean: 'Azul petróleo' }[accent]);
+      status.textContent = 'Cor: ' + ({ wine: 'Marsala Maximum', plum: 'Ameixa', ocean: 'Azul petróleo' }[accent]);
     }
   }
 

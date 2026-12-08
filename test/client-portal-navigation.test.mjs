@@ -44,7 +44,7 @@ test('página integra foto à direita, menu de conta e navbar inferior responsiv
   assert.match(css, /safe-area-inset-bottom/);
   assert.match(css, /transform: translateX\(-50%\)/);
   assert.match(css, /\.client-bottom-item\.active::after/);
-  assert.match(css, /background: #c4d77d/);
+  assert.match(css, /background:\s*var\(--brand-accent,\s*#e49451\)/);
   assert.match(css, /\.client-bottom-item > span\s*\{[\s\S]*clip-path: inset\(50%\)/);
   assert.match(html, /id="clientBottomHome"[^>]+aria-label="Início"/);
   assert.match(html, /id="clientMoreModules"[^>]+aria-label="Mais serviços"/);

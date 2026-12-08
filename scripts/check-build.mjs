@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { access, readdir } from 'node:fs/promises';
 
-for (const file of ['../web/index.html', '../web/styles.css', '../web/app.js', '../web/club.js', '../web/club-routes.js', '../web/club.css', '../web/people.js', '../web/people.css',
+for (const file of ['../web/index.html', '../web/brand.css', '../web/styles.css', '../web/app.js', '../web/club.js', '../web/club-routes.js', '../web/club.css', '../web/people.js', '../web/people.css',
   '../web/club-check-in.js', '../web/club-check-in.css', '../web/club-rh-mood.js', '../web/club-rh-mood.css',
   '../web/maxhub.js', '../web/maxhub.css', '../web/maxhub-social.js', '../web/maxhub-social.css', '../web/maxhub-people.js', '../web/maxhub-people.css',
   '../web/virtual-assistant.js', '../web/virtual-assistant.css', '../web/company-groups.js', '../web/company-import.js', '../web/company-directory.js', '../web/company-visibility.js', '../web/company-fiscal.js', '../web/fiscal-dashboard.js',

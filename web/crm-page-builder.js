@@ -1,12 +1,12 @@
 const PATH = '/marketing/crm';
 const BLOCK_LIMIT = 48;
 const BLOCKS = {
-  hero: { name: 'Destaque', icon: 'megaphone', defaults: { title: 'Destaque da edição', text: 'Apresente a novidade principal.', color: '#ffffff', background: '#822039', padding: 28, borderRadius: 12 } },
+  hero: { name: 'Destaque', icon: 'megaphone', defaults: { title: 'Destaque da edição', text: 'Apresente a novidade principal.', color: '#ffffff', background: '#770004', padding: 28, borderRadius: 12 } },
   heading: { name: 'Título', icon: 'type', defaults: { title: 'Título da seção' } },
   text: { name: 'Texto', icon: 'journal-text', defaults: { text: 'Escreva aqui o conteúdo da seção.' } },
   image: { name: 'Imagem por link', icon: 'image', defaults: { align: 'center' } },
   button: { name: 'Botão', icon: 'link-45deg', defaults: { title: 'Saiba mais' } },
-  quote: { name: 'Citação', icon: 'chat-square-text', defaults: { title: 'Fonte ou autor', text: 'Escreva uma citação ou destaque uma informação.', background: '#f8f0f3' } },
+  quote: { name: 'Citação', icon: 'chat-square-text', defaults: { title: 'Fonte ou autor', text: 'Escreva uma citação ou destaque uma informação.', background: '#fbf3ee' } },
   list: { name: 'Lista', icon: 'list-task', defaults: { title: 'Nesta edição', text: 'Primeiro item\nSegundo item\nTerceiro item' } },
   video: { name: 'Link de vídeo', icon: 'play-fill', defaults: { title: 'Assistir ao vídeo' } },
   links: { name: 'Grupo de links', icon: 'arrow-up-right', defaults: { title: 'Mais conteúdos' } },
@@ -21,14 +21,14 @@ const BUILTIN_TEMPLATES = [
   {
     name: 'Informativo', kind: 'landing', description: 'Capa, destaques e chamada para leitura.', title: 'Maximum Informa',
     blocks: [
-      { type: 'hero', title: 'Maximum Informa', text: 'Novidades, orientações e lembretes da Maximum Contábil.', color: '#ffffff', background: '#822039', padding: 32, borderRadius: 12, fontSize: 34 },
-      { type: 'heading', title: 'Nesta edição', color: '#822039' },
+      { type: 'hero', title: 'Maximum Informa', text: 'Novidades, orientações e lembretes da Maximum Contábil.', color: '#ffffff', background: '#770004', padding: 32, borderRadius: 12, fontSize: 34 },
+      { type: 'heading', title: 'Nesta edição', color: '#770004' },
       { type: 'list', title: '', text: 'Orientações para sua empresa\nPrazos para acompanhar\nConteúdos para consultar' },
       { type: 'divider' },
-      { type: 'heading', title: 'O que merece sua atenção', color: '#822039' },
+      { type: 'heading', title: 'O que merece sua atenção', color: '#770004' },
       { type: 'text', text: 'Use esta seção para explicar a principal novidade da edição, quem é afetado e o que precisa ser feito.' },
       { type: 'quote', title: 'Fique de olho', text: 'Reserve este espaço para um aviso importante ou um prazo que mereça destaque.' },
-      { type: 'heading', title: 'Acompanhe os próximos informativos', color: '#822039' },
+      { type: 'heading', title: 'Acompanhe os próximos informativos', color: '#770004' },
       { type: 'form', title: 'Receba o Maximum Informa', text: 'Quero receber o informativo' },
     ],
   },
@@ -582,7 +582,7 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
     }
     content.append(dimensions);
     const colors = el('div', 'cpe-color-grid');
-    for (const [key, label, defaultColor] of [['color', 'Cor do texto', '#2c2430'], ['background', 'Fundo do bloco', '#ffffff'], ['borderColor', 'Cor da borda', '#e5d5dc']]) {
+    for (const [key, label, defaultColor] of [['color', 'Cor do texto', '#545454'], ['background', 'Fundo do bloco', '#ffffff'], ['borderColor', 'Cor da borda', '#e4d9d3']]) {
       const group = el('div', 'cpe-color');
       const color = field(label, key, hex(block[key]) || defaultColor, { type: 'color' });
       color.input.disabled = !canEdit;
