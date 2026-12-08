@@ -18,6 +18,7 @@ class FakeElement {
   get textContent() { return this._text + this.children.map(x=>x?.textContent ?? '').join(''); }
   get lastChild() { return this.children.at(-1) || null; }
   append(...nodes) { this.children.push(...nodes); }
+  prepend(...nodes) { this.children.unshift(...nodes); }
   replaceChildren(...nodes) { this._text = ''; this.children = nodes; }
   setAttribute(key,value) { this.attributes.set(key,String(value)); }
   addEventListener(name,handler) { this.handlers.set(name,handler); }
