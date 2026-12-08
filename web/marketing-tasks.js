@@ -294,7 +294,6 @@ function buildShell(root) {
     <p class="mt-feedback" data-mt="feedback" role="status" hidden></p>
     <div class="mt-board" data-mt="board" aria-label="Quadro por situação"></div>
     <div class="mt-load-more">
-      <button type="button" class="mt-secondary mt-show-all" data-mt="showAll" aria-expanded="false" hidden><i class="bi bi-arrows-angle-expand" aria-hidden="true"></i><span>Mostrar todas as tarefas</span></button>
       <button type="button" class="mt-secondary" data-mt="more" hidden>Carregar mais tarefas</button>
       <button type="button" class="mt-secondary" data-mt="retry" hidden>Tentar novamente</button>
     </div>
@@ -414,7 +413,8 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   let eligiblePeople = [];
   let peopleRequest = null, peopleError = '';
   let page = 0, more = false, loading = false, disposed = false;
-  let expandedBoard = false, expandingBoard = false;
+  const expandedColumns = new Set();
+  let expandingColumnStatus = '';
   let activeItem = null, editing = false, saving = false, checklist = [], detailsRequest = 0, openTaskId = '';
   let deleting = null;
   let draggedId = '', moving = false;
@@ -567,11 +567,8 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
       || (a.dueAt || '9999').localeCompare(b.dueAt || '9999')
       || String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
     const groups = Object.fromEntries(Object.keys(STATUSES).map(status => [status, visible.filter(item => item.status === status).sort(rank)]));
-    const preview = !expandedBoard && (visible.length > MARKETING_BOARD_PREVIEW_LIMIT || more)
-      ? marketingTaskPreviewIds(visible) : null;
     ui.result.textContent = loading && !page ? 'Carregando tarefas…'
-      : `${visible.length} ${visible.length === 1 ? 'tarefa' : 'tarefas'}${more ? ' nas páginas carregadas' : ''}`
-        + (preview ? ` · ${preview.size} em destaque` : '');
+      : `${visible.length} ${visible.length === 1 ? 'tarefa' : 'tarefas'}${more ? ' nas páginas carregadas' : ''}`;
     const archiveOpen = Boolean(ui.board.querySelector('.mt-column[data-status="archived"][open]'));
     ui.board.replaceChildren(...Object.entries(groups).map(([status, entries]) => {
       const archive = status === 'archived';
@@ -608,9 +605,9 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
         });
       }
       const content = node('div', 'mt-column-content');
-      const shown = preview ? entries.filter(item => preview.has(item.id)) : entries;
+      const expanded = expandedColumns.has(status);
+      const shown = expanded ? entries : entries.slice(0, MARKETING_BOARD_PREVIEW_LIMIT);
       if (!entries.length) content.append(node('p', 'mt-empty', loading && !page ? 'Carregando…' : 'Nenhuma tarefa nesta situação.'));
-      else if (!shown.length) content.append(node('p','mt-preview-hidden','Mais tarefas ao expandir o quadro.'));
       else for (const [index,item] of shown.entries()) {
         const card = makeTaskCard(item, { assignees: teammates, companies: portfolio, today, canUpdate, openDetails, openEditor, moveTask, confirmDelete });
         card.dataset.status = status;
@@ -629,14 +626,25 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
         content.append(card);
       }
       column.append(head, content);
+      if (entries.length > MARKETING_BOARD_PREVIEW_LIMIT || more || expanded) {
+        const footer=node('div','mt-column-expand');
+        const toggle=node('button','mt-secondary mt-show-all');
+        toggle.type='button';
+        toggle.setAttribute('aria-controls',title.id);
+        toggle.setAttribute('aria-expanded',String(expanded));
+        toggle.disabled=loading || Boolean(expandingColumnStatus);
+        toggle.append(icon(expanded?'arrows-angle-contract':'arrows-angle-expand'),
+          node('span','',expandingColumnStatus===status?'Carregando tarefas…'
+            : expanded?'Mostrar apenas 12 tarefas'
+              :'Mostrar todas as tarefas'+(entries.length>MARKETING_BOARD_PREVIEW_LIMIT
+                ? ` (${entries.length})` : '')));
+        toggle.addEventListener('click',()=>void toggleColumn(status));
+        footer.append(toggle);
+        column.append(footer);
+      }
       return column;
     }));
-    ui.showAll.hidden = !expandedBoard && visible.length <= MARKETING_BOARD_PREVIEW_LIMIT && !more;
-    ui.showAll.disabled = loading || expandingBoard;
-    ui.showAll.setAttribute('aria-expanded', String(expandedBoard));
-    ui.showAll.querySelector('span').textContent = expandingBoard ? 'Carregando todas as tarefas…'
-      : expandedBoard ? 'Mostrar apenas 12 tarefas' : 'Mostrar todas as tarefas';
-    ui.more.hidden = !more || !expandedBoard;
+    ui.more.hidden = !more || !expandedColumns.size;
     ui.more.disabled = loading;
     ui.more.textContent = loading ? 'Carregando…' : 'Carregar mais tarefas';
     ui.refresh.disabled = loading;
@@ -671,24 +679,26 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
     }
   }
 
-  async function toggleAllTasks() {
-    if (disposed || loading || expandingBoard) return;
-    expandedBoard = !expandedBoard;
-    renderBoard();
-    if (!expandedBoard || !more) return;
-    expandingBoard = true;
+  async function toggleColumn(status) {
+    if (disposed || loading || expandingColumnStatus || !Object.hasOwn(STATUSES,status)) return;
+    if (expandedColumns.has(status)) {
+      expandedColumns.delete(status);
+      renderBoard();
+      return;
+    }
+    expandedColumns.add(status);
+    expandingColumnStatus=status;
     renderBoard();
     try {
-      // Carrega as páginas restantes sem exigir repetidos cliques.
-      // Um limite de segurança mantém o quadro responsivo em carteiras muito grandes.
-      for (let round = 0; !disposed && expandedBoard && more && round < 50; round++) {
-        const previousPage = page;
-        await load(page + 1);
-        if (page <= previousPage) break;
+      // Recupera páginas adicionais sem alterar a expansão das outras colunas.
+      for (let round=0; !disposed && more && round<50; round++) {
+        const previousPage=page;
+        await load(page+1);
+        if (page<=previousPage) break;
       }
     } finally {
-      expandingBoard = false;
-      if (!disposed) renderBoard();
+      expandingColumnStatus='';
+      if(!disposed)renderBoard();
     }
   }
 
@@ -1028,7 +1038,6 @@ export function mountMarketingTasks(root, { request, companies = [], canCreate, 
   ui.retry.addEventListener('click', () => void load());
   ui.refresh.addEventListener('click', () => void load());
   ui.more.addEventListener('click', () => void load(page + 1));
-  ui.showAll.addEventListener('click', () => void toggleAllTasks());
   ui.newTask.addEventListener('click', startNew);
   ui.back.addEventListener('click', () => moveStep(step - 1));
   ui.next.addEventListener('click', () => moveStep(step + 1));
