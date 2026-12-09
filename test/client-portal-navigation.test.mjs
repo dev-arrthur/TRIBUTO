@@ -67,7 +67,7 @@ test('página integra foto à direita, menu de conta e navbar inferior responsiv
   assert.match(css, /\.client-bottom-nav\s*\{[\s\S]*?position:fixed/);
   assert.match(css, /safe-area-inset-bottom/);
   assert.match(css, /transform:translateX\(-50%\)/);
-  assert.match(css, /\.client-bottom-item\[aria-expanded="true"\] \{background:var\(--client-nav-tint\)/);
+  assert.match(css, /\.client-bottom-item\[aria-expanded="true"\] \{background:var\(--client-nav-accent\);color:#fff/);
   assert.match(css, /\.client-bottom-item>span\s*\{[^}]*position:static[^}]*clip-path:none/);
   assert.match(html, /id="clientBottomHome"[^>]+aria-label="Início"/);
   assert.match(html, /id="clientMoreModules"[^>]+aria-label="Mais serviços"/);

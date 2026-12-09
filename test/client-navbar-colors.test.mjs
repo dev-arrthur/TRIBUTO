@@ -76,7 +76,7 @@ test('links ativos, perfil e Mais preservam estado acessível e a cor escolhida'
   const html = await readFile(new URL('../web/client-portal.html', import.meta.url), 'utf8');
   assert.match(css, /\.client-side-link\.active \{[^}]*background:var\(--client-nav-accent\)/);
   assert.match(css, /\.client-sidebar-account\.active \{[^}]*background:var\(--client-nav-tint\)/);
-  assert.match(css, /\.client-bottom-item\[aria-expanded="true"\] \{[^}]*color:var\(--client-nav-active-ink\)/);
+  assert.match(css, /\.client-bottom-item\[aria-expanded="true"\] \{background:var\(--client-nav-accent\);color:#fff/);
   assert.match(css, /\.client-more-link\[aria-current="page"\]/);
   assert.match(css, /outline:2px solid var\(--client-nav-focus\)/);
   assert.match(js, /link\.setAttribute\('aria-current', 'page'\)/);

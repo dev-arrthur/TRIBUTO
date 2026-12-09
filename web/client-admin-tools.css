@@ -1,42 +1,43 @@
 /* Ferramentas administrativas complementam o mesmo aplicativo usado pelo cliente. */
-.client-admin-toolbar { margin: 14px var(--client-content-gutter,24px) 4px; padding: 12px 14px; border: 1px solid var(--cp-border,#eadde2); border-radius: 12px; background: var(--cp-surface,#fff); display: flex; align-items: center; justify-content: space-between; gap: 14px; color: var(--cp-text,#251821); }
+.client-admin-toolbar { margin: 16px var(--client-content-gutter,24px) 4px; padding: 12px 16px; border: 1px solid var(--cp-border,#e8e2dc); border-radius: 20px; background: var(--cp-surface,#fff); display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--cp-text,#292623); }
 .client-admin-toolbar[hidden] { display: none; }
 .client-admin-toolbar-identity { display: flex; align-items: center; gap: 11px; min-width: 0; }
-.client-admin-toolbar-identity > i { flex: 0 0 35px; width: 35px; height: 35px; display: grid; place-items: center; border-radius: 11px; color: var(--cp-accent,#843650); background: var(--cp-soft,#f8f3f5); }
+.client-admin-toolbar-identity > i { flex: 0 0 38px; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; color: var(--cp-accent,#770004); background: var(--cp-soft,#f3ece5); }
 .client-admin-toolbar-identity > div { display: grid; gap: 3px; min-width: 0; }
 .client-admin-toolbar-identity strong { font-size: 12px; }
 .client-admin-toolbar-identity small { font-size: 11px; color: var(--cp-muted,#74636e); overflow-wrap: anywhere; }
 .client-admin-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
-.client-admin-action, .client-admin-close, .client-admin-toolbar-actions button { min-height:44px; border: 1px solid var(--cp-border,#e7dbe0); border-radius: 9px; background: var(--cp-surface,#fff); color: var(--cp-accent,#843650); padding: 9px 12px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.client-admin-action, .client-admin-close, .client-admin-toolbar-actions button { min-height:44px; border: 1px solid var(--cp-border,#e8e2dc); border-radius: 999px; background: var(--cp-surface,#fff); color: var(--cp-accent,#770004); padding: 10px 14px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .client-admin-action:hover, .client-admin-toolbar-actions button:hover { background: var(--cp-soft,#f8f3f5); }
 .client-admin-action:focus-visible, .client-admin-close:focus-visible, .client-admin-toolbar-actions button:focus-visible { outline: 2px solid var(--cp-focus,#770004); outline-offset: 3px; }
 .client-admin-action:disabled, .client-admin-toolbar-actions button:disabled { opacity: .6; cursor: wait; }
 .client-admin-module-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
 .client-portal-invoice > .client-admin-action, .client-bill-card > .client-admin-action, .client-request-card > .client-admin-action { margin-top: 14px; align-self: start; }
-.client-admin-dialog { width: min(720px,calc(100vw - 28px)); max-height: min(88dvh,900px); padding: 0; border: 1px solid var(--cp-border,#e9dce2); border-radius: 22px; background: var(--cp-surface,#fff); color: var(--cp-text,#251821); box-shadow: 0 24px 80px #10071140; }
+.client-admin-dialog { width: min(720px,calc(100vw - 28px)); max-height: min(88dvh,900px); padding: 0; border: 1px solid var(--cp-border,#e8e2dc); border-radius: 28px; background: var(--cp-surface,#fff); color: var(--cp-text,#292623); box-shadow: 0 24px 80px #211a1640; }
 .client-admin-dialog::backdrop { background: #150b169e; backdrop-filter: blur(5px); }
-.client-admin-dialog-header { position: sticky; top: 0; z-index: 1; background: var(--cp-surface,#fff); padding: 22px; display: flex; align-items: start; justify-content: space-between; gap: 18px; border-bottom: 1px solid var(--cp-border,#eadde2); }
+.client-admin-dialog-header { position: sticky; top: 0; z-index: 1; background: var(--cp-surface,#fff); padding: 26px; display: flex; align-items: start; justify-content: space-between; gap: 18px; border-bottom: 1px solid var(--cp-border,#e8e2dc); }
 .client-admin-dialog-header small { font-size: 9px; letter-spacing: .11em; font-weight: 800; color: var(--cp-accent,#843650); }
-.client-admin-dialog-header h2 { font-size: 22px; line-height: 1.25; margin: 7px 0 6px; }
+.client-admin-dialog-header h2 { font-size: 26px; line-height: 1.2; letter-spacing: -.04em; font-weight: 650; margin: 9px 0 8px; }
 .client-admin-dialog-header p { font-size: 12px; color: var(--cp-muted,#74636e); line-height: 1.5; margin: 0; }
 .client-admin-close { flex: 0 0 auto; }
-.client-admin-dialog-body { padding: 22px; }
+.client-admin-dialog-body { padding: 26px; }
 .client-admin-form, .client-admin-fields { display: grid; gap: 16px; }
 .client-admin-fields { border: 0; padding: 0; margin: 0; grid-template-columns: repeat(2,minmax(0,1fr)); min-width: 0; }
 .client-admin-field { display: grid; align-content: start; gap: 7px; min-width: 0; font-size: 12px; font-weight: 600; }
 .client-admin-field:has(textarea), .client-admin-field:has(input[type="file"]) { grid-column: 1 / -1; }
-.client-admin-field input, .client-admin-field select, .client-admin-field textarea { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid var(--cp-border,#ddcdd4); border-radius: 9px; background: var(--cp-page,#fff); color: var(--cp-text,#251821); padding: 10px 12px; font: inherit; font-weight: 400; }
+.client-admin-field input, .client-admin-field select, .client-admin-field textarea { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; border: 1px solid var(--cp-border,#e8e2dc); border-radius: 13px; background: var(--cp-page,#f5f3f0); color: var(--cp-text,#292623); padding: 12px 14px; font: inherit; font-size: 13px; font-weight: 400; }
 .client-admin-field input:focus, .client-admin-field select:focus, .client-admin-field textarea:focus { outline: 2px solid var(--cp-accent,#843650); outline-offset: 1px; }
 .client-admin-field small, .client-admin-form-note, .client-admin-contact-section > p { color: var(--cp-muted,#74636e); font-size: 11px; font-weight: 400; line-height: 1.5; margin: 0; }
 .client-admin-form-note, .client-admin-contact-section { grid-column: 1 / -1; }
 .client-admin-contact-section h3 { font-size: 15px; margin: 5px 0; }
 .client-admin-contact-list { display: grid; gap: 13px; margin: 12px 0; }
-.client-admin-contact-card { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding: 14px; border-radius: 12px; border: 1px solid var(--cp-border,#eadde2); background: var(--cp-soft,#faf7f8); }
+.client-admin-contact-card { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; padding: 18px; border-radius: 20px; border: 1px solid var(--cp-border,#e8e2dc); background: var(--cp-soft,#f3ece5); }
 .client-admin-text-button { grid-column: 1 / -1; justify-self: end; border: 0; background: transparent; color: var(--cp-accent,#843650); font-size: 11px; font-weight: 600; padding: 4px; cursor: pointer; }
 .client-admin-form-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--cp-border,#eadde2); padding-top: 15px; }
 .client-admin-form-status { margin: 0; font-size: 12px; line-height: 1.5; color: var(--cp-accent,#843650); overflow-wrap: anywhere; }
 .client-admin-form-footer button { flex: 0 0 auto; }
-.client-admin-module-choice { grid-column: 1 / -1; display: flex; gap: 13px; align-items: center; padding: 15px; border: 1px solid var(--cp-border,#eadde2); border-radius: 13px; cursor: pointer; }
+.client-admin-module-choice { grid-column: 1 / -1; display: flex; gap: 14px; align-items: center; padding: 18px; border: 1px solid var(--cp-border,#e8e2dc); border-radius: 18px; cursor: pointer; }
+.client-admin-module-choice:has(input:checked) { border-color:var(--cp-accent,#770004);background:var(--cp-soft,#f3ece5); }
 .client-admin-module-choice input { width: 18px; height: 18px; accent-color: var(--cp-accent,#843650); }
 .client-admin-module-choice > span { display: grid; gap: 5px; }
 .client-admin-module-choice strong { font-size: 13px; }
@@ -54,4 +55,4 @@
   .client-admin-text-button { min-height:44px; }
 }
 
-.client-admin-form .button-primary { background: var(--cp-accent-strong,#681f37); color: var(--cp-surface,#fff); border-color: transparent; }
+.client-admin-form .button-primary { min-height:44px; border-radius:999px; padding:11px 18px; background: var(--cp-accent-strong,#5c0003); color: var(--cp-surface,#fff); border-color: transparent; }
