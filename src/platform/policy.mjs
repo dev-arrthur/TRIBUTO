@@ -16,6 +16,15 @@ const MARKETING_ACTIONS = Object.freeze({ ...MODULE_ACTIONS, marketingCrmRead: '
   marketingInstagramRead: 'view', marketingInstagramManage: 'edit' });
 const RH_ACTIONS = Object.freeze({ ...MODULE_ACTIONS, clubMoodRead: 'manage' });
 const TECHNOLOGY_ACTIONS = Object.freeze({ ...MODULE_ACTIONS, smtpManage: 'manage', clientAppManage: 'manage', agentRead: 'view', agentManage: 'manage' });
+const FINANCE_ACTIONS = Object.freeze({ ...MODULE_ACTIONS,
+  financeRead: 'view', financeSync: 'edit',
+  financeReceivableCreate: 'edit', financeReceivableEdit: 'edit', financeReceivableCancel: 'manage',
+  financeBoletoGenerate: 'edit', financeBoletoEdit: 'edit', financeBoletoCancel: 'manage',
+  financeServiceOrderCreate: 'edit', financeServiceOrderEdit: 'edit', financeServiceOrderCancel: 'manage',
+  financeNfseIssue: 'manage', financeNfseCancel: 'manage', financeConnectionsManage: 'manage',
+});
+export const FINANCE_OPT_IN_ACTIONS = Object.freeze(Object.keys(FINANCE_ACTIONS)
+  .filter(action => action.startsWith('finance') && action !== 'financeRead'));
 const DOSSIER_MODULES = Object.freeze(['sucesso-do-cliente', 'diretoria']);
 const DOSSIER_ACTIONS = Object.freeze({
   dossierRead: 'view', dossierCreate: 'edit', dossierLink: 'edit',
@@ -39,7 +48,8 @@ const ACTION_PREREQUISITES = new Map([
   ['dossierCreate', 'dossierRead'],
   ['dossierLink', 'dossierRead'],
   ['clientDocumentCreate','clientDocumentRead'],
-  ['clientDocumentManage','clientDocumentRead']
+  ['clientDocumentManage','clientDocumentRead'],
+  ...FINANCE_OPT_IN_ACTIONS.map(action => [action, 'financeRead'])
 ]);
 
 export const MODULES = Object.freeze([
@@ -52,7 +62,7 @@ export const MODULES = Object.freeze([
   { id: 'contabil', label: 'Contábil', description: 'Rotinas contábeis e acompanhamento das empresas' },
   { id: 'fiscal', label: 'Fiscal', description: 'Notas, eventos e acompanhamento tributário' },
   { id: 'diretoria', label: 'Diretoria', description: 'Gestão e acompanhamento da operação' },
-  { id: 'financeiro', label: 'Financeiro', description: 'Tarefas por empresa e responsável', legacy: true },
+  { id: 'financeiro', label: 'Financeiro', description: 'Cobranças, boletos, ordens de serviço e NFS-e pela Omie' },
   { id: 'gestao', label: 'Gestão', description: 'Tarefas e acompanhamento da carteira', legacy: true }
 ].map((entry) => Object.freeze({ ...entry, available: true, actions: Object.freeze(Object.keys(actionLevels(entry.id))) })));
 export const LEVELS = Object.freeze(['view', 'edit', 'manage']);
@@ -62,6 +72,7 @@ function actionLevels(module) {
   if (module === 'marketing') return MARKETING_ACTIONS;
   if (module === 'rh') return RH_ACTIONS;
   if (module === 'tecnologia') return TECHNOLOGY_ACTIONS;
+  if (module === 'financeiro') return FINANCE_ACTIONS;
   if (module === 'diretoria') return DIRECTOR_MODULE_ACTIONS;
   if (module === 'sucesso-do-cliente') return DOSSIER_MODULE_ACTIONS;
   return MODULE_ACTIONS;
@@ -96,6 +107,11 @@ export function canPerform(user, module, action) {
   }
   if (user.role === 'admin') return true;
   const blocked = user.moduleGrants[module]?.blockedActions;
+  if (module === 'financeiro' && FINANCE_OPT_IN_ACTIONS.includes(action)) {
+    if (action === 'financeConnectionsManage') return false;
+    const enabled = user.moduleGrants[module]?.enabledActions;
+    if (!Array.isArray(enabled) || !enabled.includes(action)) return false;
+  }
   if (!Array.isArray(blocked)) return true;
   return !blocked.includes(action) && !blocked.includes(ACTION_PREREQUISITES.get(action));
 }

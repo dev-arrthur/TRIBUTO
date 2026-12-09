@@ -11,7 +11,7 @@ import { attachmentMime, sendAttachment } from '../api/file-types.mjs';
 import { handleMarketingMetrics, socialMetricsFields } from '../marketing/metrics-routes.mjs';
 import { handleMarketingCalendar } from '../marketing/calendar-routes.mjs';
 import { marketingPublicationFields, publicPublicationFields } from '../marketing/publication-fields.mjs';
-import { INTERNAL_WORK_ITEM_MODULES, MODULES, LEVELS, capabilitiesFor, permissionsFor, resourcePermissionsFor, canAccess, canAccessCompany, canAccessWorkItemCompany, canPerform, hasLoginCredentials, publicUser } from './policy.mjs';
+import { INTERNAL_WORK_ITEM_MODULES, MODULES, LEVELS, FINANCE_OPT_IN_ACTIONS, capabilitiesFor, permissionsFor, resourcePermissionsFor, canAccess, canAccessCompany, canAccessWorkItemCompany, canPerform, hasLoginCredentials, publicUser } from './policy.mjs';
 
 const COOKIE = 'tributo_session';
 const SESSION_MS = 12 * 60 * 60_000;
@@ -220,6 +220,13 @@ function validateModuleGrants(grants) {
     const blocked = grant.blockedActions;
     check(Array.isArray(blocked) && blocked.length <= allowed.length && blocked.every(action => allowed.includes(action)) && new Set(blocked).size === blocked.length, `${name}.blockedActions`);
     const applicable = blocked.filter(action => module.actions.includes(action));
+    if (id === 'financeiro') {
+      const enabled = grant.enabledActions ?? [];
+      check(Array.isArray(enabled) && enabled.length <= FINANCE_OPT_IN_ACTIONS.length
+        && enabled.every(action => FINANCE_OPT_IN_ACTIONS.includes(action))
+        && new Set(enabled).size === enabled.length, `${name}.enabledActions`);
+      return [id, { level: grant.level, blockedActions: applicable, enabledActions: enabled }];
+    }
     return [id, applicable.length ? { level: grant.level, blockedActions: applicable } : grant.level];
   });
   return Object.fromEntries(entries);
@@ -394,7 +401,7 @@ async function validateTaskAssignee(store, assigneeId, module, companyCnpj) {
   }
 }
 
-export function createPlatformRouter({ store, agentPackages, agentManagement, agentMonitoring, chat, whatsapp, club, crm, marketingStories, marketingInstagram, people, maxhubCore, maxhubFeed, maxhubObjectives, maxhubAssessments, clientAdmin, fiscalReader, gob, questor, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
+export function createPlatformRouter({ store, agentPackages, agentManagement, agentMonitoring, chat, whatsapp, club, crm, marketingStories, marketingInstagram, finance, people, maxhubCore, maxhubFeed, maxhubObjectives, maxhubAssessments, clientAdmin, fiscalReader, gob, questor, dossierRouter, smtpNotifications, support, bootstrapTokenSha256, secureCookies = true, logger = console }) {
   async function sessionView(user, session, setupRequired = false) {
     const person = publicUser(user);
     if (person) await store.attachNameBadges?.([person]);
@@ -457,6 +464,9 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
       if (!auth) fail(401, 'UNAUTHORIZED', 'Entre para continuar');
       const { user, session } = auth;
       if (req.method !== 'GET' && req.method !== 'HEAD') requireCsrf(req, session);
+      if (finance && (route === '/financeiro' || route.startsWith('/financeiro/'))) {
+        return await finance.handleHttp({ req, res, route, user, send, readBody: body });
+      }
       if (route === '/technology/agents' || route.startsWith('/technology/agents/')) {
         const context = { req, res, route, user, send, readBody: body };
         if (agentMonitoring && req.method === 'GET' && ['/technology/agents', '/technology/agents/monitor', '/technology/agents/monitor/history'].includes(route)) {

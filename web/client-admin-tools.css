@@ -56,3 +56,22 @@
 }
 
 .client-admin-form .button-primary { min-height:44px; border-radius:999px; padding:11px 18px; background: var(--cp-accent-strong,#5c0003); color: var(--cp-surface,#fff); border-color: transparent; }
+
+.client-admin-branch-principal {display:grid;gap:8px;margin-bottom:16px;padding:16px;border:1px solid var(--cp-border);border-radius:18px;background:var(--cp-soft);}
+.client-admin-branch-principal>small {color:var(--cp-muted);font-size:9px;letter-spacing:.1em;font-weight:650;}
+.client-admin-branch-fields {display:grid;gap:14px;min-width:0;margin:16px 0 0;padding:0;border:0;}
+.client-admin-branch-fields>h3 {margin:0;font-size:15px;}
+.client-admin-branch-list {display:grid;gap:9px;min-width:0;}
+.client-admin-branch-row {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px;border:1px solid var(--cp-border);border-radius:16px;background:var(--cp-surface);}
+.client-admin-branch-copy {display:grid;gap:5px;min-width:0;}
+.client-admin-branch-copy strong {font-size:13px;line-height:1.45;overflow-wrap:anywhere;}
+.client-admin-branch-copy small,.client-admin-branch-note {margin:0;color:var(--cp-muted);font-size:11px;line-height:1.65;overflow-wrap:anywhere;}
+.client-admin-branch-row .client-admin-action {flex:0 0 auto;}
+.client-admin-branch-review {display:grid;gap:12px;padding:18px;border:1px solid var(--cp-accent);border-radius:18px;background:var(--cp-soft);}
+.client-admin-branch-review h4 {margin:0;font-size:14px;}
+.client-admin-branch-review>p {margin:0;color:var(--cp-text);font-size:12px;line-height:1.65;overflow-wrap:anywhere;}
+.client-admin-branch-review[hidden] {display:none;}
+.client-admin-branch-actions {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;}
+.client-admin-action.client-admin-branch-confirm {background:var(--brand-primary,#770004);border-color:var(--brand-primary,#770004);color:#fff;}
+.client-admin-action.client-admin-branch-confirm:hover {background:var(--brand-primary-hover,#5c0003);}
+@media(max-width:540px) {.client-admin-branch-row {align-items:stretch;flex-direction:column;}.client-admin-branch-row .client-admin-action {align-self:flex-start;}.client-admin-branch-actions {justify-content:stretch;}.client-admin-branch-actions button {flex:1;}}

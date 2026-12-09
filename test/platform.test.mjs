@@ -214,6 +214,43 @@ async function setup(url) {
   return { cookie: result.cookie, csrf: result.body.csrfToken, user: result.body.user };
 }
 
+test('Financeiro exige sessão e CSRF antes de entregar operações ao módulo', async () => {
+  const calls = [];
+  const finance = { async handleHttp(context) { calls.push({ method: context.req.method, user: context.user._id }); return context.send(context.res, 200, { ok: true }); } };
+  await fixture(async ({ url }) => {
+    const path = '/v1/platform/financeiro/status';
+    assert.equal((await request(url, path)).status, 401);
+    assert.equal(calls.length, 0);
+    const admin = await setup(url);
+    assert.equal((await request(url, path, admin)).status, 200);
+    assert.equal((await request(url, '/v1/platform/financeiro/connections', { ...admin, method: 'POST', data: {}, csrf: undefined })).status, 403);
+    assert.equal(calls.length, 1);
+    assert.equal((await request(url, '/v1/platform/financeiro/connections', { ...admin, method: 'POST', data: {} })).status, 200);
+    assert.deepEqual(calls.map(call => call.user), [admin.user.id, admin.user.id]);
+  }, { finance });
+});
+
+test('concessão explícita de operação Omie persiste no usuário e na sessão sem liberar outras ações', async () => fixture(async ({ url, store }) => {
+  const admin = await setup(url);
+  const payload = { name: 'Financeiro de teste', email: 'financeiro@example.test', password: 'senha-financeiro-teste-123', role: 'member',
+    companyCnpjs: [], moduleGrants: { financeiro: { level: 'manage', blockedActions: [], enabledActions: ['financeNfseIssue'] } } };
+  const created = await request(url, '/v1/platform/users', { ...admin, method: 'POST', data: payload });
+  assert.equal(created.status, 201);
+  const stored = await store.findUserById(created.body.user.id);
+  assert.deepEqual(stored.moduleGrants.financeiro.enabledActions, ['financeNfseIssue']);
+  const login = await request(url, '/v1/platform/login', { method: 'POST', data: { email: payload.email, password: payload.password } });
+  assert.equal(login.status, 200);
+  assert.equal(login.body.capabilities.financeiro.financeRead, true);
+  assert.equal(login.body.capabilities.financeiro.financeNfseIssue, true);
+  assert.equal(login.body.capabilities.financeiro.financeNfseCancel, false);
+  assert.equal(login.body.capabilities.financeiro.financeConnectionsManage, false);
+  const invalid = await request(url, '/v1/platform/users/' + stored._id, { ...admin, method: 'PATCH', data: {
+    moduleGrants: { financeiro: { level: 'manage', blockedActions: [], enabledActions: ['all'] } },
+  } });
+  assert.equal(invalid.status, 400);
+  assert.deepEqual((await store.findUserById(stored._id)).moduleGrants.financeiro.enabledActions, ['financeNfseIssue']);
+}));
+
 test('Instagram recebe a sessão autenticada, preserva CSRF e permite o retorno externo do OAuth', async () => {
   const calls = [];
   const marketingInstagram = { async handleHttp(context) {
@@ -710,7 +747,7 @@ test('Tecnologia aceita demandas internas e aplica bloqueios por ação', async 
   const path = '/v1/platform';
   const listed = await request(url, `${path}/modules`, admin);
   assert.deepEqual(listed.body.modules.filter(module => !module.legacy).map(module => module.id),
-    ['dp', 'rh', 'tecnologia', 'marketing', 'sucesso-do-cliente', 'societario', 'contabil', 'fiscal', 'diretoria']);
+    ['dp', 'rh', 'tecnologia', 'marketing', 'sucesso-do-cliente', 'societario', 'contabil', 'fiscal', 'diretoria', 'financeiro']);
 
   const password = 'senha-tecnologia-longa';
   const credentials = { email: 'tecnologia@example.test', password };

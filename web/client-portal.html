@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/client-desktop.css">
   <link rel="stylesheet" href="/client-theme.css">
   <link rel="stylesheet" href="/client-navbar.css">
+  <link rel="stylesheet" href="/client-billing-omie.css">
   <link rel="stylesheet" href="/client-admin-tools.css">
   <script defer src="/client-boot-guard.js"></script>
   <script type="module" src="/client-theme.js"></script>
@@ -87,6 +88,7 @@
             <button id="clientLogout" class="button button-quiet" type="button">Sair</button>
           </div>
           <a id="clientAdminReturn" class="client-assist-return" href="/painel" hidden>Voltar ao painel administrativo</a>
+          <button id="clientCompanyReturn" class="button button-primary button-full" type="button" hidden>Retornar à empresa principal</button>
           <div id="clientLoginHelp" class="client-login-help">
             <i class="bi bi-shield-lock" aria-hidden="true"></i>
             <span>Primeiro acesso? Seu código é de uso único e vale por 24 horas. Caso não funcione, solicite um novo à Maximum.</span>
@@ -144,11 +146,23 @@
                   <i class="bi bi-chevron-down" aria-hidden="true"></i>
                 </button>
                 <div id="clientProfileMenu" class="client-profile-menu" aria-label="Opções do perfil" hidden>
-                  <div class="client-profile-menu-heading">
-                    <span class="client-profile-menu-avatar"><i class="bi bi-buildings" aria-hidden="true"></i></span>
-                    <div><strong id="clientProfileFullName">Minha empresa</strong><small id="clientProfileDocument"></small></div>
-                    <button id="clientProfileClose" class="client-panel-close" type="button" aria-label="Fechar perfil"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
-                  </div>
+                  <section class="client-company-card" aria-label="Empresa atual">
+                    <div class="client-profile-menu-heading">
+                      <button id="clientUploadPhoto" class="client-profile-menu-avatar client-company-photo" type="button" aria-label="Alterar foto da empresa" aria-describedby="clientPhotoHint" title="Alterar foto da empresa">
+                        <img id="clientCompanyPhoto" alt="" hidden>
+                        <span id="clientCompanyInitials" aria-hidden="true">MC</span>
+                        <span class="client-company-photo-edit" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" focusable="false"><path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>
+                      </button>
+                      <div><strong id="clientProfileFullName">Minha empresa</strong><small id="clientProfileDocument"></small></div>
+                      <button id="clientProfileClose" class="client-panel-close" type="button" aria-label="Fechar perfil"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+                    </div>
+                    <div id="clientPhotoActions" class="client-company-photo-actions">
+                      <input id="clientPhotoFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                      <small id="clientPhotoHint">Toque na foto para alterar · PNG, JPG ou WebP · até 512 KB</small>
+                      <button id="clientRemovePhoto" class="client-company-photo-remove" type="button" hidden><i class="bi bi-x-lg" aria-hidden="true"></i> Remover foto</button>
+                    </div>
+                    <p id="clientPhotoStatus" class="client-photo-status" role="status" aria-live="polite" hidden></p>
+                  </section>
                   <button id="clientProfileViewDetails" class="client-profile-action client-profile-view-details" type="button" aria-controls="clientProfileDetails" aria-expanded="false">
                     <i class="bi bi-buildings" aria-hidden="true"></i>
                     <span>Ver dados da empresa</span>
@@ -160,37 +174,18 @@
                     <dl id="clientProfileData" class="client-profile-data-grid"></dl>
                     <div id="clientProfileContacts" class="client-profile-contact-list"></div>
                   </section>
-                  <p id="clientPhotoStatus" class="client-photo-status" role="status" hidden></p>
-                  <div id="clientPhotoActions" class="client-photo-actions">
-                    <button id="clientUploadPhoto" class="client-profile-action client-profile-upload" type="button"><i class="bi bi-person-circle" aria-hidden="true"></i> Alterar foto da empresa</button>
-                    <input id="clientPhotoFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
-                    <button id="clientRemovePhoto" class="client-profile-action" type="button" hidden><i class="bi bi-x-lg" aria-hidden="true"></i> Remover foto</button>
-                    <small>PNG, JPG ou WebP · até 512 KB</small>
-                  </div>
                   <div class="client-theme-setting client-theme-setting-profile">
-                    <span class="client-theme-setting-title"><i class="bi bi-sun" aria-hidden="true"></i> Aparência e cor</span>
+                    <span class="client-theme-setting-title"><i class="bi bi-sun" aria-hidden="true"></i> Aparência</span>
   <div class="client-theme-options" role="group" aria-label="Escolher tema do Portal do Cliente">
     <button type="button" class="client-theme-option" data-client-theme-choice="light" aria-pressed="false" title="Tema claro"><i class="bi bi-sun" aria-hidden="true"></i><span>Claro</span></button>
     <button type="button" class="client-theme-option" data-client-theme-choice="dark" aria-pressed="false" title="Tema escuro"><i class="bi bi-moon-stars" aria-hidden="true"></i><span>Escuro</span></button>
     <button type="button" class="client-theme-option" data-client-theme-choice="auto" aria-pressed="true" title="Seguir tema do dispositivo"><i class="bi bi-laptop" aria-hidden="true"></i><span>Auto</span></button>
   </div>
                     <small class="client-theme-setting-hint" data-client-theme-status role="status">Aparência automática</small>
-                    <div class="client-profile-color-heading"><strong>Cor de destaque</strong><small>Personalize os detalhes da navegação.</small></div>
-                    <div class="client-accent-options" role="group" aria-label="Cor de destaque do portal">
-                      <button type="button" class="client-accent-option" data-client-accent-choice="wine" aria-pressed="true" title="Marsala Maximum">
-                        <span class="client-accent-swatch is-wine" aria-hidden="true"></span><span>Marsala Maximum</span>
-                      </button>
-                      <button type="button" class="client-accent-option" data-client-accent-choice="plum" aria-pressed="false" title="Ameixa">
-                        <span class="client-accent-swatch is-plum" aria-hidden="true"></span><span>Ameixa</span>
-                      </button>
-                      <button type="button" class="client-accent-option" data-client-accent-choice="ocean" aria-pressed="false" title="Azul petróleo">
-                        <span class="client-accent-swatch is-ocean" aria-hidden="true"></span><span>Azul</span>
-                      </button>
-                    </div>
-                    <small class="client-theme-setting-hint" data-client-accent-status role="status">Cor: Vinho Maximum</small>
                   </div>
+                  <button id="clientViewBranches" class="client-profile-action" type="button" aria-haspopup="dialog" aria-controls="clientBranchesDialog"><i class="bi bi-diagram-3" aria-hidden="true"></i> Ver Filial</button>
                   <button id="clientEditPassword" class="client-profile-action" type="button"><i class="bi bi-key" aria-hidden="true"></i> Alterar senha</button>
-                  <button id="clientAccountLogout" class="client-profile-action client-profile-logout" type="button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sair da conta</button>
+                  <button id="clientAccountLogout" class="client-profile-action client-profile-logout" type="button"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sair da Conta</button>
                 </div>
               </div>
             <div class="client-header-identity">
@@ -269,6 +264,7 @@
           <div class="client-admin-toolbar-actions">
             <button id="clientAdminEditProfile" type="button">Editar empresa</button>
             <button id="clientAdminEditModules" type="button">Serviços do cliente</button>
+            <button id="clientAdminBranches" type="button">Gerenciar filiais</button>
             <button id="clientAdminSwitchCompany" type="button">Trocar empresa</button>
             <button id="clientAdminBackToPlatform" type="button">Voltar ao painel</button>
           </div>
@@ -383,6 +379,19 @@
           </button>
         </div>
         <div id="clientMoreLinks" class="client-more-links"></div>
+      </dialog>
+      <dialog id="clientBranchesDialog" class="client-branches-dialog" aria-labelledby="clientBranchesTitle" aria-describedby="clientBranchesDescription">
+        <header class="client-branches-heading">
+          <div><small>SUAS EMPRESAS</small><h2 id="clientBranchesTitle">Ver Filial</h2></div>
+          <button id="clientBranchesClose" class="client-panel-close" type="button" aria-label="Fechar lista de filiais"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+        </header>
+        <div class="client-branches-body">
+          <p id="clientBranchesDescription">Selecione uma empresa autorizada. O aplicativo exibe uma empresa por vez.</p>
+          <label id="clientBranchesSearchField" class="client-branches-search" hidden><span>Buscar empresa</span><input id="clientBranchesSearch" type="search" placeholder="Código, nome ou documento" autocomplete="off" maxlength="120" aria-controls="clientBranchesList"></label>
+          <p id="clientBranchesStatus" class="client-branches-status" role="status" aria-live="polite"></p>
+          <div id="clientBranchesList" class="client-branches-list" aria-label="Empresas autorizadas"></div>
+          <button id="clientBranchesRetry" class="button button-quiet" type="button" hidden>Tentar novamente</button>
+        </div>
       </dialog>
       <dialog id="clientDocumentRequestDialog" class="client-document-dialog" aria-labelledby="clientDocumentRequestDialogTitle">
         <header class="client-document-dialog-heading">

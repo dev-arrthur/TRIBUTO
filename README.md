@@ -7,9 +7,10 @@ Painel consultivo em **Hostinger Web Apps (Node.js)**, API com coleta central de
 | Área | Implementado | Ainda necessário |
 | --- | --- | --- |
 | Acesso | Primeiro administrador, login, sessões, troca de senha, permissões por módulo e empresa, visibilidade restrita por participante e trilha de auditoria. | Processo de convites/recuperação, se desejado. |
-| Empresas e clientes | Cadastro PJ/PF em seis etapas, contatos, inscrições, cofre A1, módulos, janelas fiscais e ativação individual em `/cliente`. | Importação da carteira e implementação dos módulos do Portal do Cliente. |
+| Empresas e clientes | Cadastro PJ/PF, contatos, inscrições, cofre A1, módulos e ativação em `/cliente`; App Cliente com documentos, cobranças, foto no card, temas Claro/Escuro/Auto e filiais vinculadas explicitamente. | Configurar vínculos e permissões da carteira. |
 | Fiscal | Painel Tributário da carteira, documentos por estabelecimento, situação das coletas, histórico de eventos e pendências recebidas. | Validar em produção cada A1 e sua autorização no ADN. Definir a origem das CNDs e pendências da Maximum. |
-| DP, Contábil, Societário, Financeiro e Gestão | Espaços, atividades e permissões separados. | Fluxos específicos de cada departamento. |
+| Financeiro | Contas a receber, boletos, ordens de serviço e NFS-e pela Omie; conexões cifradas, vínculo por CNPJ, permissões por operação e histórico; consulta de boletos/NFS-e no App Cliente. | Configurar a chave de criptografia, as credenciais e os cadastros Omie; validar o aplicativo de teste antes de operar em produção. |
+| DP, Contábil, Societário e Gestão | Espaços, atividades e permissões separados. | Fluxos específicos de cada departamento. |
 | Agente | Coleta central de NFS-e às 22h de Brasília, retomada por NSU e solicitação manual administrativa. O agente Windows atende às exportações do escritório e às instalações com A1 local. | Configurar as fontes autorizadas e validar a operação com os CNPJs do escritório. |
 
 Em **Empresas & Clientes → ficha da empresa → Módulos → Fiscal**, a equipe consulta notas e pendências do estabelecimento. O **Painel Tributário** no setor Fiscal organiza a carteira conforme as evidências recebidas. A quantidade de notas de uma empresa não determina sua regularidade.
@@ -19,6 +20,8 @@ Em **Coleta e certificado**, o administrador com acesso à empresa cadastra o ar
 A origem das notas pode ser migrada por empresa para **Questor · agente local**, no cadastro. O agente local pode buscar notas no Q-Drive do ZEN antigo ou em consultas homologadas do Desktop/nWeb. Cada origem tem recibos próprios e o histórico é preservado. Para o ZEN antigo, confirme o acesso ao Q-Drive. Para o Desktop, valide os campos da consulta fiscal no servidor do escritório. [Guia Questor](docs/QUESTOR.md)
 
 Em **Equipe e acessos**, o administrador define a carteira no cadastro ou em **Editar acesso**. **Todas as empresas** inclui automaticamente empresas cadastradas depois. **Escolher empresas** usa a seleção individual, que fica guardada durante a troca de modo. As permissões de cada módulo definem quais ações o colaborador pode realizar.
+
+Em **Financeiro**, o master configura **Conexões Omie** e **Vínculo de clientes**. As operações de sincronizar, criar, editar, emitir e cancelar precisam ser concedidas individualmente à equipe; acessos antigos não recebem essas ações automaticamente. Consulte o [guia de configuração e testes do Financeiro e das filiais](docs/financeiro-omie.md), incluindo a variável `OMIE_CREDENTIALS_ENCRYPTION_KEY`, o ambiente de teste e os limites da integração.
 
 Em **Empresas & Clientes → Visibilidade**, selecione **Somente os participantes selecionados** para restringir uma empresa. Essa lista também se aplica a quem tem acesso a todas as empresas. A regra protege a ficha e os dados coletados sob seu CNPJ. Documentos próprios de outra empresa podem identificá-la como contraparte. A lista vazia oculta os dados da empresa para toda a equipe, inclusive administradores. O administrador que criou a restrição pode revisar a lista em **Visibilidade**, mesmo depois de retirar o próprio acesso à ficha. A consulta automática é executada pelo serviço e continua para empresas ativas que tenham um certificado válido.
 

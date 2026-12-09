@@ -55,7 +55,7 @@ export function closeClientStories() { storyController?.close(); }
 
 // Cada quadro publica seu resultado assim que a consulta termina. Os dados de
 // uma primeira página nunca são apresentados como o total de toda a empresa.
-export async function hydrateClientFeed({ modules, request, isCurrent, clientId, assisted = false, adminCompanyId = null, onRequestOpen, onStoriesReady } = {}) {
+export async function hydrateClientFeed({ modules, request, isCurrent, clientId, assisted = false, adminCompanyId = null, clientCompanyId = null, onRequestOpen, onStoriesReady } = {}) {
   const allowed = new Set((modules || []).map(module => module.id));
   const grants = [...allowed];
   const loaded = {};
@@ -115,10 +115,17 @@ export async function hydrateClientFeed({ modules, request, isCurrent, clientId,
       const result = await request('modules/financeiro');
       if (!current()) return;
       if (!Array.isArray(result?.data?.items)) throw new Error('Resposta de cobranças indisponível.');
+      const partialFinance = result.data.omie?.status === 'unavailable' || result.data.omie?.sync?.partial === true;
+      result.data = { ...result.data, items: [...result.data.items, ...(result.data.omie?.receivables?.items || [])],
+        hasMore: Boolean(result.data.hasMore || result.data.omie?.receivables?.hasMore || partialFinance) };
       loaded.financeiro = result.data; updateDeadlines();
-      bills.replaceChildren(); resolved(bills); success = true;
+      bills.replaceChildren(); resolved(bills); success = !partialFinance;
       const records = clientHomePayments(result.data,today);
       if (!records.length) {
+        if (partialFinance) {
+          empty(bills, 'Consulta de cobranças incompleta', 'A Maximum está conferindo a atualização dos dados integrados. Abra a lista para consultar os registros disponíveis.');
+          return;
+        }
         empty(bills, result.data?.hasMore ? 'Sem boletos em aberto nesta prévia' : 'Nenhum boleto em aberto',
           result.data?.hasMore ? 'Abra a lista completa para revisar as cobranças mais antigas.' : 'As cobranças em aberto publicadas pela Maximum aparecerão aqui.');
         return;
@@ -218,7 +225,7 @@ export async function hydrateClientFeed({ modules, request, isCurrent, clientId,
       if (!storyController) storyController = createClientStories({ request });
       const list = Array.isArray(data.items) ? data.items : [];
       stories.hidden = !list.length;
-      await storyController.setStories(list,{clientId,assisted,adminCompanyId});
+      await storyController.setStories(list,{clientId,assisted,adminCompanyId,clientCompanyId});
       if (current()) onStoriesReady?.();
       success = true;
     } catch {

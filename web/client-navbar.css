@@ -1,5 +1,5 @@
-/* Portal Maximum · superfícies acolhedoras, curvas e identidade de cada perfil. */
-html[data-client-accent="wine"],html:not([data-client-accent]) {
+/* Portal Maximum · identidade fixa em marsala e laranja, com tema claro ou escuro. */
+html[data-client-theme] {
   --client-nav-accent:var(--brand-primary,#770004);
   --client-nav-deep:var(--brand-primary-hover,#5c0003);
   --client-nav-indicator:var(--brand-accent,#e49451);
@@ -14,38 +14,7 @@ html[data-client-accent="wine"],html:not([data-client-accent]) {
   --client-nav-focus:var(--brand-primary,#770004);
   --client-nav-shadow:#3420161a;
 }
-html[data-client-accent="plum"] {
-  --client-nav-accent:#674186;
-  --client-nav-deep:#51336f;
-  --client-nav-indicator:#ae96d3;
-  --client-nav-panel:#fbf9fd;
-  --client-nav-dock:#fdfbff;
-  --client-nav-border:#e1d9e9;
-  --client-nav-ink:#494151;
-  --client-nav-muted:#6c6077;
-  --client-nav-hover:#eee8f5;
-  --client-nav-tint:#f0e6f8;
-  --client-nav-active-ink:#674186;
-  --client-nav-focus:#674186;
-  --client-nav-shadow:#3623441a;
-}
-html[data-client-accent="ocean"] {
-  --client-nav-accent:#2d5c83;
-  --client-nav-deep:#214766;
-  --client-nav-indicator:#9abbd7;
-  --client-nav-panel:#f9fbfe;
-  --client-nav-dock:#fbfdff;
-  --client-nav-border:#dde5ed;
-  --client-nav-ink:#3c4a59;
-  --client-nav-muted:#586a7c;
-  --client-nav-hover:#eaf0f7;
-  --client-nav-tint:#e5edf7;
-  --client-nav-active-ink:#284f72;
-  --client-nav-focus:#2d5c83;
-  --client-nav-shadow:#203f621a;
-}
-html[data-client-theme="dark"][data-client-accent="wine"],
-html[data-client-theme="dark"]:not([data-client-accent]) {
+html[data-client-theme="dark"] {
   --client-nav-panel:#202022;
   --client-nav-dock:#2b2828;
   --client-nav-border:#433a35;
@@ -55,30 +24,6 @@ html[data-client-theme="dark"]:not([data-client-accent]) {
   --client-nav-tint:#402d23;
   --client-nav-active-ink:#f0b082;
   --client-nav-focus:var(--brand-accent,#e49451);
-  --client-nav-shadow:#00000030;
-}
-html[data-client-theme="dark"][data-client-accent="plum"] {
-  --client-nav-panel:#211e27;
-  --client-nav-dock:#2a2533;
-  --client-nav-border:#43394f;
-  --client-nav-ink:#f2eef8;
-  --client-nav-muted:#beb4ce;
-  --client-nav-hover:#342b41;
-  --client-nav-tint:#3a2b4e;
-  --client-nav-active-ink:#d6b4f4;
-  --client-nav-focus:#d6b4f4;
-  --client-nav-shadow:#00000030;
-}
-html[data-client-theme="dark"][data-client-accent="ocean"] {
-  --client-nav-panel:#1d242d;
-  --client-nav-dock:#242e3a;
-  --client-nav-border:#384657;
-  --client-nav-ink:#eef4fb;
-  --client-nav-muted:#b2c2d5;
-  --client-nav-hover:#2b3849;
-  --client-nav-tint:#2c3e54;
-  --client-nav-active-ink:#b4d3f4;
-  --client-nav-focus:#b4d3f4;
   --client-nav-shadow:#00000030;
 }
 
@@ -226,24 +171,7 @@ html[data-client-theme] .client-shell .client-side-link.active {
 }
 .client-shell .client-sidebar-support a:focus-visible {outline-color:#fff;outline-offset:3px;}
 
-/* Aparência permanece no perfil; a escolha colore os dois tipos de navegação. */
-.client-profile-color-heading {display:grid;gap:5px;margin-top:8px;padding:16px 0 0;border-top:1px solid var(--cp-border);}
-.client-profile-color-heading strong {font-size:12px;font-weight:650;color:var(--cp-text);}
-.client-profile-color-heading small {color:var(--cp-muted);font-size:11px;line-height:1.5;}
-.client-accent-options {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
-.client-accent-option {
-  display:grid;justify-items:center;align-content:center;gap:7px;min-width:0;min-height:72px;padding:8px 4px;
-  border:1px solid var(--cp-border);border-radius:18px;background:var(--cp-surface);
-  color:var(--cp-muted);font:inherit;font-size:11px;font-weight:600;cursor:pointer;
-}
-.client-accent-option:hover {background:var(--cp-soft);}
-.client-accent-option[aria-pressed="true"] {background:var(--client-nav-tint);border-color:var(--client-nav-active-ink);color:var(--client-nav-active-ink);box-shadow:0 0 0 1px var(--client-nav-active-ink) inset;}
-.client-accent-option:focus-visible {outline:2px solid var(--client-nav-focus);outline-offset:3px;}
-.client-accent-swatch {display:grid;place-items:center;width:30px;height:30px;border-radius:50%;border:2px solid #ffffffa0;box-shadow:0 2px 5px #211a160e;}
-.client-accent-swatch.is-wine {background:var(--brand-primary,#770004);}
-.client-accent-swatch.is-plum {background:#674186;}
-.client-accent-swatch.is-ocean {background:#2d5c83;}
-.client-accent-option[aria-pressed="true"] .client-accent-swatch::after {content:"✓";color:#fff;font-size:14px;font-weight:700;}
+/* Apenas Claro, Escuro e Auto permanecem disponíveis no perfil. */
 .client-theme-setting-profile {gap:14px;padding:18px 8px;}
 .client-theme-setting-profile .client-theme-options {padding:5px;border:0;border-radius:20px;background:var(--cp-page);}
 .client-theme-setting-profile .client-theme-option {min-height:56px;border-radius:16px;font-size:11px;}
@@ -324,11 +252,10 @@ html[data-client-theme] .client-more-link[aria-current="page"]>.bi:first-child {
   html[data-client-theme] .client-shell .client-bottom-nav {gap:2px;padding-inline:3px;}
 }
 @media(prefers-reduced-motion:reduce) {
-  .client-shell :is(.client-side-link,.client-top-icon-button,.client-profile-trigger,.client-bottom-item,.client-accent-option) {transition:none!important;animation:none!important;}
+  .client-shell :is(.client-side-link,.client-top-icon-button,.client-profile-trigger,.client-bottom-item) {transition:none!important;animation:none!important;}
 }
 @media(forced-colors:active) {
   .client-shell .client-side-link.active,.client-sidebar-account.active,
-  .client-shell .client-bottom-item.active,.client-shell .client-bottom-item[aria-expanded="true"],
-  .client-accent-option[aria-pressed="true"] {outline:2px solid Highlight;outline-offset:-2px;}
+  .client-shell .client-bottom-item.active,.client-shell .client-bottom-item[aria-expanded="true"] {outline:2px solid Highlight;outline-offset:-2px;}
   .client-shell .client-sidebar,.client-shell .client-bottom-nav {border:1px solid CanvasText;}
 }

@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import {
   CLIENT_THEME_STORAGE_KEY, CLIENT_THEME_OPTIONS, normalizeClientTheme, resolveClientTheme,
-  CLIENT_ACCENT_STORAGE_KEY, CLIENT_ACCENT_OPTIONS, normalizeClientAccent,
   mountClientAppearance,
 } from '../web/client-theme.js';
 
@@ -17,18 +16,15 @@ function makeButton(prop, choice) {
     click(){this.listeners.click?.({currentTarget:this});},
   };
 }
-function fakeControls({persistedTheme='auto',persistedAccent='wine'}={}) {
+function fakeControls({persistedTheme='auto'}={}) {
   const buttons=CLIENT_THEME_OPTIONS.map(choice=>makeButton('clientThemeChoice',choice));
-  const accents=CLIENT_ACCENT_OPTIONS.map(choice=>makeButton('clientAccentChoice',choice));
-  const status={textContent:''},accentStatus={textContent:''};
+  const status={textContent:''};
   const meta={content:'',setAttribute(name,value){if(name==='content')this.content=value;}};
   const doc={
-    documentElement:{dataset:{clientThemePreference:persistedTheme,clientTheme:'light',clientAccent:persistedAccent}},
+    documentElement:{dataset:{clientThemePreference:persistedTheme,clientTheme:'light',clientAccent:'plum'}},
     querySelectorAll(selector){
       if(selector==='[data-client-theme-choice]')return buttons;
-      if(selector==='[data-client-accent-choice]')return accents;
       if(selector==='[data-client-theme-status]')return [status];
-      if(selector==='[data-client-accent-status]')return [accentStatus];
       return[];
     },
     querySelector(selector){return selector==='meta[name="theme-color"]'?meta:null;},
@@ -49,28 +45,24 @@ function fakeControls({persistedTheme='auto',persistedAccent='wine'}={}) {
     addEventListener(name,fn){this.listeners[name]=fn;},
     removeEventListener(name){delete this.listeners[name];},
   };
-  return{buttons,accents,status,accentStatus,meta,doc,media,storage,win};
+  return{buttons,status,meta,doc,media,storage,win};
 }
 
-test('tema e cor têm opções limitadas e valores padrão seguros',()=>{
+test('aparência permite somente claro, escuro e automático com padrão seguro',()=>{
   assert.deepEqual(CLIENT_THEME_OPTIONS,['light','dark','auto']);
-  assert.deepEqual(CLIENT_ACCENT_OPTIONS,['wine','plum','ocean']);
   assert.equal(normalizeClientTheme('invalid'),'auto');
-  assert.equal(normalizeClientAccent('javascript:alert(1)'),'wine');
-  assert.equal(normalizeClientAccent('ocean'),'ocean');
   assert.equal(resolveClientTheme('auto',true),'dark');
   assert.equal(resolveClientTheme('auto',false),'light');
   assert.equal(resolveClientTheme('light',true),'light');
   assert.equal(resolveClientTheme('dark',false),'dark');
 });
 
-test('Meu perfil salva aparência e cor e sincroniza as preferências entre abas',()=>{
+test('Meu perfil salva apenas aparência e sincroniza o tema entre abas',()=>{
   const f=fakeControls();
   const mounted=mountClientAppearance({documentRef:f.doc,windowRef:f.win,storage:f.storage});
   assert.equal(f.doc.documentElement.dataset.clientTheme,'light');
-  assert.equal(mounted.getAccent(),'wine');
+  assert.equal(f.doc.documentElement.dataset.clientAccent,undefined);
   assert.deepEqual(f.buttons.map(b=>b.attributes['aria-pressed']),['false','false','true']);
-  assert.deepEqual(f.accents.map(b=>b.attributes['aria-pressed']),['true','false','false']);
   f.media.change(true);
   assert.equal(f.doc.documentElement.dataset.clientTheme,'dark');
   assert.match(f.status.textContent,/automática: escuro/);
@@ -83,13 +75,10 @@ test('Meu perfil salva aparência e cor e sincroniza as preferências entre abas
   assert.equal(f.doc.documentElement.dataset.clientTheme,'light');
   f.buttons[1].click();
   assert.equal(f.doc.documentElement.dataset.clientTheme,'dark');
-  f.accents[2].click();
-  assert.equal(f.storage.getItem(CLIENT_ACCENT_STORAGE_KEY),'ocean');
-  assert.equal(f.doc.documentElement.dataset.clientAccent,'ocean');
-  assert.equal(f.accents[2].attributes['aria-pressed'],'true');
-  assert.match(f.accentStatus.textContent,/Azul petróleo/);
-  f.win.listeners.storage({key:CLIENT_ACCENT_STORAGE_KEY,newValue:'plum'});
-  assert.equal(f.doc.documentElement.dataset.clientAccent,'plum');
+  f.win.listeners.storage({key:'maximum:client:accent:v1',newValue:'ocean'});
+  assert.equal(f.doc.documentElement.dataset.clientAccent,undefined);
+  assert.equal(mounted.getPreference(),'dark');
+  assert.deepEqual([...f.storage.state.keys()],[CLIENT_THEME_STORAGE_KEY]);
   f.win.listeners.storage({key:CLIENT_THEME_STORAGE_KEY,newValue:'auto'});
   assert.equal(f.doc.documentElement.dataset.clientTheme,'dark');
   f.media.change(false);
@@ -97,10 +86,10 @@ test('Meu perfil salva aparência e cor e sincroniza as preferências entre abas
   mounted.dispose();
   assert.equal(f.win.listeners.storage,undefined);
   assert.equal(f.media.listeners.change,undefined);
-  assert.equal(f.accents[2].listeners.click,undefined);
+  assert.equal(f.buttons[2].listeners.click,undefined);
 });
 
-test('aparência e cor funcionam mesmo se o navegador bloquear armazenamento local',()=>{
+test('a aparência funciona mesmo se o navegador bloquear armazenamento local',()=>{
   const f=fakeControls();
   const win={
     get localStorage(){throw Error('StorageBlocked');},
@@ -108,40 +97,35 @@ test('aparência e cor funcionam mesmo se o navegador bloquear armazenamento loc
     addEventListener:()=>{},removeEventListener:()=>{},
   };
   const mounted=mountClientAppearance({documentRef:f.doc,windowRef:win});
-  assert.doesNotThrow(()=>{f.buttons[1].click();f.accents[1].click();});
+  assert.doesNotThrow(()=>f.buttons[1].click());
   assert.equal(f.doc.documentElement.dataset.clientTheme,'dark');
-  assert.equal(f.doc.documentElement.dataset.clientAccent,'plum');
+  assert.equal(f.doc.documentElement.dataset.clientAccent,undefined);
   mounted.dispose();
 });
 
-test('tema e cor são aplicados antes de carregar os estilos',async()=>{
+test('o tema inicial ignora a cor antiga e remove a preferência descontinuada antes dos estilos',async()=>{
   const source=await readFile(new URL('../web/client-theme-init.js',import.meta.url),'utf8');
-  function boot(theme,accent,systemDark){
+  function boot(theme,systemDark){
     const meta={value:'',setAttribute(name,value){if(name==='content')this.value=value;}};
-    const doc={documentElement:{dataset:{}},querySelector:()=>meta};
+    const doc={documentElement:{dataset:{clientAccent:'ocean'}},querySelector:()=>meta};
+    const removed=[],read=[];
     const win={
-      localStorage:{getItem:key=>key===CLIENT_THEME_STORAGE_KEY?theme:accent},
+      localStorage:{getItem(key){read.push(key);return theme;},removeItem:key=>removed.push(key)},
       matchMedia:()=>({matches:systemDark}),
     };
     runInNewContext(source,{document:doc,window:win});
+    assert.deepEqual(read,[CLIENT_THEME_STORAGE_KEY]);
+    assert.deepEqual(removed,['maximum:client:accent:v1']);
     return{root:doc.documentElement.dataset,meta:meta.value};
   }
-  assert.deepEqual(boot('dark','plum',false),{
-    root:{clientThemePreference:'dark',clientTheme:'dark',clientAccent:'plum'},meta:'#770004',
-  });
-  assert.deepEqual(boot('light','ocean',true),{
-    root:{clientThemePreference:'light',clientTheme:'light',clientAccent:'ocean'},meta:'#770004',
-  });
-  assert.deepEqual(boot('auto','wine',true),{
-    root:{clientThemePreference:'auto',clientTheme:'dark',clientAccent:'wine'},meta:'#770004',
-  });
-  assert.deepEqual(boot('invalid','unsafe',false),{
-    root:{clientThemePreference:'auto',clientTheme:'light',clientAccent:'wine'},meta:'#770004',
-  });
+  assert.deepEqual(boot('dark',false),{root:{clientThemePreference:'dark',clientTheme:'dark'},meta:'#770004'});
+  assert.deepEqual(boot('light',true),{root:{clientThemePreference:'light',clientTheme:'light'},meta:'#770004'});
+  assert.deepEqual(boot('auto',true),{root:{clientThemePreference:'auto',clientTheme:'dark'},meta:'#770004'});
+  assert.deepEqual(boot('invalid',false),{root:{clientThemePreference:'auto',clientTheme:'light'},meta:'#770004'});
   assert.doesNotMatch(source,/document\.write|innerHTML|eval\(/);
 });
 
-test('a escolha de tema e cor fica somente no menu Meu perfil',async()=>{
+test('Meu perfil tem somente os três temas e nenhuma opção de cor',async()=>{
   const html=await readFile(new URL('../web/client-portal.html',import.meta.url),'utf8');
   const css=await readFile(new URL('../web/client-theme.css',import.meta.url),'utf8');
   const nav=await readFile(new URL('../web/client-navbar.css',import.meta.url),'utf8');
@@ -154,17 +138,14 @@ test('a escolha de tema e cor fica somente no menu Meu perfil',async()=>{
   assert.equal((html.match(/data-client-theme-choice="dark"/g)||[]).length,1);
   assert.equal((html.match(/data-client-theme-choice="auto"/g)||[]).length,1);
   assert.equal((html.match(/role="group" aria-label="Escolher tema do Portal do Cliente"/g)||[]).length,1);
-  assert.equal((html.match(/data-client-accent-choice="/g)||[]).length,3);
+  assert.doesNotMatch(html,/data-client-accent|client-accent-option|Cor de destaque|Aparência e cor/);
   assert.match(html,/class="client-theme-setting client-theme-setting-profile"/);
   assert.doesNotMatch(html,/client-theme-setting-login|client-theme-setting-sidebar/);
-  assert.match(html,/class="client-accent-options" role="group" aria-label="Cor de destaque do portal"/);
+  assert.doesNotMatch(nav,/data-client-accent|client-accent-option|client-profile-color-heading/);
   for(const cls of ['.auth-screen','.client-shell','.client-stories-strip','.client-home-panel',
     '.client-bill-card','.client-request-card','.client-profile-menu','.client-top-popover',
     '.client-notify-item','.client-more-dialog','.client-bottom-nav','.client-deadline-alert']){
     assert.ok(css.includes('html[data-client-theme="dark"] '+cls),cls);
-  }
-  for(const accent of ['wine','plum','ocean']){
-    assert.ok(nav.includes('data-client-accent="'+accent+'"'),accent);
   }
   assert.match(nav,/@media\(prefers-reduced-motion:reduce\)/);
   assert.match(nav,/@media\(forced-colors:active\)/);

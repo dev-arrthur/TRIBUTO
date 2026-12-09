@@ -4,6 +4,7 @@ const invoiceStates = [['aberto','Em aberto'],['pago','Pago'],['cancelado','Canc
 const documentStates = [['disponivel','Disponível'],['recebido','Recebido'],['em-analise','Em análise'],['conferido','Conferido']];
 const requestStates = [['pendente','Aguardando envio'],['enviado','Enviado'],['recebido','Recebido'],['em-analise','Em análise'],['concluido','Aprovado e concluído'],['correcao-solicitada','Solicitar correção']];
 const states = ['',...'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO EX'.split(' ')];
+const companyId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const el = (tag, text = '', className = '') => { const node = document.createElement(tag); node.textContent = text; node.className = className; return node; };
 
 export function adminAmountCents(value) {
@@ -48,7 +49,7 @@ export function createClientAdminTools({ request, onSaved, isAdmin, modules = ()
   let activeClose = null;
 
   function open(title, description = '') {
-    if (!isAdmin?.()) return null;
+    if (saving || !isAdmin?.()) return null;
     if (!dialog) {
       dialog = el('dialog', '', 'client-admin-dialog');
       dialog.setAttribute('aria-labelledby', 'clientAdminDialogHeading');
@@ -183,6 +184,116 @@ export function createClientAdminTools({ request, onSaved, isAdmin, modules = ()
     }) });
   }
 
+  async function openBranches() {
+    const opened = open('Gerenciar filiais', 'Vincule empresas já cadastradas para que o login desta matriz possa alternar entre elas no aplicativo. Cada filial mantém seus próprios serviços e documentos.');
+    if (!opened) return;
+    const { content, version } = opened;
+    const valid = () => version === serial && dialog.open && isAdmin?.();
+    content.append(el('p', 'Consultando vínculos autorizados…', 'client-admin-form-status'));
+    let state, searchVersion = 0, searchTimer = null;
+    function readState(data) {
+      if (!companyId.test(data?.principal?.id || '') || !Array.isArray(data?.branches)) throw new Error('Não foi possível validar a lista de filiais. Atualize para continuar.');
+      for (const branch of data.branches) if (!companyId.test(branch?.id || '')) throw new Error('A lista de filiais está inconsistente.');
+      return { ...data, limit:Number.isSafeInteger(data.limit) ? data.limit : 50 };
+    }
+    function companyCopy(company) {
+      const copy = el('div', '', 'client-admin-branch-copy');
+      copy.append(el('strong', company.name || 'Empresa'), el('small', [company.code && 'Código ' + company.code,company.document].filter(Boolean).join(' · ')));
+      return copy;
+    }
+    function render(notice = '') {
+      if (!valid()) return;
+      searchVersion++; clearTimeout(searchTimer); content.replaceChildren();
+      const principal = el('div', '', 'client-admin-branch-principal');
+      principal.append(el('small', 'EMPRESA SELECIONADA'), companyCopy(state.principal)); content.append(principal);
+      const status = el('p', notice, 'client-admin-form-status'); status.setAttribute('role','status'); content.append(status);
+      if (state.canManage !== true || state.parent) {
+        const text = state.parent
+          ? 'Esta empresa é filial de ' + (state.parent.name || 'outra empresa') + '. Abra o aplicativo da matriz para gerenciar os vínculos.'
+          : 'Os vínculos desta empresa devem ser gerenciados pela matriz autorizada. Não é permitido encadear filiais.';
+        content.append(el('p', text, 'client-admin-branch-note')); return;
+      }
+      const fields = el('fieldset', '', 'client-admin-branch-fields'); fields.disabled = saving; content.append(fields);
+      const heading = el('h3', 'Filiais vinculadas (' + state.branches.length + '/' + state.limit + ')'); fields.append(heading);
+      const linked = el('div', '', 'client-admin-branch-list'); fields.append(linked);
+      const review = el('section', '', 'client-admin-branch-review'); review.hidden = true;
+      const results = el('div', '', 'client-admin-branch-list');
+      let searchInput;
+      async function mutate(branch, remove) {
+        if (!valid() || saving || state.canManage !== true || state.parent) return;
+        saving = true; fields.disabled = true; activeClose.disabled = true; searchVersion++; clearTimeout(searchTimer);
+        status.textContent = remove ? 'Removendo vínculo…' : 'Vinculando filial…';
+        try {
+          const result = await request('branches' + (remove ? '/' + encodeURIComponent(branch.id) : ''), {
+            method:remove ? 'DELETE' : 'POST', ...(remove ? {} : { body:{branchId:branch.id} }),
+          });
+          if (!valid()) return;
+          state = readState(result);
+          const notice = remove ? 'Vínculo removido. O login da matriz não pode mais acessar essa filial.' : 'Filial vinculada. O acesso está disponível em Ver Filial.';
+          render(notice); await onSaved?.(notice);
+        } catch (error) { if (valid()) status.textContent = error.message || 'Não foi possível atualizar o vínculo.'; }
+        finally {
+          saving = false; fields.disabled = false; activeClose.disabled = false;
+          if (valid()) for (const holder of content.querySelectorAll('fieldset')) holder.disabled = false;
+          else if (dialog.open) dialog.close();
+        }
+      }
+      function select(branch, remove = false) {
+        if (!valid() || saving) return;
+        review.hidden = false; review.replaceChildren();
+        review.append(el('h4', remove ? 'Confirmar remoção do vínculo' : 'Confirmar acesso à filial'), companyCopy(branch));
+        review.append(el('p', remove
+          ? 'O login de ' + (state.principal.name || 'esta matriz') + ' deixará de acessar esta filial pelo aplicativo.'
+          : 'O login de ' + (state.principal.name || 'esta matriz') + ' passará a acessar esta empresa pelo menu Ver Filial. Confira o nome e o documento antes de vincular.'));
+        const actions = el('div', '', 'client-admin-branch-actions');
+        const cancel = el('button', 'Cancelar', 'client-admin-action'); cancel.type = 'button';
+        cancel.addEventListener('click', () => { if (!saving) { review.hidden = true; searchInput?.focus?.(); } });
+        const confirm = el('button', remove ? 'Remover vínculo' : 'Vincular filial', 'client-admin-action client-admin-branch-confirm'); confirm.type = 'button';
+        confirm.addEventListener('click', () => mutate(branch, remove));
+        actions.append(cancel,confirm); review.append(actions); confirm.focus?.();
+      }
+      for (const branch of state.branches) {
+        const row = el('div', '', 'client-admin-branch-row'), copy = companyCopy(branch);
+        if (branch.active === false) copy.append(el('small', 'Empresa inativa', 'client-admin-branch-note'));
+        const button = el('button', 'Remover vínculo', 'client-admin-action'); button.type = 'button';
+        button.setAttribute('aria-label', 'Remover vínculo com ' + (branch.name || 'esta filial'));
+        button.addEventListener('click', () => select(branch, true)); row.append(copy,button); linked.append(row);
+      }
+      if (!state.branches.length) linked.append(el('p', 'Nenhuma filial vinculada. Busque uma empresa abaixo para conceder o acesso.', 'client-admin-branch-note'));
+      fields.append(review);
+      if (state.branches.length >= state.limit) { fields.append(el('p', 'O limite de filiais foi atingido. Remova um vínculo para adicionar outra empresa.', 'client-admin-branch-note')); return; }
+      searchInput = inputField(fields, 'Buscar empresa para vincular', { type:'search', maxLength:120, help:'Digite pelo menos dois caracteres do código, nome ou documento. A busca não concede acesso.' });
+      const searchStatus = el('p', '', 'client-admin-branch-note'); searchStatus.setAttribute('role','status'); fields.append(searchStatus,results);
+      searchInput.addEventListener('input', () => {
+        const query = searchInput.value.trim(), lookup = ++searchVersion;
+        clearTimeout(searchTimer); results.replaceChildren(); searchStatus.textContent = '';
+        if (query.length < 2 || saving) return;
+        searchStatus.textContent = 'Buscando empresas…';
+        searchTimer = setTimeout(async () => {
+          if (!valid() || lookup !== searchVersion || saving) return;
+          try {
+            const reply = await request('branches/search?q=' + encodeURIComponent(query));
+            if (!valid() || lookup !== searchVersion || saving) return;
+            const linkedIds = new Set(state.branches.map(branch => branch.id));
+            const companies = (Array.isArray(reply.clients) ? reply.clients : []).filter(company => companyId.test(company?.id || '') && company.id !== state.principal.id && company.active === true && !linkedIds.has(company.id));
+            searchStatus.textContent = !companies.length ? 'Nenhuma empresa disponível para esta busca.' : reply.hasMore ? 'Refine a busca para encontrar outras empresas.' : 'Confira a empresa e selecione para revisar o vínculo.';
+            for (const company of companies) {
+              const row = el('div', '', 'client-admin-branch-row'), choose = el('button', 'Selecionar', 'client-admin-action'); choose.type = 'button';
+              choose.setAttribute('aria-label', 'Selecionar ' + (company.name || 'empresa') + ' para vincular');
+              choose.addEventListener('click', () => select(company)); row.append(companyCopy(company),choose); results.append(row);
+            }
+          } catch (error) { if (valid() && lookup === searchVersion) searchStatus.textContent = error.message || 'Não foi possível buscar empresas. Altere a busca para tentar novamente.'; }
+        }, 250);
+      });
+    }
+    try { state = readState(await request('branches')); render(); }
+    catch (error) {
+      if (!valid()) return;
+      const retry = el('button', 'Tentar novamente', 'client-admin-action'); retry.type = 'button'; retry.addEventListener('click', openBranches);
+      content.replaceChildren(el('p', error.message || 'Não foi possível consultar as filiais.', 'client-admin-form-status'),retry);
+    }
+  }
+
   function openWorkspace(module, item = null) {
     const isDocument = module.id === 'documentos';
     const titleText = { documentos:'documento', guias:'guia', financeiro:'cobrança' }[module.id];
@@ -260,7 +371,8 @@ export function createClientAdminTools({ request, onSaved, isAdmin, modules = ()
   }
 
   return {
-    openProfile, openModules,
+    openProfile, openModules, openBranches,
+    isBusy:() => saving,
     close() { if (dialog?.open && !saving) dialog.close(); },
     moduleControls(module) {
       if (!isAdmin?.()) return null;

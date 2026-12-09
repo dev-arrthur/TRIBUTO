@@ -42,6 +42,7 @@ Guarde `$setupToken` até concluir o primeiro acesso. Não inclua esse valor, a 
 | `CLIENT_CERT_ENCRYPTION_KEY` | Chave de 32 bytes representada por 64 caracteres hexadecimais. Guarde como segredo e mantenha a chave existente ao atualizar. |
 | `BOOTSTRAP_ADMIN_TOKEN_SHA256` | `$setupTokenHash` (64 caracteres hex), temporariamente. |
 | `COOKIE_SECURE` | `true` para HTTPS. |
+| `OMIE_CREDENTIALS_ENCRYPTION_KEY` | Opcional para Financeiro Omie: 32 bytes aleatórios em Base64 (44 caracteres). Preserve esta chave entre implantações. App Key/App Secret são cadastrados no setor Financeiro. [Configuração e testes](financeiro-omie.md). |
 | `HOST` | `127.0.0.1` no modo gerenciado, salvo orientação específica para o Web App. |
 | `PORT` | `3000` ou a porta atribuída pela Hostinger. |
 

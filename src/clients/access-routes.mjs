@@ -9,6 +9,8 @@ import { requireDirectoryClient } from './directory-admin.mjs';
 import { assistanceReason } from './assistance-store.mjs';
 import { validateClientAvatar } from './avatar-store.mjs';
 import { platformSessionHash, requestedAdminCompany, requireClientAdministrator, searchAdminClients } from './admin-session-store.mjs';
+import { branchCompanyView, companyContextDenied, companyId, requestedClientCompany } from './branch-context.mjs';
+import { handleBranchManagement } from './branch-routes.mjs';
 
 const PREFIX = '/v1/client/';
 const ADMIN_ACCESS = /^\/clients\/([a-f0-9-]{36}|\d{11}|[A-Za-z0-9]{12}\d{2})\/access(\/reset|\/assist|\/admin)?$/i;
@@ -24,6 +26,8 @@ const MISSING_CLIENT = '00000000-0000-0000-0000-000000000000';
 const DUMMY_HASH = `scrypt$16384$8$1$${Buffer.alloc(16, 97).toString('base64')}$${Buffer.alloc(64, 189).toString('base64')}`;
 const RAW_DOCUMENT = /^(?:\d{11}|[A-Z0-9]{12}\d{2})$/;
 const MASKED_DOCUMENT = /^(?:\d{3}\.\d{3}\.\d{3}-\d{2}|[A-Z0-9]{2}\.[A-Z0-9]{3}\.[A-Z0-9]{3}\/[A-Z0-9]{4}-\d{2})$/;
+const OPTIONAL_FINANCE_FAILURES = new Set(['FINANCE_CONNECTION_INACTIVE', 'FINANCE_NOT_CONFIGURED',
+  'FINANCE_CREDENTIALS_UNAVAILABLE', 'FINANCE_UNAVAILABLE', 'FINANCE_OMIE_UNAVAILABLE']);
 
 function fail(status, code, message) { throw new ApiError(status, code, message); }
 
@@ -90,7 +94,7 @@ function sessionView(client, session) {
 function documentPage(req) {
   const query = new URL(req.url, 'http://localhost').searchParams;
   const page = Number(query.get('page') ?? 1);
-  if ([...query.keys()].some(key => key !== 'page') || query.getAll('page').length > 1
+  if ([...query.keys()].some(key => !['page', 'empresa', 'admin', 'assist'].includes(key) || query.getAll(key).length > 1)
     || !Number.isSafeInteger(page) || page < 1 || page > 1000) {
     fail(400, 'CLIENT_MODULE_FILTER', 'Revise a página solicitada.');
   }
@@ -114,8 +118,8 @@ function adminProfile(client) {
     registrationExempt: client.registrationExempt, modules: grantedClientModules(client) };
 }
 
-// Esta rota não consulta NF-e, NFS-e ou outros documentos fiscais.
-// Essas informações permanecem exclusivamente nos módulos internos do escritório.
+// Cadastro comes from the registered company. Billing documents from Omie use
+// the separate, company-scoped finance service below, never a fiscal portfolio.
 function moduleData(client, id) {
   if (id === 'cadastro') return portalIdentity(client);
   fail(404, 'CLIENT_MODULE_NOT_FOUND', 'Este serviço não faz parte do portal do cliente.');
@@ -124,7 +128,7 @@ function moduleData(client, id) {
 function invalidLogin() { fail(401, 'INVALID_CREDENTIALS', 'Usuário ou senha incorretos. Se o código temporário já foi usado ou venceu, peça um novo à Maximum.'); }
 function noSession() { fail(401, 'UNAUTHORIZED', 'Sua sessão expirou. Entre novamente.'); }
 
-export function createClientAccessAdminRouter({ accessStore, clientStore, assistanceStore, adminSessionStore, secureCookies = true, clock = () => Date.now() }) {
+export function createClientAccessAdminRouter({ accessStore, clientStore, assistanceStore, adminSessionStore, branchStore, secureCookies = true, clock = () => Date.now() }) {
   return {
     async handleHttp({ req, res, route, user, send: reply, requireAdmin }) {
       if (route === '/clients/admin-app-search' && req.method === 'GET') {
@@ -132,6 +136,13 @@ export function createClientAccessAdminRouter({ accessStore, clientStore, assist
         const query = new URL(req.url, 'http://localhost').searchParams;
         if ([...query.keys()].some(key => key !== 'q') || query.getAll('q').length > 1) fail(400, 'CLIENT_ADMIN_SEARCH', 'Revise a busca da empresa.');
         return reply(res, 200, await searchAdminClients(clientStore, user, query.get('q') || ''));
+      }
+      const branches = /^\/clients\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\/branches(\/search|\/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})?$/i.exec(route);
+      if (branches) {
+        requireClientAdministrator(user);
+        if (req.method !== 'GET' && !sameOrigin(req)) fail(403, 'INVALID_ORIGIN', 'Origem inválida.');
+        return handleBranchManagement({ req, res, suffix: branches[2] || '', principalId: branches[1].toLowerCase(),
+          actor: user, branchStore, readBody, send: reply });
       }
       const match = ADMIN_ACCESS.exec(route);
       if (!match) return false;
@@ -189,7 +200,7 @@ export function createClientAccessAdminRouter({ accessStore, clientStore, assist
   };
 }
 
-export function createClientPortalRouter({ accessStore, assistanceStore, adminSessionStore, clientStore, workspaceStore, documentRequests, avatarStore, newsFeed, newsLikesStore, marketingStoriesStore, secureCookies = true, clock = () => Date.now() }) {
+export function createClientPortalRouter({ accessStore, assistanceStore, adminSessionStore, branchStore, financeService, clientStore, workspaceStore, documentRequests, avatarStore, newsFeed, newsLikesStore, marketingStoriesStore, secureCookies = true, clock = () => Date.now() }) {
   const cookieName = secureCookies ? '__Secure-maximumClient' : 'maximumClient';
   const assistCookieName = secureCookies ? '__Secure-maximumAssist' : 'maximumAssist';
   const adminCookieName = secureCookies ? '__Secure-maximumClientAdmin' : 'maximumClientAdmin';
@@ -200,12 +211,14 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
 
   async function currentSession(req) {
     const query = new URL(req.url, 'http://localhost').searchParams;
+    const selectedCompany = requestedClientCompany(req);
     const administrativeRequested = req.headers['x-client-admin'] === '1' || query.get('admin') === '1';
     const assistedRequested = req.headers['x-client-assist'] === '1'
       || query.get('assist') === '1';
     if (administrativeRequested) {
       const expectedCompany = requestedAdminCompany(req);
       if (assistedRequested || !expectedCompany || !adminSessionStore) return null;
+      if (selectedCompany && selectedCompany !== expectedCompany) throw companyContextDenied();
       const token = (req.headers.cookie || '').split(';').map(value => value.trim())
         .find(value => value.startsWith(adminCookieName + '='))?.slice(adminCookieName.length + 1);
       if (!/^[a-f0-9]{64}$/.test(token || '')) return null;
@@ -237,6 +250,7 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
       if (!platformSession || platformSession.userId !== session.actorId) return null;
       const client = await clientStore.get(session.clientId);
       if (!client?.active) return null;
+      if (selectedCompany && selectedCompany !== client.id) throw companyContextDenied();
       const actor = await assistanceStore.platformStore.scopeUser?.(session.actor) ?? session.actor;
       // Acesso assistido depende da participação do administrador na
       // visibilidade da empresa, não da simples existência de restrição.
@@ -255,12 +269,55 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
     if (!client?.active || await clientStore.isRestricted?.(client.id) || !account || account.status !== (session.purpose === 'activation' ? 'activation_pending' : 'active')) {
       return null;
     }
-    return { client, account, session };
+    if (selectedCompany && selectedCompany !== client.id) {
+      if (session.purpose !== 'active' || !branchStore) throw companyContextDenied();
+      const resolved = await branchStore.resolve(client.id, selectedCompany);
+      return { client: resolved.client, principalClient: resolved.principalClient, account, session };
+    }
+    return { client, principalClient: client, account, session };
   }
 
   function writeContext(auth, moduleId = null) {
-    return auth.administrative ? { actorId: auth.session.actorId,
-      verifyScope: connection => adminSessionStore.verifyWrite(auth.session, connection, new Date(clock()), moduleId) } : null;
+    if (auth.administrative) return { actorId: auth.session.actorId,
+      verifyScope: connection => adminSessionStore.verifyWrite(auth.session, connection, new Date(clock()), moduleId) };
+    if (!auth.assisted && auth.session.purpose === 'active' && branchStore) return { actorId: auth.session.clientId,
+      verifyScope: connection => branchStore.verifyAccess(auth.session, auth.client.id, connection, moduleId, new Date(clock())) };
+    return null;
+  }
+
+  async function companyOptions(auth) {
+    if (auth.administrative && branchStore) return branchStore.adminOptions(auth.client.id, auth.actor);
+    if (!auth.assisted && auth.session.purpose === 'active' && branchStore) return branchStore.clientOptions(auth.session.clientId, auth.client.id);
+    const principal = branchCompanyView(auth.principalClient || auth.client);
+    return { principal, currentCompanyId: auth.client.id, companies: [{ ...principal, relationship: 'principal', current: true }] };
+  }
+
+  async function describeSession(auth) {
+    const options = await companyOptions(auth);
+    return { ...sessionView(auth.client, auth.session),
+      principalClient: { id: options.principal.id, name: options.principal.name, username: options.principal.document },
+      companyContext: { principalId: options.principal.id, currentId: auth.client.id,
+        isBranch: options.principal.id !== auth.client.id,
+        canSwitch: !auth.assisted && auth.session.purpose !== 'activation' && options.companies.length > 1 } };
+  }
+
+  async function verifyRead(req, auth, moduleId = null) {
+    const current = await currentSession(req);
+    if (!current || current.session.id !== auth.session.id) noSession();
+    if (current.client.id !== auth.client.id) throw companyContextDenied();
+    if (moduleId && (current.session.purpose === 'activation' || !grantedClientModules(current.client).some(module => module.id === moduleId))) {
+      fail(403, 'CLIENT_MODULE_FORBIDDEN', 'Este serviço não está liberado para a empresa selecionada.');
+    }
+    return current.client;
+  }
+
+  function financeAuthorization(req, auth) {
+    return async (connection, client) => {
+      if (client && client.id !== auth.client.id) throw companyContextDenied();
+      const context = writeContext(auth, 'financeiro');
+      if (context && connection) await context.verifyScope(connection);
+      await verifyRead(req, auth, 'financeiro');
+    };
   }
 
   async function administrativeRoute(req, res, route) {
@@ -269,6 +326,9 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
     if (!auth.administrative) fail(403, 'CLIENT_ADMIN_FORBIDDEN', 'Esta operação exige acesso administrativo ao app.');
     if (req.method !== 'GET' && !safeEqualHex(auth.session.csrfToken, req.headers['x-csrf-token'])) fail(403, 'CSRF', 'Token de proteção inválido.');
     const { actorId, verifyScope } = writeContext(auth);
+    const branches = /^admin\/branches(\/search|\/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})?$/i.exec(route);
+    if (branches) return handleBranchManagement({ req, res, suffix: branches[1] || '', principalId: auth.client.id,
+      actor: auth.actor, branchStore, readBody, send, verifyScope });
     if (route === 'admin/profile' && req.method === 'GET') return send(res, 200, { profile: adminProfile(auth.client) });
     if (route === 'admin/profile' && req.method === 'PATCH') {
       const input = await readBody(req, 32_000);
@@ -341,7 +401,7 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
     // Login succeeded. The address limit remains in force across accounts.
     try { await accessStore.clearAttempts(attemptKey); } catch { /* a failed cleanup cannot unwind an exchanged code */ }
     sessionCookie(res, token, expiresAt.getTime() - now.getTime());
-    return send(res, 200, sessionView(client, session));
+    return send(res, 200, await describeSession({ client, principalClient: client, account, session: { ...session, clientId: client.id } }));
   }
 
   async function changePassword(req, res, { client, account, session }) {
@@ -372,11 +432,48 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
     if (req.method === 'POST' && route === 'login') return login(req, res);
     if (req.method === 'GET' && route === 'session') {
       const auth = await currentSession(req);
-      return send(res, 200, auth ? sessionView(auth.client, auth.session) : NO_SESSION);
+      if (!auth) return send(res, 200, NO_SESSION);
+      const data = await describeSession(auth);
+      await verifyRead(req, auth);
+      return send(res, 200, data);
+    }
+    if (req.method === 'GET' && route === 'companies') {
+      const auth = await currentSession(req);
+      if (!auth) noSession();
+      if (auth.session.purpose === 'activation') fail(403, 'CLIENT_COMPANY_ACTIVATION', 'Defina sua senha antes de acessar outras empresas.');
+      const options = await companyOptions(auth);
+      await verifyRead(req, auth);
+      return send(res, 200, options);
+    }
+    if (req.method === 'POST' && route === 'companies/context') {
+      const auth = await currentSession(req);
+      if (!auth) noSession();
+      if (auth.assisted || auth.session.purpose === 'activation') fail(403, 'CLIENT_COMPANY_SWITCH_FORBIDDEN', 'Este acesso não permite trocar de empresa.');
+      if (!safeEqualHex(auth.session.csrfToken, req.headers['x-csrf-token'])) fail(403, 'CSRF', 'Token de proteção inválido.');
+      const input = await readBody(req, 1024);
+      if (Object.keys(input).length !== 1 || !Object.hasOwn(input, 'companyId')) fail(400, 'CLIENT_COMPANY_INPUT', 'Selecione somente a empresa que deseja acessar.');
+      const selectedId = companyId(input.companyId);
+      if (!branchStore) fail(503, 'CLIENT_BRANCH_UNAVAILABLE', 'A troca de empresa está temporariamente indisponível.');
+      if (auth.administrative) {
+        const options = await branchStore.adminOptions(auth.client.id, auth.actor);
+        if (!options.companies.some(client => client.id === selectedId)) throw companyContextDenied();
+        const client = await clientStore.get(selectedId);
+        const access = await adminSessionStore.start(client, auth.actor, platformSessionHash(req), new Date(clock()));
+        const session = await adminSessionStore.get(sha256(access.token), new Date(clock()));
+        if (!session) noSession();
+        const data = await describeSession({ client, actor: auth.actor, administrative: true,
+          session: { ...session, purpose: 'administrative', actorName: auth.actor.name } });
+        res.setHeader('set-cookie', adminCookieName + '=' + access.token + '; Path=/v1/client; HttpOnly; SameSite=Strict; Max-Age='
+          + Math.max(0, Math.floor((access.expiresAt.getTime() - clock()) / 1000)) + (secureCookies ? '; Secure' : ''));
+        return send(res, 200, { ...data, portalUrl: '/cliente?admin=1&empresa=' + encodeURIComponent(client.id) });
+      }
+      const client = await branchStore.switchClient(auth.session, selectedId, auth.client.id, new Date(clock()));
+      // No cookie or credential changes: each tab keeps its own expected company.
+      return send(res, 200, await describeSession({ ...auth, client }));
     }
     if (route.startsWith('admin/')) return administrativeRoute(req, res, route);
-    // O perfil sempre é da empresa autenticada na sessão, nunca escolhido pelo navegador.
-    // Acesso assistido continua limitado ao administrador autorizado e ao modo leitura.
+    // Every selected company is resolved through the original account and a
+    // live explicit grant; assisted access remains bound to its single company.
     if (req.method === 'GET' && route === 'profile') {
       const auth = await currentSession(req);
       if (!auth) noSession();
@@ -394,6 +491,7 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
       if (req.method === 'GET' || req.method === 'HEAD') {
         const avatar = await avatarStore.get(auth.client.id);
         if (!avatar) fail(404, 'CLIENT_AVATAR_NOT_FOUND', 'Nenhuma foto cadastrada.');
+        await verifyRead(req, auth);
         res.writeHead(200, {
           'content-type': avatar.mimeType, 'cache-control': 'private, no-store',
           'x-content-type-options': 'nosniff', 'content-disposition': 'inline',
@@ -425,7 +523,11 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
         return send(res,200,{items:await marketingStoriesStore.listPublished()});
       }
       if (route==='stories/likes') {
-        if (req.method==='GET') return send(res,200,{likes:await marketingStoriesStore.likes(auth.client.id)});
+        if (req.method==='GET') {
+          const likes = await marketingStoriesStore.likes(auth.client.id);
+          await verifyRead(req, auth);
+          return send(res,200,{likes});
+        }
         if (req.method==='POST') {
           if (auth.assisted) fail(403,'CLIENT_ASSIST_READ_ONLY','O suporte assistido é somente leitura.');
           if (!safeEqualHex(auth.session.csrfToken, req.headers['x-csrf-token'])) fail(403,'CSRF','Token de proteção inválido.');
@@ -437,6 +539,7 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
       if (image && ['GET','HEAD'].includes(req.method)) {
         const result=await marketingStoriesStore.image(image[1],{publishedOnly:true});
         if (!result) fail(404,'STORY_IMAGE_NOT_FOUND','Imagem não encontrada.');
+        await verifyRead(req, auth);
         res.writeHead(200,{
           'content-type':result.mimeType,'cache-control':'private, no-store',
           'x-content-type-options':'nosniff','content-disposition':'inline',
@@ -460,7 +563,11 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
         fail(403, 'CLIENT_NEWS_FORBIDDEN', 'Ative sua conta antes de curtir notícias.');
       }
       if (!newsLikesStore) fail(503, 'STORY_LIKES_UNAVAILABLE', 'Curtidas indisponíveis.');
-      if (req.method === 'GET') return send(res, 200, { likes: await newsLikesStore.list(auth.client.id) });
+      if (req.method === 'GET') {
+        const likes = await newsLikesStore.list(auth.client.id);
+        await verifyRead(req, auth);
+        return send(res, 200, { likes });
+      }
       if (auth.assisted) fail(403, 'CLIENT_ASSIST_READ_ONLY', 'O acesso assistido é somente leitura.');
       if (!safeEqualHex(auth.session.csrfToken, req.headers['x-csrf-token'])) {
         fail(403, 'CSRF', 'Token de proteção inválido.');
@@ -479,11 +586,20 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
       }
       if (!documentRequests) fail(503, 'DOCUMENT_REQUESTS_UNAVAILABLE', 'Solicitações indisponíveis.');
       const [, id, action] = requestsRoute || [null,versionRoute[1],'version-file'];
-      if (req.method === 'GET' && !id) return send(res, 200, await documentRequests.list(auth.client.id, documentPage(req)));
-      if (req.method === 'GET' && id && !action) return send(res, 200, await documentRequests.detail(auth.client.id,id));
+      if (req.method === 'GET' && !id) {
+        const data = await documentRequests.list(auth.client.id, documentPage(req));
+        await verifyRead(req, auth, 'documentos');
+        return send(res, 200, data);
+      }
+      if (req.method === 'GET' && id && !action) {
+        const data = await documentRequests.detail(auth.client.id,id);
+        await verifyRead(req, auth, 'documentos');
+        return send(res, 200, data);
+      }
       if (id && ['arquivo','version-file'].includes(action) && ['GET','HEAD'].includes(req.method)) {
         const file = await documentRequests.getFile(auth.client.id,id,null,versionRoute?.[2] || null);
         if (!file) fail(404, 'DOCUMENT_REQUEST_FILE_NOT_FOUND', 'Arquivo não encontrado.');
+        await verifyRead(req, auth, 'documentos');
         return sendAttachment(res, file, req.method === 'HEAD');
       }
       if (id && action === 'respond' && req.method === 'POST') {
@@ -493,6 +609,27 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
         return send(res, 200, await documentRequests.respond(auth.client.id, id, body.file, writeContext(auth, 'documentos')));
       }
       fail(404, 'NOT_FOUND', 'Rota inexistente.');
+    }
+    const financeList = /^financeiro\/(receivables|nfse)$/.exec(route);
+    const financeDocument = /^financeiro\/(receivables|nfse)\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\/documents\/(pdf|xml)$/i.exec(route);
+    if ((financeList && req.method === 'GET') || (financeDocument && ['GET', 'HEAD'].includes(req.method))) {
+      const auth = await currentSession(req);
+      if (!auth) noSession();
+      if (auth.session.purpose === 'activation' || !grantedClientModules(auth.client).some(module => module.id === 'financeiro')) {
+        fail(403, 'CLIENT_MODULE_FORBIDDEN', 'O serviço Financeiro não está liberado.');
+      }
+      if (!financeService) fail(503, 'CLIENT_FINANCE_UNAVAILABLE', 'O financeiro integrado está temporariamente indisponível.');
+      const authorize = financeAuthorization(req, auth);
+      if (financeDocument) {
+        const [, kind, id, format] = financeDocument;
+        const file = await financeService.portalDocument(auth.client.id, kind.toLowerCase(), id.toLowerCase(), format.toLowerCase(), { authorize });
+        if (!file) fail(404, 'CLIENT_FINANCE_DOCUMENT_NOT_FOUND', 'Documento não encontrado.');
+        await verifyRead(req, auth, 'financeiro');
+        return sendAttachment(res, { name: file.fileName, data: file.bytes, size: file.bytes.length }, req.method === 'HEAD');
+      }
+      const data = await financeService.portalList(auth.client.id, financeList[1], documentPage(req), { authorize });
+      await verifyRead(req, auth, 'financeiro');
+      return send(res, 200, data);
     }
     const moduleRoute = PORTAL_MODULE.exec(route);
     const fileRoute = /^modules\/(guias|financeiro|documentos)\/([a-f\d-]{36})\/arquivo$/i.exec(route);
@@ -508,6 +645,7 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
       if (download) {
         const file = await workspaceStore.getFile(auth.client.id, module.id, download[2]);
         if (!file) fail(404, 'CLIENT_FILE_NOT_FOUND', 'Arquivo não encontrado.');
+        await verifyRead(req, auth, module.id);
         return sendAttachment(res, file, req.method === 'HEAD');
       }
       if (upload) {
@@ -516,9 +654,30 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
         const input = await readBody(req, WORKSPACE_BODY_LIMIT);
         return send(res, 201, { item: await workspaceStore.upload(auth.client.id, input, writeContext(auth, 'documentos')) });
       }
-      const data = WORKSPACE_MODULES.has(module.id)
+      let data = WORKSPACE_MODULES.has(module.id)
         ? await workspaceStore.list(auth.client.id, module.id, documentPage(req))
         : moduleData(auth.client, module.id);
+      if (module.id === 'financeiro' && financeService) {
+        const page = documentPage(req);
+        let omie;
+        try {
+          omie = await financeService.portalBilling(auth.client.id, {
+            page, pageSize: 50, authorize: financeAuthorization(req, auth),
+          });
+        } catch (error) {
+          // The optional provider must not hide manual bills when it is unavailable.
+          // Scope, permission and missing-record errors always remain fatal.
+          if (!(error instanceof ApiError) || [401, 403].includes(error.status) || !OPTIONAL_FINANCE_FAILURES.has(error.code)) throw error;
+          await verifyRead(req, auth, 'financeiro');
+          const emptyList = () => ({ items: [], page, pageSize: 50, hasMore: false });
+          omie = { status: 'unavailable',
+            error: { code: error.code, message: 'O financeiro integrado está temporariamente indisponível. Tente novamente mais tarde.' },
+            receivables: emptyList(), nfse: emptyList(),
+            sync: { lastSyncAt: null, lastError: error.code, partial: true } };
+        }
+        data = { ...data, omie };
+      }
+      await verifyRead(req, auth, module.id);
       return send(res, 200, { module, data });
     }
     if (req.method === 'POST' && (route === 'change-password' || route === 'logout')) {
@@ -528,7 +687,7 @@ export function createClientPortalRouter({ accessStore, assistanceStore, adminSe
       if (!safeEqualHex(auth.session.csrfToken, csrf)) fail(403, 'CSRF', 'Token de proteção inválido.');
       if (auth.assisted && route === 'change-password') fail(403, 'CLIENT_ASSIST_READ_ONLY', 'O suporte não pode alterar senhas.');
       if (auth.administrative && route === 'change-password') fail(403, 'CLIENT_ADMIN_PASSWORD', 'A senha pessoal do cliente é gerenciada pelo acesso do cliente. Use Gerenciar acesso no painel para emitir um novo convite.');
-      if (route === 'change-password') return changePassword(req, res, auth);
+      if (route === 'change-password') return changePassword(req, res, { ...auth, client: auth.principalClient || auth.client });
       if (auth.administrative) {
         await adminSessionStore.end(auth.session, new Date(clock()));
         res.setHeader('set-cookie', adminCookieName + '=; Path=/v1/client; HttpOnly; SameSite=Strict; Max-Age=0' + (secureCookies ? '; Secure' : ''));

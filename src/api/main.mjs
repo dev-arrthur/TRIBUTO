@@ -12,6 +12,11 @@ import { PlatformMySqlStore } from '../platform/mysql-store.mjs';
 import { createSupportRouter } from '../support/routes.mjs';
 import { SupportTicketStore } from '../support/mysql-store.mjs';
 import { createPlatformRouter } from '../platform/routes.mjs';
+import { ClientBranchStore } from '../clients/branch-store.mjs';
+import { readFinanceConfig } from '../finance/config.mjs';
+import { createFinanceStore } from '../finance/store.mjs';
+import { createFinanceService } from '../finance/service.mjs';
+import { createFinanceRouter } from '../finance/routes.mjs';
 import { ChatMySqlStore } from '../chat/mysql-store.mjs';
 import { createChat } from '../chat/service.mjs';
 import { WhatsAppMySqlStore } from '../whatsapp/mysql-store.mjs';
@@ -93,6 +98,11 @@ const marketingStoriesStore = new MarketingStoriesStore(platformStore);
 const assistanceStore = new ClientAssistanceStore(platformStore, clients);
 const adminSessionStore = new ClientAdminSessionStore(platformStore, clients);
 await Promise.all([workspaceStore.initialize(), clients.initialize(), certificates.initialize(), accessStore.initialize(), assistanceStore.initialize(), adminSessionStore.initialize()]);
+const branchStore = new ClientBranchStore(platformStore, clients, accessStore);
+await branchStore.initialize();
+const financeStore = createFinanceStore({ platformStore, clients });
+await financeStore.initialize();
+const financeService = createFinanceService({ store: financeStore, clients, platformStore, config: readFinanceConfig() });
 // Fotos pertencem ao cadastro; a inicialização também migra o vínculo legado com contas.
 await avatarStore.initialize();
 await documentRequests.initialize();
@@ -120,9 +130,9 @@ await gobCollection.initialize();
 const questor = new QuestorStore({ platformStore, clients });
 await questor.initialize();
 const secureCookies = process.env.COOKIE_SECURE !== 'false';
-const accessAdmin = createClientAccessAdminRouter({ accessStore, clientStore: clients, assistanceStore, adminSessionStore, secureCookies });
+const accessAdmin = createClientAccessAdminRouter({ accessStore, clientStore: clients, assistanceStore, adminSessionStore, branchStore, secureCookies });
 const clientAdmin = createClientAdminRouter({ clients, certificates, accessStore, accessAdmin, workspaceStore, documentRequests, questor, adnCollection, gobCollection });
-const clientPortal = createClientPortalRouter({ accessStore, assistanceStore, adminSessionStore, clientStore: clients, secureCookies, workspaceStore, documentRequests, newsFeed: clientNewsFeed, newsLikesStore: clientNewsLikes, marketingStoriesStore, avatarStore });
+const clientPortal = createClientPortalRouter({ accessStore, assistanceStore, adminSessionStore, branchStore, financeService, clientStore: clients, secureCookies, workspaceStore, documentRequests, newsFeed: clientNewsFeed, newsLikesStore: clientNewsLikes, marketingStoriesStore, avatarStore });
 const smtpStore = new SmtpMySqlStore(platformStore);
 await smtpStore.initialize();
 const dossiers = createDossierStore({ platformStore, smtpStore });
@@ -163,6 +173,7 @@ const whatsapp = createWhatsAppService({ config: whatsappConfig, store: whatsapp
 const platformRouter = createPlatformRouter({ agentPackages, agentManagement: createAgentManagementRouter(platformStore), agentMonitoring: createAgentMonitorRouter(agentMonitor), store: platformStore, chat, whatsapp, club: createClubRouter(clubStore),
   crm: createMarketingCrmRouter(marketingCrmStore), marketingStories: createMarketingStoriesRouter(marketingStoriesStore),
   marketingInstagram: createMarketingInstagramRouter(marketingInstagram),
+  finance: createFinanceRouter(financeService),
   people: createPeopleRouter(peopleStore),
   maxhubObjectives: createObjectiveRouter(objectives), maxhubAssessments: createMaxHubAssessmentRouter(assessments),
   maxhubCore: createMaxHubCoreRouter(maxhubCore), maxhubFeed: createMaxHubFeedRouter(maxhubFeed),

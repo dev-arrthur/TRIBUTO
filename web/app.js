@@ -41,6 +41,8 @@ import { mountDossierAdmin } from './dossier.js';
 import { mountTechClientApp } from './tech-client.js';
 import { mountSmtpNotifications } from './smtp-notifications.js';
 import { mountClientAdminAccess } from './client-admin-access.js';
+import { mountFinanceiro } from './financeiro.js';
+import { FINANCE_PERMISSIONS, FINANCE_OPT_INS, financeActionChecked } from './finance-permissions.js';
 
 const API = '/v1/platform';
 const DASHBOARD_PATH = '/home';
@@ -57,10 +59,10 @@ const modules = [
   { id: 'societario', label: 'Societário', icon: 'buildings' },
   { id: 'contabil', label: 'Contábil', icon: 'calculator' },
   { id: 'fiscal', label: 'Fiscal', icon: 'receipt' },
+  { id: 'financeiro', label: 'Financeiro', icon: 'wallet2' },
   { id: 'diretoria', label: 'Diretoria', icon: 'briefcase' },
 ];
 const legacyModules = [
-  { id: 'financeiro', label: 'Financeiro' },
   { id: 'gestao', label: 'Gestão' },
 ];
 const allModules = [...modules, ...legacyModules];
@@ -81,6 +83,7 @@ const clubTitles = {
   advantages: 'Vantagens | Clube Maximum', partners: 'Parceiros | Clube Maximum',
 };
 const actionLabels = {
+  ...Object.fromEntries(Object.entries(FINANCE_PERMISSIONS).map(([key, value]) => [key, value[0]])),
   workItemRead: 'Consultar atividades',
   workItemCreate: 'Criar atividades',
   workItemUpdate: 'Alterar atividades',
@@ -111,6 +114,7 @@ const actionLabels = {
   smtpManage: 'Configurar e verificar o SMTP',
 };
 const actionDependencies = {
+  ...Object.fromEntries(FINANCE_OPT_INS.map(action => [action, 'financeRead'])),
   workItemCreate: 'workItemRead', workItemUpdate: 'workItemRead',
   sectorTalkSend: 'sectorTalkRead', whatsappReply: 'whatsappRead', whatsappTicketUpdate: 'whatsappRead',
   marketingCrmManage: 'marketingCrmRead', marketingStoryManage: 'marketingStoryRead', agentManage: 'agentRead',
@@ -120,6 +124,10 @@ const actionDependencies = {
 };
 const editLevelActions = new Set(['clientDocumentCreate', 'clientDocumentManage', 'workItemCreate', 'workItemUpdate', 'whatsappReply', 'whatsappTicketUpdate', 'marketingCrmRead', 'marketingCrmManage', 'marketingStoryManage', 'marketingInstagramManage', 'dossierCreate', 'dossierLink', 'dossierFees']);
 const manageLevelActions = new Set(['clubMoodRead', 'smtpManage', 'clientAppManage', 'agentManage']);
+for (const [action, [, level]] of Object.entries(FINANCE_PERMISSIONS)) {
+  if (level === 'edit') editLevelActions.add(action);
+  if (level === 'manage') manageLevelActions.add(action);
+}
 const taskStatusLabels = { open: 'Aberta', in_progress: 'Em andamento', done: 'Concluída' };
 const state = { session: null, view: 'overview', companies: [], clients: null, users: [], agents: [], selectedCompanyCnpj: null, nfsePage: 1, nfseHasMore: false, nfseRequest: 0 };
 
@@ -345,8 +353,9 @@ function withBusy(button, busy, message = 'Aguarde...') {
     button.disabled = false;
   }
 }
-async function request(path, { method = 'GET', body, signal, responseType = 'json' } = {}) {
+async function request(path, { method = 'GET', body, signal, responseType = 'json', idempotencyKey } = {}) {
   const headers = { Accept: responseType === 'blob' ? 'application/zip' : responseType === 'attachment' ? '*/*' : 'application/json' };
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (!['GET', 'HEAD'].includes(method) && state.session?.csrfToken) headers['X-CSRF-Token'] = state.session.csrfToken;
   let response;
@@ -369,12 +378,23 @@ async function request(path, { method = 'GET', body, signal, responseType = 'jso
     const error = new Error(data.message || data.error || `Erro HTTP ${response.status}`);
     error.status = response.status;
     error.code = data.error;
+    error.details = data;
     throw error;
   }
   if (!['GET', 'HEAD'].includes(method) && /^\/work-items(?:\/[^/]+)?$/.test(path)) pageAgenda?.refresh();
   return data;
 }
 let pageAgenda;
+let financeController;
+function showFinancePanel(panel) {
+  const root = $('financeiroRoot');
+  if (!panel || panel === 'tasks') { financeController?.dispose(); financeController = undefined; root.hidden = true; return; }
+  financeController ??= mountFinanceiro(root, {
+    request, permissions: { ...state.session?.capabilities?.financeiro }, isAdmin: isAdmin(), onAuthError: displayError,
+    onNavigate: panel => sectorNavigation.selectPanel(panel),
+  });
+  void financeController.show(panel);
+}
 let agendaHost;
 let agendaModule;
 
@@ -873,6 +893,7 @@ function navigate(view, { replace = false } = {}) {
   closeMenu();
   const sector = allModules.find(({ id }) => id === (fiscalWorkspace ? 'fiscal' : state.view));
   if (sector?.id !== 'tecnologia') closeTechClientApp();
+  if (sector?.id !== 'financeiro') { financeController?.dispose(); financeController = undefined; }
   sectorNavigation.activate(sector ? {
     id: sector.id, label: sector.label, session: state.session, admin: isAdmin(),
     ...(fiscalWorkspace ? { companyKey: clientRoute.key, canConfigure: canResource('clients', 'read') && canResource('clients', 'edit'), companyName: state.companies.find(company => company.cnpj === clientRoute.key)?.name } : {}),
@@ -880,6 +901,7 @@ function navigate(view, { replace = false } = {}) {
     crm: sector.id === 'marketing' && canUse('marketing', 'marketingCrmRead'),
     stories: sector.id === 'marketing' && canUse('marketing', 'marketingStoryRead'),
     instagram: sector.id === 'marketing' && canUse('marketing', 'marketingInstagramRead'),
+    finance: sector.id === 'financeiro' && canUse('financeiro', 'financeRead'),
     clubMood: sector.id === 'rh' && canUse('rh', 'clubMoodRead'),
     dossier: Object.hasOwn(dossierWorkspaces, sector.id) && canResource('dossiers', 'read', sector.id),
     successClients: sector.id === 'sucesso-do-cliente' && canUse('sucesso-do-cliente', 'clientDocumentRead'),
@@ -895,12 +917,12 @@ function navigate(view, { replace = false } = {}) {
         else closeFiscalWorkspace();
         return;
       }
-      const showAgenda = sector.id !== 'marketing' && ['overview', 'obrigacoes', 'entregas'].includes(panel) && canUse(sector.id, 'workItemRead');
+      const showAgenda = !['marketing', 'financeiro'].includes(sector.id) && ['overview', 'obrigacoes', 'entregas'].includes(panel) && canUse(sector.id, 'workItemRead');
       showPageAgenda(showAgenda ? $('sectorWorkAgenda') : undefined, showAgenda ? sector.id : undefined);
       showSectorTaskPanel(sector, panel);
-      ({ fiscal: showFiscalPanel, marketing: showMarketingPanel, rh: showRhPanel, 'sucesso-do-cliente': showCustomerSuccessPanel,
+      ({ fiscal: showFiscalPanel, financeiro: showFinancePanel, marketing: showMarketingPanel, rh: showRhPanel, 'sucesso-do-cliente': showCustomerSuccessPanel,
         tecnologia: showTechnologyPanel, diretoria: value => showDossierPanel('diretoria', value) }[sector.id])?.(panel);
-      if (!['sucesso-do-cliente', 'fiscal', 'marketing'].includes(sector.id)) showSectorSummary(sector, panel);
+      if (!['sucesso-do-cliente', 'fiscal', 'marketing', 'financeiro'].includes(sector.id)) showSectorSummary(sector, panel);
     },
   } : null);
   syncMarketingCountdown(sector?.id === 'marketing');
@@ -1981,6 +2003,8 @@ function renderUserGrants(user, target = $('userGrantOptions')) {
     actions.setAttribute('role', 'group');
     actions.setAttribute('aria-label', `Ações de ${label}`);
     for (const [action, actionLabel] of Object.entries(actionLabels)) {
+      if (action.startsWith('finance') && id !== 'financeiro') continue;
+      if (action.startsWith('clientDocument') && !['sucesso-do-cliente', 'diretoria'].includes(id)) continue;
       if (action === 'fiscalDocumentsRead' && id !== 'fiscal') continue;
       if (action.startsWith('marketing') && id !== 'marketing') continue;
       if (action === 'clubMoodRead' && id !== 'rh') continue;
@@ -1991,7 +2015,7 @@ function renderUserGrants(user, target = $('userGrantOptions')) {
       const input = node('input');
       input.type = 'checkbox';
       input.value = action;
-      input.checked = !currentGrant?.blockedActions?.includes(action);
+      input.checked = id === 'financeiro' ? financeActionChecked(currentGrant, action) : !currentGrant?.blockedActions?.includes(action);
       const entry = node('label', 'grant-action');
       entry.append(input, node('span', '', actionLabel));
       actions.append(entry);
@@ -2009,6 +2033,7 @@ function renderUserGrants(user, target = $('userGrantOptions')) {
     actions.addEventListener('change', updateActions);
     updateActions();
     row.append(permission, actions);
+    if (id === 'financeiro') row.append(node('p', 'muted', 'As operações na Omie precisam ser marcadas individualmente. Conexões e vínculos de clientes são exclusivos do administrador master.'));
     target.append(row);
   }
 }
@@ -2217,7 +2242,9 @@ function readUserGrants(target) {
     const level = row.querySelector('select').value;
     if (!level) continue;
     const blockedActions = [...row.querySelectorAll('.grant-actions input:not(:checked)')].map((input) => input.value);
-    grants[row.dataset.module] = blockedActions.length ? { level, blockedActions } : level;
+    grants[row.dataset.module] = row.dataset.module === 'financeiro'
+      ? { level, blockedActions, enabledActions: [...row.querySelectorAll('.grant-actions input:checked:not(:disabled)')].map(input => input.value).filter(action => FINANCE_OPT_INS.includes(action)) }
+      : blockedActions.length ? { level, blockedActions } : level;
   }
   return grants;
 }

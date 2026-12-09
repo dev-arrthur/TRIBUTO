@@ -1,12 +1,5 @@
 export const CLIENT_THEME_STORAGE_KEY = 'maximum:client:appearance:v1';
 export const CLIENT_THEME_OPTIONS = Object.freeze(['light', 'dark', 'auto']);
-export const CLIENT_ACCENT_STORAGE_KEY = 'maximum:client:accent:v1';
-export const CLIENT_ACCENT_OPTIONS = Object.freeze(['wine', 'plum', 'ocean']);
-
-export function normalizeClientAccent(value) {
-  return CLIENT_ACCENT_OPTIONS.includes(value) ? value : 'wine';
-}
-
 export function normalizeClientTheme(value) {
   return CLIENT_THEME_OPTIONS.includes(value) ? value : 'auto';
 }
@@ -22,6 +15,7 @@ export function mountClientAppearance({
   storage,
 } = {}) {
   const root = documentRef.documentElement;
+  delete root.dataset.clientAccent;
   let availableStorage = storage;
   if (availableStorage === undefined) {
     try { availableStorage = windowRef.localStorage; }
@@ -33,11 +27,6 @@ export function mountClientAppearance({
     try { preference = normalizeClientTheme(availableStorage?.getItem(CLIENT_THEME_STORAGE_KEY)); }
     catch { preference = 'auto'; }
   }
-  let accent = normalizeClientAccent(root.dataset.clientAccent);
-  if (!root.dataset.clientAccent) {
-    try { accent = normalizeClientAccent(availableStorage?.getItem(CLIENT_ACCENT_STORAGE_KEY)); }
-    catch { accent = 'wine'; }
-  }
   let stopped = false;
 
   function updateUI() {
@@ -45,7 +34,6 @@ export function mountClientAppearance({
     const resolved = resolveClientTheme(preference, media?.matches === true);
     root.dataset.clientTheme = resolved;
     root.dataset.clientThemePreference = preference;
-    root.dataset.clientAccent = accent;
     documentRef.querySelector?.('meta[name="theme-color"]')
       ?.setAttribute('content', '#770004');
     for (const control of documentRef.querySelectorAll('[data-client-theme-choice]')) {
@@ -56,13 +44,6 @@ export function mountClientAppearance({
       status.textContent = preference === 'auto'
         ? 'Aparência automática: ' + (resolved === 'dark' ? 'escuro' : 'claro')
         : 'Tema ' + (preference === 'dark' ? 'escuro' : 'claro') + ' selecionado';
-    }
-    for (const control of documentRef.querySelectorAll('[data-client-accent-choice]')) {
-      const selected = control.dataset.clientAccentChoice === accent;
-      control.setAttribute('aria-pressed', String(selected));
-    }
-    for (const status of documentRef.querySelectorAll('[data-client-accent-status]')) {
-      status.textContent = 'Cor: ' + ({ wine: 'Marsala Maximum', plum: 'Ameixa', ocean: 'Azul petróleo' }[accent]);
     }
   }
 
@@ -76,15 +57,6 @@ export function mountClientAppearance({
   const buttons = [...documentRef.querySelectorAll('[data-client-theme-choice]')];
   buttons.forEach(button => button.addEventListener('click', choose));
 
-  function chooseAccent(event) {
-    accent = normalizeClientAccent(event.currentTarget.dataset.clientAccentChoice);
-    try { availableStorage?.setItem(CLIENT_ACCENT_STORAGE_KEY, accent); }
-    catch { /* Color selection works without storage access. */ }
-    updateUI();
-  }
-  const accentButtons = [...documentRef.querySelectorAll('[data-client-accent-choice]')];
-  accentButtons.forEach(button => button.addEventListener('click', chooseAccent));
-
   function onSystemChange() {
     if (preference === 'auto') updateUI();
   }
@@ -92,7 +64,6 @@ export function mountClientAppearance({
 
   function onStorage(event) {
     if (event.key === CLIENT_THEME_STORAGE_KEY) preference = normalizeClientTheme(event.newValue);
-    else if (event.key === CLIENT_ACCENT_STORAGE_KEY) accent = normalizeClientAccent(event.newValue);
     else return;
     updateUI();
   }
@@ -101,12 +72,10 @@ export function mountClientAppearance({
 
   return {
     getPreference: () => preference,
-    getAccent: () => accent,
     apply: updateUI,
     dispose() {
       stopped = true;
       buttons.forEach(button => button.removeEventListener?.('click', choose));
-      accentButtons.forEach(button => button.removeEventListener?.('click', chooseAccent));
       media?.removeEventListener?.('change', onSystemChange);
       windowRef.removeEventListener?.('storage', onStorage);
     },

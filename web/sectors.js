@@ -32,6 +32,21 @@ function activityPanel(sector) {
 }
 
 function sectionOptions(sector) {
+  if (sector.id === 'financeiro') {
+    const options = [{ id: 'overview', label: 'Visão geral', icon: 'grid' }];
+    if (sector.finance) options.push(
+      { heading: true, label: 'FINANCEIRO' },
+      { id: 'receivables', label: 'Contas a receber', icon: 'wallet2' },
+      { id: 'boletos', label: 'Boletos', icon: 'upc-scan' },
+      { id: 'service-orders', label: 'Ordens de serviço', icon: 'file-earmark' },
+      { id: 'nfse', label: 'NFS-e', icon: 'receipt' },
+      { id: 'operations', label: 'Histórico de operações', icon: 'clock-history' });
+    if (sector.activities) options.push({ id: 'tasks', label: 'Tarefas', icon: 'list-task' });
+    if (sector.admin) options.push({ heading: true, label: 'GERENCIAMENTO' },
+      { id: 'connections', label: 'Conexões Omie', icon: 'plug' },
+      { id: 'mapping', label: 'Vínculo de clientes', icon: 'buildings' });
+    return options;
+  }
   if (sector.id === 'marketing') {
     const options = [{ id: 'overview', label: 'Visão Geral', icon: 'grid' }];
     if (sector.activities) options.push({ id: 'calendar', label: 'Calendário de Posts', icon: 'calendar3' });

@@ -50,6 +50,8 @@ class Element {
   remove(){if(this.parent)this.parent.children=this.parent.children.filter(child=>child!==this);}
   setAttribute(name,value){this.attributes[name]=String(value);}
   addEventListener(type,callback){this.handlers.set(type,callback);}
+  querySelectorAll(tag){return this.children.flatMap(child=>[...(child.tag===tag?[child]:[]),...child.querySelectorAll(tag)]);}
+  focus(){}
   showModal(){this.open=true;}
   close(){this.open=false;this.handlers.get('close')?.();}
 }
@@ -128,4 +130,63 @@ test('formulário aberto perde capacidade de envio quando a sessão deixa de ser
   tools.openModules();active=false;await save(body);
   assert.deepEqual(calls,[]);
   assert.equal(tools.workspaceActions({id:'guias'},{id:itemId}),null);
+});
+
+test('gestão de filiais respeita canManage mesmo quando a matriz não pode ser revelada',async t=>{
+  const body=dom(t),calls=[];
+  const tools=createClientAdminTools({isAdmin:()=>true,request:async path=>{
+    calls.push(path);return {principal:{id:company,name:'Filial'},parent:null,isBranch:true,canManage:false,branches:[],limit:50};
+  }});
+  await tools.openBranches();
+  assert.match(body.textContent,/matriz autorizada/);
+  assert.equal(find(body,node=>node.tag==='input'),null);
+  assert.deepEqual(calls,['branches']);
+});
+
+test('vínculo de filial exige revisão explícita antes do POST e fica serializado até terminar',async t=>{
+  const body=dom(t),calls=[],notices=[];
+  const branch={id:itemId,name:'Filial Sul',document:'12345678000270',code:'20',active:true};
+  const state={principal:{id:company,name:'Matriz'},parent:null,canManage:true,branches:[],limit:50};
+  let resolveMutation;
+  const pending=new Promise(resolve=>{resolveMutation=resolve;});
+  const tools=createClientAdminTools({isAdmin:()=>true,onSaved:async text=>notices.push(text),request:async(path,options)=>{
+    calls.push({path,options});
+    if(path.startsWith('branches/search'))return {clients:[branch],hasMore:false};
+    if(options?.method==='POST')return pending;
+    return state;
+  }});
+  await tools.openBranches();
+  const search=field(body,'Buscar empresa para vincular');search.value='Sul';search.handlers.get('input')();
+  await new Promise(resolve=>setTimeout(resolve,280));
+  const choose=find(body,node=>node.tag==='button'&&node.textContent==='Selecionar');assert.ok(choose);
+  choose.handlers.get('click')();
+  assert.match(body.textContent,/O login de Matriz passará a acessar esta empresa/);
+  assert.equal(calls.some(call=>call.options?.method==='POST'),false);
+  const confirm=find(body,node=>node.tag==='button'&&node.textContent==='Vincular filial');
+  const saving=confirm.handlers.get('click')();await confirm.handlers.get('click')();
+  assert.equal(tools.isBusy(),true);assert.equal(calls.filter(call=>call.options?.method==='POST').length,1);
+  assert.deepEqual(calls.at(-1),{path:'branches',options:{method:'POST',body:{branchId:itemId}}});
+  const close=find(body,node=>node.tag==='button'&&node.textContent==='Fechar');assert.equal(close.disabled,true);
+  resolveMutation({...state,branches:[branch]});await saving;
+  assert.equal(tools.isBusy(),false);assert.equal(close.disabled,false);
+  assert.equal(body.querySelectorAll('fieldset').every(holder=>!holder.disabled),true);
+  assert.equal(notices.length,1);assert.match(body.textContent,/Filiais vinculadas \(1\/50\)/);
+});
+
+test('remover vínculo mostra a consequência, usa DELETE e revalida a sessão antes de confirmar',async t=>{
+  const body=dom(t),calls=[];let active=true;
+  const branch={id:itemId,name:'Filial Sul',active:true};
+  const state={principal:{id:company,name:'Matriz'},parent:null,canManage:true,branches:[branch],limit:50};
+  const tools=createClientAdminTools({isAdmin:()=>active,request:async(path,options)=>{
+    calls.push({path,options});return options?.method==='DELETE'?{...state,branches:[]}:state;
+  }});
+  await tools.openBranches();
+  const rowRemove=find(body,node=>node.attributes['aria-label']==='Remover vínculo com Filial Sul');
+  rowRemove.handlers.get('click')();assert.match(body.textContent,/deixará de acessar esta filial/);
+  const review=find(body,node=>node.className==='client-admin-branch-review');
+  const confirm=find(review,node=>node.tag==='button'&&node.textContent==='Remover vínculo');
+  active=false;await confirm.handlers.get('click')();assert.equal(calls.length,1);
+  active=true;await confirm.handlers.get('click')();
+  assert.deepEqual(calls.at(-1),{path:'branches/'+itemId,options:{method:'DELETE'}});
+  assert.match(body.textContent,/Filiais vinculadas \(0\/50\)/);
 });

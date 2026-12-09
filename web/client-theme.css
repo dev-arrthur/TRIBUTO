@@ -376,6 +376,56 @@ html[data-client-theme="dark"] .client-shell .client-file-download {
   background:var(--brand-surface,#fff);border-color:var(--brand-border,#e4d9d3);color:var(--brand-text,#545454);
 }
 
+/* Card da empresa: a foto é editada diretamente pelo avatar. */
+.client-shell .client-company-card {padding:14px;border:1px solid var(--cp-border);border-radius:22px;background:var(--cp-soft);}
+.client-shell .client-company-card .client-profile-menu-heading {align-items:center;gap:12px;padding:0;border:0;}
+html[data-client-theme] .client-shell .client-profile-menu .client-company-photo {position:relative;display:grid;place-items:center;flex:0 0 56px;width:56px;height:56px;padding:0;border:0;border-radius:18px;background:var(--brand-primary,#770004);color:#fff;font:inherit;font-size:18px;font-weight:650;cursor:pointer;}
+.client-company-photo img {display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit;}
+.client-company-photo-edit {position:absolute;right:-4px;bottom:-4px;display:grid;place-items:center;width:23px;height:23px;border:2px solid var(--cp-soft);border-radius:50%;background:var(--brand-accent,#e49451);color:var(--brand-primary-hover,#5c0003);}
+.client-company-photo-edit svg {width:13px;height:13px;}
+.client-company-photo:focus-visible {outline:3px solid var(--cp-focus);outline-offset:4px;}
+.client-company-photo:disabled {opacity:1;cursor:default;}
+.client-company-photo:disabled:not([aria-busy="true"]) .client-company-photo-edit {display:none;}
+.client-company-photo[aria-busy="true"] {cursor:progress;}
+.client-company-photo[aria-busy="true"]::after {content:"";position:absolute;inset:-4px;border:2px solid transparent;border-top-color:var(--brand-accent,#e49451);border-radius:22px;animation:clientCompanyPhotoSpin 1s linear infinite;pointer-events:none;}
+.client-company-photo-actions {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin-top:12px;}
+.client-company-photo-actions small {flex:1;min-width:130px;color:var(--cp-muted);font-size:10px;line-height:1.6;}
+.client-company-photo-remove {display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:6px 0;border:0;background:transparent;color:var(--cp-accent);font:inherit;font-size:11px;font-weight:600;cursor:pointer;}
+.client-company-photo-remove:focus-visible {outline:2px solid var(--cp-focus);outline-offset:3px;}
+html[data-client-theme] .client-company-card .client-photo-status {margin:10px 0 0;padding:0;border:0;background:transparent;color:var(--cp-text);font-size:11px;line-height:1.6;}
+.client-company-photo-actions[hidden],.client-company-card [hidden] {display:none;}
+@keyframes clientCompanyPhotoSpin {to {transform:rotate(360deg);}}
+@media(prefers-reduced-motion:reduce) {.client-company-photo[aria-busy="true"]::after {animation:none;border-color:var(--brand-accent,#e49451);}}
+
+/* Filiais autorizadas: a lista e cada troca são confirmadas pelo servidor. */
+.client-branches-dialog {width:min(600px,calc(100vw - 32px));max-height:min(88dvh,800px);padding:0;border:1px solid var(--cp-border);border-radius:26px;background:var(--cp-surface);color:var(--cp-text);box-shadow:0 24px 80px #211a1640;overflow:auto;overscroll-behavior:contain;}
+.client-branches-dialog::backdrop {background:#1812168c;backdrop-filter:blur(4px);}
+.client-branches-heading {display:flex;align-items:center;justify-content:space-between;gap:14px;padding:22px;border-bottom:1px solid var(--cp-border);}
+.client-branches-heading>div {min-width:0;}
+.client-branches-heading small {color:var(--cp-muted);font-size:10px;font-weight:650;letter-spacing:.1em;}
+.client-branches-heading h2 {margin:5px 0 0;font-size:26px;line-height:1.2;letter-spacing:-.04em;}
+.client-branches-heading .client-panel-close {flex:0 0 44px;width:44px;height:44px;}
+.client-branches-body {display:grid;gap:16px;padding:22px;}
+.client-branches-body>p,.client-branches-empty {margin:0;color:var(--cp-muted);font-size:12px;line-height:1.65;overflow-wrap:anywhere;}
+.client-branches-search {display:grid;gap:7px;color:var(--cp-text);font-size:12px;font-weight:600;}
+.client-branches-search input {width:100%;min-width:0;min-height:44px;padding:11px 13px;border:1px solid var(--cp-border);border-radius:13px;background:var(--cp-page);color:var(--cp-text);font:inherit;font-size:14px;}
+.client-branches-search input:focus-visible {outline:2px solid var(--cp-focus);outline-offset:2px;}
+.client-branches-list {display:grid;gap:9px;}
+.client-branch-option {display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:10px;min-width:0;width:100%;min-height:78px;padding:12px;border:1px solid var(--cp-border);border-radius:17px;background:var(--cp-surface);color:var(--cp-text);font:inherit;text-align:left;cursor:pointer;}
+.client-branch-option:hover:not(:disabled) {background:var(--cp-soft);border-color:var(--cp-accent);}
+.client-branch-option:focus-visible {outline:2px solid var(--cp-focus);outline-offset:3px;}
+.client-branch-option:disabled {opacity:1;cursor:default;}
+.client-branch-option[data-current="true"] {background:var(--cp-soft);border-color:var(--cp-accent);}
+.client-branch-symbol {display:grid;place-items:center;width:36px;height:36px;border-radius:12px;background:var(--cp-soft-strong);color:var(--cp-accent);font-size:19px;}
+.client-branch-copy {display:grid;gap:4px;min-width:0;}
+.client-branch-copy strong {font-size:13px;line-height:1.45;overflow-wrap:anywhere;}
+.client-branch-copy small {font-size:10px;line-height:1.5;color:var(--cp-muted);overflow-wrap:anywhere;}
+.client-branch-badge {padding:4px 7px;border:1px solid var(--cp-border);border-radius:999px;font-size:9px;font-weight:600;}
+.client-branch-option[data-current="true"] .client-branch-badge {border-color:var(--brand-primary,#770004);background:var(--brand-primary,#770004);color:#fff;}
+.client-branches-dialog[aria-busy="true"] .client-branch-option {opacity:.65;}
+.client-branches-body [hidden] {display:none;}
+@media(max-width:540px) {.client-branches-heading,.client-branches-body {padding:16px;}.client-branches-heading h2 {font-size:23px;}.client-branches-search input {font-size:16px;}.client-shell .client-company-card {padding:12px;}}
+
 /* Perfil, notificações, menu + e contato. */
 html[data-client-theme="dark"] .client-profile-menu,
 html[data-client-theme="dark"] .client-top-popover {
@@ -407,9 +457,7 @@ html[data-client-theme="dark"] .client-profile-data-row dd {color:var(--brand-te
 html[data-client-theme="dark"] .client-profile-contact {background:var(--brand-surface,#fff);}
 html[data-client-theme="dark"] .client-profile-contact strong {color:var(--cp-text);}
 html[data-client-theme="dark"] .client-profile-contact small {color:var(--cp-muted);}
-html[data-client-theme="dark"] .client-photo-actions,
 html[data-client-theme="dark"] .client-profile-logout {border-color:var(--cp-border);}
-html[data-client-theme="dark"] .client-photo-actions small,
 html[data-client-theme="dark"] .client-profile-contact-list small {color:var(--cp-muted);}
 html[data-client-theme="dark"] .client-panel-close,
 html[data-client-theme="dark"] .client-contact-back {

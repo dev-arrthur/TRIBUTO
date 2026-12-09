@@ -73,11 +73,11 @@ function icon(name){
 export function createClientStories({request,now=Date.now}){
   const track=$('clientStoriesTrack'), dialog=$('clientStoryDialog'), canvas=$('clientStoryCanvas');
   const like=$('clientStoryLike'),progress=$('clientStoryProgress');
-  let stories=[],liked=new Set(),index=0,identity='',readOnly=false,adminCompanyId=null,version=0;
+  let stories=[],liked=new Set(),index=0,identity='',readOnly=false,adminCompanyId=null,clientCompanyId=null,version=0;
   let likeBusy=false,sourceButton=null,pointerStart=null;
   let expiryTimer=null;
   function imageSrc(story) {
-    return clientResourceUrl(story.imageUrl,{assistMode:readOnly,adminCompanyId});
+    return clientResourceUrl(story.imageUrl,{assistMode:readOnly,adminCompanyId,clientCompanyId});
   }
   function updateTrackControls(){
     $('clientStoriesBack').disabled=track.scrollLeft<=5;
@@ -268,11 +268,11 @@ export function createClientStories({request,now=Date.now}){
     }finally{if(generation===version){likeBusy=false;pruneExpired();updateLikesView();}}
   });
 
-  async function setStories(items,{clientId,assisted=false,adminCompanyId:company=null}={}){
+  async function setStories(items,{clientId,assisted=false,adminCompanyId:company=null,clientCompanyId:clientCompany=null}={}){
     const generation=++version;
     if(clientId!==identity)liked=new Set();
     identity=clientId||'';
-    readOnly=assisted;adminCompanyId=company;
+    readOnly=assisted;adminCompanyId=company;clientCompanyId=clientCompany;
     close();
     clearViewer();
     likeBusy=false;index=0;

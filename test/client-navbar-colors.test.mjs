@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const colors = ['wine', 'plum', 'ocean'];
 const css = await readFile(new URL('../web/client-navbar.css', import.meta.url), 'utf8');
 const brand = await readFile(new URL('../web/brand.css', import.meta.url), 'utf8');
 
@@ -26,9 +25,9 @@ function resolveColor(value, variables, depth = 0) {
 const lightBrand = ruleBody(brand, ':root');
 const darkBrand = lightBrand + ruleBody(brand, ':root[data-client-theme="dark"]');
 
-function palette(color, dark = false) {
-  const light = ruleBody(css, 'html[data-client-accent="' + color + '"]');
-  const override = dark ? ruleBody(css, 'html[data-client-theme="dark"][data-client-accent="' + color + '"]') : '';
+function palette(dark = false) {
+  const light = ruleBody(css, 'html[data-client-theme]');
+  const override = dark ? ruleBody(css, 'html[data-client-theme="dark"]') : '';
   const variables = (dark ? darkBrand : lightBrand) + light + override;
   return name => resolveColor('var(--client-nav-' + name + ')', variables);
 }
@@ -42,36 +41,27 @@ function contrast(first, second) {
   return (values[0] + .05) / (values[1] + .05);
 }
 
-test('cada preferência mantém superfície própria na sidebar e na barra móvel, em claro e escuro', () => {
+test('a identidade Maximum permanece fixa em claro e escuro', () => {
   for (const dark of [false, true]) {
-    for (const token of ['panel', 'dock', 'border', 'tint']) {
-      assert.equal(new Set(colors.map(color => palette(color, dark)(token))).size, colors.length);
-    }
+    assert.equal(palette(dark)('accent'), '#770004');
+    assert.equal(palette(dark)('indicator'), '#e49451');
   }
-  for (const color of colors) {
-    for (const token of ['panel', 'dock', 'ink', 'muted']) {
-      assert.notEqual(palette(color)(token), palette(color, true)(token));
-    }
-  }
-  assert.equal(palette('wine')('accent'), '#770004');
-  assert.match(css, /html\[data-client-theme\] \.client-shell \.client-sidebar \{[^}]*background:var\(--client-nav-panel\)/);
-  assert.match(css, /html\[data-client-theme\] \.client-shell \.client-bottom-nav \{[^}]*background:var\(--client-nav-dock\)/);
+  for (const token of ['panel', 'dock', 'ink', 'muted']) assert.notEqual(palette()(token),palette(true)(token));
+  assert.doesNotMatch(css,/data-client-accent|client-accent-option/);
 });
 
-test('texto da navegação tem contraste legível em todas as seis combinações de aparência', () => {
-  for (const color of colors) {
-    for (const dark of [false, true]) {
-      const value = palette(color, dark);
-      for (const [foreground, background] of [['ink', 'panel'], ['muted', 'panel'], ['muted', 'dock'], ['active-ink', 'tint']]) {
-        const ratio = contrast(value(foreground), value(background));
-        assert.ok(ratio >= 4.5, color + (dark ? ' escuro' : ' claro') + ': ' + foreground + '/' + background + ' = ' + ratio.toFixed(2));
-      }
-      assert.ok(contrast('#ffffff', value('accent')) >= 4.5, color + ': texto do link ativo');
+test('texto e seleção da navegação mantêm contraste legível nos dois temas', () => {
+  for (const dark of [false, true]) {
+    const value = palette(dark);
+    for (const [foreground, background] of [['ink', 'panel'], ['muted', 'panel'], ['muted', 'dock'], ['active-ink', 'tint']]) {
+      const ratio = contrast(value(foreground), value(background));
+      assert.ok(ratio >= 4.5, (dark ? 'Escuro' : 'Claro') + ': ' + foreground + '/' + background + ' = ' + ratio.toFixed(2));
     }
+    assert.ok(contrast('#ffffff', value('accent')) >= 4.5);
   }
 });
 
-test('links ativos, perfil e Mais preservam estado acessível e a cor escolhida', async () => {
+test('links ativos, perfil e Mais preservam estado acessível e a identidade Maximum', async () => {
   const js = await readFile(new URL('../web/client-portal.js', import.meta.url), 'utf8');
   const html = await readFile(new URL('../web/client-portal.html', import.meta.url), 'utf8');
   assert.match(css, /\.client-side-link\.active \{[^}]*background:var\(--client-nav-accent\)/);
@@ -86,11 +76,7 @@ test('links ativos, perfil e Mais preservam estado acessível e a cor escolhida'
     'As cores semânticas de alerta e status permanecem independentes da navegação');
 });
 
-test('cor escolhida no perfil é aplicada pela configuração visual sem reload', async () => {
+test('preferência de cor não tem listener, leitura ou persistência no controlador de aparência', async () => {
   const js = await readFile(new URL('../web/client-theme.js', import.meta.url), 'utf8');
-  const initial = await readFile(new URL('../web/client-theme-init.js', import.meta.url), 'utf8');
-  assert.match(js, /root\.dataset\.clientAccent = accent/);
-  assert.match(js, /availableStorage\?\.setItem\(CLIENT_ACCENT_STORAGE_KEY, accent\)/);
-  assert.match(js, /else if \(event\.key === CLIENT_ACCENT_STORAGE_KEY\) accent = normalizeClientAccent\(event\.newValue\)/);
-  assert.match(initial, /document\.documentElement\.dataset\.clientAccent = accent/);
+  assert.doesNotMatch(js,/CLIENT_ACCENT|normalizeClientAccent|chooseAccent|getAccent|data-client-accent|clientAccent\s*=/);
 });
