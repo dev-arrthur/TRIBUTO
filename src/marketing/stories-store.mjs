@@ -5,6 +5,7 @@ export const STORY_WIDTH = 1080;
 export const STORY_HEIGHT = 1920;
 export const STORY_MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 export const STORY_MAX_BODY_BYTES = 3_100_000;
+export const STORY_LIFETIME_MS = 48 * 60 * 60 * 1000;
 const TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const THEMES = new Set(['wine', 'ocean', 'gold', 'violet']);
 const ACTION_STYLES = new Set(['primary', 'secondary']);
@@ -140,18 +141,47 @@ export function validateMarketingStory(input, { existing = false } = {}) {
 
 function iso(value) {
   if (!value) return null;
-  const parsed = value instanceof Date ? value : new Date(String(value).replace(' ','T')+'Z');
+  const text = String(value).replace(' ','T');
+  const parsed = value instanceof Date ? value : new Date(text.endsWith('Z') ? text : text+'Z');
   return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
+}
+function storyWindow(row) {
+  const published = Date.parse(iso(row.published_at) || iso(row.created_at));
+  const scheduled = row.starts_at ? Date.parse(iso(row.starts_at)) : published;
+  const starts = Math.max(published,scheduled);
+  const end = row.ends_at ? Date.parse(iso(row.ends_at)) : Infinity;
+  return { starts,expires:Math.min(starts+STORY_LIFETIME_MS,end) };
+}
+function isLive(row, now) {
+  if (!row || row.status!=='published') return false;
+  const {starts,expires}=storyWindow(row);
+  return starts<=now && expires>now;
+}
+// A publicação agendada ganha sua janela ao entrar no ar. Um encerramento
+// anterior pode encurtá-la; edição e prioridade não alteram a duração.
+function publicationTime(alias='') {
+  const p=alias ? alias+'.' : '';
+  return 'GREATEST(COALESCE('+p+'published_at,'+p+'created_at),'
+    +'COALESCE('+p+'starts_at,'+p+'published_at,'+p+'created_at))';
+}
+function publishedWhere(alias='') {
+  const p=alias ? alias+'.' : '';
+  const start=publicationTime(alias);
+  return p+'status=? AND '+start+'<=UTC_TIMESTAMP(3)'
+    +' AND DATE_ADD('+start+',INTERVAL 48 HOUR)>UTC_TIMESTAMP(3)'
+    +' AND ('+p+'ends_at IS NULL OR '+p+'ends_at>UTC_TIMESTAMP(3))';
 }
 function formatStory(row, urlPrefix) {
   let buttons = [];
   try { const found = JSON.parse(row.buttons_json||'[]'); if (Array.isArray(found)) buttons = found; } catch {}
+  const {expires}=storyWindow(row);
   return {
     id:row.id, title:row.title, description:row.description || '',
     category:row.category || 'Notícias',source:row.source || 'Maximum Informa',
     articleUrl:row.article_url || '',buttons,theme:row.theme || 'wine',
     status:row.status,priority:row.priority||0,startAt:iso(row.starts_at),
     endAt:iso(row.ends_at),publishedAt:iso(row.published_at)||iso(row.created_at),
+    expiresAt:Number.isFinite(expires) ? new Date(expires).toISOString() : null,
     updatedAt:iso(row.updated_at),hasImage:Boolean(row.image_mime),
     imageUrl:row.image_mime ? urlPrefix+row.id+'/image' : null,
   };
@@ -159,7 +189,9 @@ function formatStory(row, urlPrefix) {
 const COLS='id,title,description,category,source,article_url,buttons_json,theme,status,priority,starts_at,ends_at,published_at,created_at,updated_at,image_mime';
 
 export class MarketingStoriesStore {
-  constructor(platformStore) { this.platformStore=platformStore;this.pool=platformStore.pool; }
+  constructor(platformStore, {now=Date.now}={}) {
+    this.platformStore=platformStore;this.pool=platformStore.pool;this.now=now;
+  }
 
   async initialize() {
     await this.pool.query([
@@ -195,23 +227,23 @@ export class MarketingStoriesStore {
   }
   async listPublished() {
     const [rows]=await this.pool.execute('SELECT '+COLS+' FROM platform_marketing_stories'
-      +' WHERE status=? AND (starts_at IS NULL OR starts_at<=UTC_TIMESTAMP(3))'
-      +' AND (ends_at IS NULL OR ends_at>UTC_TIMESTAMP(3))'
-      +' ORDER BY priority DESC, COALESCE(published_at,created_at) DESC,id DESC LIMIT 30',['published']);
-    return rows.map(row=>formatStory(row,'/v1/client/stories/'));
+      +' WHERE '+publishedWhere()
+      +' ORDER BY priority DESC, '+publicationTime()+' DESC,id DESC LIMIT 30',['published']);
+    const now=this.now();
+    return rows.filter(row=>isLive(row,now)).map(row=>formatStory(row,'/v1/client/stories/'));
   }
   async publicById(id) {
     if (!UUID.test(id||'')) return null;
     const [[row]]=await this.pool.execute('SELECT '+COLS+' FROM platform_marketing_stories'
-      +' WHERE id=? AND status=? AND (starts_at IS NULL OR starts_at<=UTC_TIMESTAMP(3))'
-      +' AND (ends_at IS NULL OR ends_at>UTC_TIMESTAMP(3))',[id,'published']);
-    return row?formatStory(row,'/v1/client/stories/'):null;
+      +' WHERE id=? AND '+publishedWhere(),[id,'published']);
+    return isLive(row,this.now()) ? formatStory(row,'/v1/client/stories/') : null;
   }
   async image(id, { publishedOnly = false } = {}) {
     if (!UUID.test(id||'')) return null;
-    const sql='SELECT image_mime,image_bytes FROM platform_marketing_stories WHERE id=?'
-      +(publishedOnly?' AND status=? AND (starts_at IS NULL OR starts_at<=UTC_TIMESTAMP(3)) AND (ends_at IS NULL OR ends_at>UTC_TIMESTAMP(3))':'');
+    const sql='SELECT image_mime,image_bytes,status,starts_at,ends_at,published_at,created_at'
+      +' FROM platform_marketing_stories WHERE id=?'+(publishedOnly?' AND '+publishedWhere():'');
     const [[row]]=await this.pool.execute(sql,publishedOnly?[id,'published']:[id]);
+    if (publishedOnly && !isLive(row,this.now())) return null;
     return row?.image_mime&&row?.image_bytes?{mimeType:row.image_mime,bytes:Buffer.from(row.image_bytes)}:null;
   }
   async save(id,input,actorId) {
@@ -219,8 +251,9 @@ export class MarketingStoriesStore {
     if (id && !UUID.test(id)) fail('Story não encontrado.','STORY_NOT_FOUND');
     const key=id||randomUUID();
     return this.platformStore.transaction(async connection=>{
+      let existing;
       if (id) {
-        const [[existing]]=await connection.execute('SELECT id,status FROM platform_marketing_stories WHERE id=? FOR UPDATE',[id]);
+        [[existing]]=await connection.execute('SELECT id,status FROM platform_marketing_stories WHERE id=? FOR UPDATE',[id]);
         if (!existing) throw new ApiError(404,'STORY_NOT_FOUND','Story não encontrado.');
       }
       const fields=[values.title,values.description||null,values.category,values.source,
@@ -229,8 +262,8 @@ export class MarketingStoriesStore {
       if (id) {
         await connection.execute('UPDATE platform_marketing_stories SET title=?,description=?,category=?,source=?,'
           +'article_url=?,buttons_json=?,theme=?,status=?,priority=?,starts_at=?,ends_at=?,updated_by=?,'
-          +'published_at=IF(?=?,COALESCE(published_at,UTC_TIMESTAMP(3)),NULL),updated_at=UTC_TIMESTAMP(3)'
-          +' WHERE id=?',[...fields,values.status,'published',id]);
+          +'published_at=IF(?,UTC_TIMESTAMP(3),published_at),updated_at=UTC_TIMESTAMP(3)'
+          +' WHERE id=?',[...fields,values.status==='published' && existing.status!=='published',id]);
       } else {
         await connection.execute('INSERT INTO platform_marketing_stories '
           +'(id,title,description,category,source,article_url,buttons_json,theme,status,priority,starts_at,ends_at,'
@@ -255,34 +288,40 @@ export class MarketingStoriesStore {
       const [[old]]=await connection.execute('SELECT id,status FROM platform_marketing_stories WHERE id=? FOR UPDATE',[id]);
       if (!old) throw new ApiError(404,'STORY_NOT_FOUND','Story não encontrado.');
       await connection.execute('UPDATE platform_marketing_stories SET status=?,updated_by=?,updated_at=UTC_TIMESTAMP(3),'
-        +'published_at=IF(?=?,COALESCE(published_at,UTC_TIMESTAMP(3)),NULL) WHERE id=?',
-        [status,actorId,status,'published',id]);
+        +'published_at=IF(?,UTC_TIMESTAMP(3),published_at) WHERE id=?',
+        [status,actorId,status==='published' && old.status!=='published',id]);
       await this.platformStore.insertAudit(connection,'marketing.story.status',actorId,id,{storyId:id,status});
       return {id,status};
     });
   }
   async likes(clientId) {
-    const [rows]=await this.pool.execute('SELECT story_id FROM platform_marketing_story_likes WHERE client_id=? LIMIT 300',[clientId]);
-    return rows.map(row=>row.story_id);
+    const [rows]=await this.pool.execute('SELECT likes.story_id,stories.status,stories.starts_at,stories.ends_at,'
+      +'stories.published_at,stories.created_at FROM platform_marketing_story_likes likes'
+      +' INNER JOIN platform_marketing_stories stories ON stories.id=likes.story_id'
+      +' WHERE likes.client_id=? AND '+publishedWhere('stories')+' LIMIT 300',[clientId,'published']);
+    const now=this.now();
+    return rows.filter(row=>isLive(row,now)).map(row=>row.story_id);
   }
   async setLike(clientId,storyId,liked,administrative=null) {
     if (!UUID.test(storyId||'')||typeof liked!=='boolean') fail('Revise a notícia ou curtida.');
-    if (!await this.publicById(storyId)) throw new ApiError(404,'STORY_NOT_FOUND','A notícia não está publicada.');
-    const write=async connection=>{
+    return this.platformStore.transaction(async connection=>{
+      if(administrative)await administrative.verifyScope(connection);
+      const [[row]]=await connection.execute('SELECT '+COLS+' FROM platform_marketing_stories'
+        +' WHERE id=? AND '+publishedWhere()+' LOCK IN SHARE MODE',[storyId,'published']);
+      const verifyPublication=()=>{
+        if(!isLive(row,this.now()))throw new ApiError(404,'STORY_NOT_FOUND','A notícia não está disponível.');
+      };
+      verifyPublication();
       if (liked) {
         await connection.execute('INSERT IGNORE INTO platform_marketing_story_likes (client_id,story_id,created_at)'
           +' VALUES (?,?,UTC_TIMESTAMP(3))',[clientId,storyId]);
       } else {
         await connection.execute('DELETE FROM platform_marketing_story_likes WHERE client_id=? AND story_id=?',[clientId,storyId]);
       }
+      if(administrative)await this.platformStore.insertAudit(connection,'client.admin.story.like',administrative.actorId,clientId,{storyId,liked});
+      // Uma escrita que atravessar o vencimento deve ser revertida pela transação.
+      verifyPublication();
       return {storyId,liked};
-    };
-    if(!administrative)return write(this.pool);
-    return this.platformStore.transaction(async connection=>{
-      await administrative.verifyScope(connection);
-      const result=await write(connection);
-      await this.platformStore.insertAudit(connection,'client.admin.story.like',administrative.actorId,clientId,{storyId,liked});
-      return result;
     });
   }
 }

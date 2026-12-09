@@ -4,6 +4,7 @@ import { CLIENT_MODULES } from './client-modules.js';
 const FAVORITES = ['financeiro', 'documentos', 'guias'];
 const CLIENT_VISIBLE_MODULES = new Set(CLIENT_MODULES.map(module => module.id));
 const IGNORED_WORDS = new Set(['DA', 'DE', 'DO', 'DAS', 'DOS', 'E', 'LTDA', 'ME', 'EPP', 'EIRELI', 'SA']);
+const NAVIGATION_LABELS = Object.freeze({ financeiro: 'Boletos', documentos: 'Docs', guias: 'Guias', cadastro: 'Empresa' });
 
 export function bottomNavigationModules(modules = []) {
   const records = Array.isArray(modules) ? modules.filter(item => item && CLIENT_VISIBLE_MODULES.has(item.id)) : [];
@@ -12,10 +13,14 @@ export function bottomNavigationModules(modules = []) {
     ...records.filter(item => !FAVORITES.includes(item.id)),
   ];
   const unique = preferred.filter((item, index, all) => all.findIndex(other => other.id === item.id) === index);
-  // Quatro ícones no total (Início + dois atalhos + Mais), como a dock de referência.
-  // Se houver três módulos ou menos, exibir todos sem adicionar o botão Mais.
-  const visibleCount = unique.length > 3 ? 2 : 3;
-  return { primary: unique.slice(0, visibleCount), other: unique.slice(visibleCount) };
+  // Os três serviços mais usados ficam sempre visíveis. O restante abre em Mais,
+  // com no máximo cinco posições: Início, três serviços permitidos e Mais.
+  return { primary: unique.slice(0, 3), other: unique.slice(3) };
+}
+
+/** Rótulo visual curto; aria-label e title continuam usando o nome completo. */
+export function clientNavigationLabel(id, label = '') {
+  return Object.hasOwn(NAVIGATION_LABELS, id) ? NAVIGATION_LABELS[id] : label;
 }
 
 export function clientProfileInitials(name) {

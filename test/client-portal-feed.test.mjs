@@ -81,15 +81,17 @@ test('feed público usa cache e não gera notícias quando a fonte falha', async
   assert.deepEqual(await empty.list(),[]);
 });
 
-test('portal apresenta stories de notícias logo abaixo do header e resumo sem feed longo', async () => {
+test('portal prioriza pendências e mantém stories de 48h na visão geral sem métricas artificiais', async () => {
   const html=await readFile(new URL('../web/client-portal.html',import.meta.url),'utf8');
   const js=await readFile(new URL('../web/client-portal.js',import.meta.url),'utf8');
   const css=await readFile(new URL('../web/client-portal.css',import.meta.url),'utf8');
-  assert.match(html,/class="client-stories-strip"/);
+  assert.match(html,/class="client-stories-strip client-home-stories"/);
   assert.match(html,/id="clientStoriesTrack"/);
   assert.match(html,/id="clientStoryDialog"/);
   assert.match(html,/id="clientStoryLike"/);
-  assert.ok(html.indexOf('id="atualizacoes"') < html.indexOf('id="clientWorkspace"'));
+  assert.ok(html.indexOf('id="clientWorkspace"') < html.indexOf('id="clientHomeFollow"'));
+  assert.ok(html.indexOf('id="clientHomeFollow"') < html.indexOf('id="atualizacoes"'));
+  assert.match(html,/Últimas 48h/);
   assert.doesNotMatch(html,/id="clientFeedList"|id="clientFeedNews"|class="client-feed-tabs"/);
   assert.match(html,/id="clientFeedRequests"/);
   assert.match(html,/id="clientDeadlineAlert"/);

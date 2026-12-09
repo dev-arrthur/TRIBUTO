@@ -4,6 +4,7 @@ import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { sha256, ApiError } from '../src/api/validation.mjs';
 import { createClientPortalRouter } from '../src/clients/access-routes.mjs';
+import { MarketingStoriesStore } from '../src/marketing/stories-store.mjs';
 
 const company={id:randomUUID(),active:true,document:'11222333000181',modules:[],name:'Cliente teste'};
 const publishedId=randomUUID();
@@ -66,4 +67,43 @@ test('código do backend impede uso de story privado por URL manipulada',async()
   const store=await import('../src/marketing/stories-store.mjs');
   assert.equal(typeof store.MarketingStoriesStore.prototype.publicById,'function');
   assert.equal(typeof store.MarketingStoriesStore.prototype.listPublished,'function');
+});
+
+test('URLs GET e HEAD e curtidas deixam de acessar o story exatamente na expiração, sem perder restrições da empresa',async t=>{
+  let now=Date.parse('2026-12-09T12:00:00.000Z');
+  let restricted=false;
+  const row={id:publishedId,title:'Prazo de publicação',status:'published',
+    published_at:new Date(now-48*60*60*1000+1000).toISOString(),created_at:new Date(now).toISOString(),
+    starts_at:null,ends_at:null,image_mime:'image/png',image_bytes:Buffer.from('image')};
+  const pool={async execute(sql){return sql.startsWith('SELECT') ? [[row]] : [{affectedRows:1}];}};
+  const store=new MarketingStoriesStore({pool,transaction:callback=>callback(pool),async insertAudit(){}},{now:()=>now});
+  const router=createClientPortalRouter({
+    accessStore:{
+      async getSession(hash){return hash===sha256(token)?{purpose:'active',clientId:company.id,csrfToken:csrf}:null;},
+      async getAccount(){return{status:'active'};},
+    },
+    clientStore:{async get(){return company;},async isRestricted(){return restricted;}},
+    workspaceStore:{},marketingStoriesStore:store,secureCookies:false,
+  });
+  const server=http.createServer(async(req,res)=>{
+    try{await router(req,res,new URL(req.url,'http://localhost').pathname);}
+    catch(error){res.writeHead(error instanceof ApiError?error.status:500,{'content-type':'application/json'});
+      res.end(JSON.stringify({error:error.code}));}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const base='http://127.0.0.1:'+server.address().port+'/v1/client/stories';
+  const headers={cookie:'maximumClient='+token,'x-csrf-token':csrf,'content-type':'application/json'};
+  const image=base+'/'+publishedId+'/image';
+  assert.equal((await fetch(image,{headers})).status,200);
+  assert.equal((await fetch(image,{headers,method:'HEAD'})).headers.get('cache-control'),'private, no-store');
+  restricted=true;
+  assert.equal((await fetch(image,{headers})).status,401);
+  restricted=false;
+  now+=1000;
+  assert.deepEqual((await (await fetch(base,{headers})).json()).items,[]);
+  for(const method of ['GET','HEAD'])assert.equal((await fetch(image,{headers,method})).status,404);
+  const like=await fetch(base+'/likes',{method:'POST',headers,body:JSON.stringify({storyId:publishedId,liked:true})});
+  assert.equal(like.status,404);
+  assert.equal((await like.json()).error,'STORY_NOT_FOUND');
 });

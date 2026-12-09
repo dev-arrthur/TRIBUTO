@@ -1,5 +1,5 @@
 /* Ferramentas administrativas complementam o mesmo aplicativo usado pelo cliente. */
-.client-admin-toolbar { margin: 14px 22px 4px; padding: 13px 16px; border: 1px solid var(--cp-border,#eadde2); border-radius: 16px; background: var(--cp-surface,#fff); display: flex; align-items: center; justify-content: space-between; gap: 14px; color: var(--cp-text,#251821); box-shadow: 0 4px 18px #34142106; }
+.client-admin-toolbar { margin: 14px var(--client-content-gutter,24px) 4px; padding: 12px 14px; border: 1px solid var(--cp-border,#eadde2); border-radius: 12px; background: var(--cp-surface,#fff); display: flex; align-items: center; justify-content: space-between; gap: 14px; color: var(--cp-text,#251821); }
 .client-admin-toolbar[hidden] { display: none; }
 .client-admin-toolbar-identity { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .client-admin-toolbar-identity > i { flex: 0 0 35px; width: 35px; height: 35px; display: grid; place-items: center; border-radius: 11px; color: var(--cp-accent,#843650); background: var(--cp-soft,#f8f3f5); }
@@ -7,9 +7,9 @@
 .client-admin-toolbar-identity strong { font-size: 12px; }
 .client-admin-toolbar-identity small { font-size: 11px; color: var(--cp-muted,#74636e); overflow-wrap: anywhere; }
 .client-admin-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
-.client-admin-action, .client-admin-close, .client-admin-toolbar-actions button { border: 1px solid var(--cp-border,#e7dbe0); border-radius: 9px; background: var(--cp-surface,#fff); color: var(--cp-accent,#843650); padding: 8px 11px; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+.client-admin-action, .client-admin-close, .client-admin-toolbar-actions button { min-height:44px; border: 1px solid var(--cp-border,#e7dbe0); border-radius: 9px; background: var(--cp-surface,#fff); color: var(--cp-accent,#843650); padding: 9px 12px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .client-admin-action:hover, .client-admin-toolbar-actions button:hover { background: var(--cp-soft,#f8f3f5); }
-.client-admin-action:focus-visible, .client-admin-toolbar-actions button:focus-visible { outline: 3px solid var(--cp-accent,#843650); outline-offset: 3px; }
+.client-admin-action:focus-visible, .client-admin-close:focus-visible, .client-admin-toolbar-actions button:focus-visible { outline: 2px solid var(--cp-focus,#770004); outline-offset: 3px; }
 .client-admin-action:disabled, .client-admin-toolbar-actions button:disabled { opacity: .6; cursor: wait; }
 .client-admin-module-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
 .client-portal-invoice > .client-admin-action, .client-bill-card > .client-admin-action, .client-request-card > .client-admin-action { margin-top: 14px; align-self: start; }
@@ -42,6 +42,16 @@
 .client-admin-module-choice strong { font-size: 13px; }
 .client-admin-module-choice small { font-size: 11px; color: var(--cp-muted,#74636e); line-height: 1.5; }
 @media (max-width: 960px) { .client-admin-toolbar { align-items: start; flex-direction: column; margin: 12px 16px 0; } }
-@media (max-width: 560px) { .client-admin-toolbar { margin-inline: 12px; padding: 12px; } .client-admin-toolbar-actions { gap: 6px; } .client-admin-toolbar-actions button { font-size: 10px; padding: 8px; } .client-admin-dialog-header,.client-admin-dialog-body { padding: 16px; } .client-admin-fields,.client-admin-contact-card { grid-template-columns: minmax(0,1fr); } .client-admin-dialog-header h2 { font-size: 19px; } .client-admin-form-footer { flex-direction: column; align-items: stretch; } }
+@media (max-width: 560px) {
+  .client-admin-toolbar { margin-inline: 16px; padding: 12px; }
+  .client-admin-toolbar-actions { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:6px; }
+  .client-admin-toolbar-actions button { min-width:0;font-size:11px;padding:8px; }
+  .client-admin-dialog-header,.client-admin-dialog-body { padding:16px; }
+  .client-admin-fields,.client-admin-contact-card { grid-template-columns:minmax(0,1fr); }
+  .client-admin-field input,.client-admin-field select,.client-admin-field textarea { min-height:44px;font-size:16px; }
+  .client-admin-dialog-header h2 { font-size:19px; }
+  .client-admin-form-footer { flex-direction:column;align-items:stretch; }
+  .client-admin-text-button { min-height:44px; }
+}
 
 .client-admin-form .button-primary { background: var(--cp-accent-strong,#681f37); color: var(--cp-surface,#fff); border-color: transparent; }

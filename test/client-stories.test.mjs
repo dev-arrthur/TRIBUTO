@@ -15,7 +15,7 @@ test('stories publicados pelo Marketing têm IDs válidos, arte e botões HTTPS,
     {id:b,title:'Orientações do escritório',theme:'ocean',publishedAt:'2026-12-06T12:00:00Z'},
     {id:a,title:'Repetição',publishedAt:'2026-12-07T12:00:00Z'},
     {id:'malicious',title:'Script',publishedAt:'2026-12-07T12:00:00Z'},
-  ]);
+  ],Date.parse('2026-12-07T18:00:00Z'));
   assert.equal(items.length,2);
   assert.equal(items[0].id,a);
   assert.equal(items[0].imageUrl,'/v1/client/stories/'+a+'/image');
@@ -42,7 +42,8 @@ test('viewer tem gestos, teclado, curtida, progresso e leitura externa com acess
   const css=await readFile(new URL('../web/client-portal.css',import.meta.url),'utf8');
   const js=await readFile(new URL('../web/client-stories.js',import.meta.url),'utf8');
   const host=await readFile(new URL('../web/client-portal.js',import.meta.url),'utf8');
-  assert.ok(html.indexOf('id="atualizacoes"')<html.indexOf('id="clientWorkspace"'));
+  assert.ok(html.indexOf('id="clientWorkspace"')<html.indexOf('id="atualizacoes"'));
+  assert.ok(html.indexOf('id="clientHomeFollow"')<html.indexOf('id="atualizacoes"'));
   for (const id of ['clientStoriesTrack','clientStoryDialog','clientStoryCanvas',
     'clientStoryPrevious','clientStoryNext','clientStoryClose','clientStoryLike','clientStoryProgress',
     'clientStoryOpenArticle','clientStorySource']) {
@@ -56,7 +57,7 @@ test('viewer tem gestos, teclado, curtida, progresso e leitura externa com acess
   assert.match(js,/event\.key === 'ArrowLeft'/);
   assert.match(js,/dialog\.showModal\(\)/);
   assert.match(js,/await request\('stories\/likes',\{storyId:selectedId,liked:next\}\)/);
-  assert.doesNotMatch(js,/setTimeout|setInterval/);
+  assert.doesNotMatch(js,/setInterval/);
   assert.match(css,/scroll-snap-type:x proximity/);
   assert.match(css,/touch-action:pan-y/);
   assert.match(css,/@media \(prefers-reduced-motion: reduce\)/);

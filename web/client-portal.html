@@ -42,7 +42,7 @@
           <button id="clientRetry" class="button button-quiet" type="button" hidden>Tentar novamente</button>
           <button id="clientBootReload" class="button button-primary" type="button" hidden>Atualizar página</button>
           <section id="clientAdminAccess" class="client-admin-access" aria-label="Acesso direto do administrador" hidden>
-            <p class="client-admin-description"><i class="bi bi-shield-check" aria-hidden="true"></i> Abra o aplicativo da empresa com suas permissões de administrador para consultar, enviar e editar os dados.</p>
+            <p class="client-admin-description"><i class="bi bi-shield-lock" aria-hidden="true"></i> Abra o aplicativo da empresa com suas permissões de administrador para consultar, enviar e editar os dados.</p>
             <div class="field">
               <label for="clientAdminSearch">Código ou nome da empresa</label>
               <input id="clientAdminSearch" type="search" autocomplete="off" placeholder="Digite o código ou nome da empresa" maxlength="120" aria-controls="clientAdminCompanies">
@@ -50,7 +50,7 @@
             <p id="clientAdminStatus" class="client-admin-status" role="status"></p>
             <button id="clientAdminReload" class="button button-quiet" type="button" hidden>Tentar novamente</button>
             <div id="clientAdminCompanies" class="client-admin-companies" aria-label="Empresas disponíveis"></div>
-            <button id="clientAdminLoginAsClient" type="button" class="button button-quiet button-full"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Entrar como cliente (login normal)</button>
+            <button id="clientAdminLoginAsClient" type="button" class="button button-quiet button-full"><i class="bi bi-arrow-up-right" aria-hidden="true"></i> Entrar como cliente (login normal)</button>
             <a class="client-assist-return" href="/painel">Voltar à Central Maximum</a>
           </section>
           <form id="clientLogin" method="post" action="/v1/client/login" hidden>
@@ -63,7 +63,7 @@
               <label for="clientPassword">Senha ou código temporário</label>
               <input id="clientPassword" name="password" type="password" required maxlength="128" autocomplete="current-password">
             </div>
-            <button class="button button-primary button-full" type="submit">Acessar meu painel <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+            <button class="button button-primary button-full" type="submit">Acessar meu painel <i class="bi bi-chevron-right" aria-hidden="true"></i></button>
           </form>
           <button id="clientLoginBackToAdmin" type="button" class="button button-quiet button-full" hidden>Voltar à busca de empresas</button>
           <form id="clientChange" method="post" action="/v1/client/change-password" hidden>
@@ -88,7 +88,7 @@
           </div>
           <a id="clientAdminReturn" class="client-assist-return" href="/painel" hidden>Voltar ao painel administrativo</a>
           <div id="clientLoginHelp" class="client-login-help">
-            <i class="bi bi-shield-check" aria-hidden="true"></i>
+            <i class="bi bi-shield-lock" aria-hidden="true"></i>
             <span>Primeiro acesso? Seu código é de uso único e vale por 24 horas. Caso não funcione, solicite um novo à Maximum.</span>
           </div>
           <noscript><p>Ative o JavaScript para acessar o portal.</p></noscript>
@@ -109,7 +109,7 @@
         <div class="client-sidebar-inner">
           <span class="client-sidebar-caption">SEU ESPAÇO</span>
           <nav id="clientSidebarNav" class="client-sidebar-nav" aria-label="Módulos do cliente">
-            <a id="clientSidebarDashboard" href="#inicio" class="client-side-link" title="Início" aria-label="Início"><i class="bi bi-grid-1x2" aria-hidden="true"></i><span>Início</span></a>
+            <a id="clientSidebarDashboard" href="#inicio" class="client-side-link" title="Início" aria-label="Início"><i class="bi bi-grid" aria-hidden="true"></i><span>Início</span></a>
             <span class="client-sidebar-caption client-sidebar-caption-secondary">SEUS SERVIÇOS</span>
             <div id="clientSidebarModuleLinks" class="client-side-modules"></div>
           </nav>
@@ -263,7 +263,7 @@
           </div>
         </header>
         <section id="clientAdministrativeNotice" class="client-admin-toolbar" aria-label="Administração do aplicativo" hidden>
-          <div class="client-admin-toolbar-identity"><i class="bi bi-shield-check" aria-hidden="true"></i><div>
+          <div class="client-admin-toolbar-identity"><i class="bi bi-shield-lock" aria-hidden="true"></i><div>
             <strong>Acesso administrativo</strong><small id="clientAdminActor"></small><small id="clientAdministrativeStatus" role="status" hidden></small>
           </div></div>
           <div class="client-admin-toolbar-actions">
@@ -274,7 +274,7 @@
           </div>
         </section>
         <aside id="clientDocumentAlert" class="client-document-banner" role="status" aria-live="polite" hidden>
-          <div class="client-document-banner-icon"><i class="bi bi-file-earmark-check" aria-hidden="true"></i></div>
+          <div class="client-document-banner-icon"><i class="bi bi-file-earmark" aria-hidden="true"></i></div>
           <div class="client-document-banner-copy">
             <span>NOVA SOLICITAÇÃO DA MAXIMUM</span>
             <strong id="clientDocumentAlertTitle">Documentação solicitada</strong>
@@ -285,9 +285,57 @@
             <a href="#modulo-documentos">Ver todos</a>
           </div>
         </aside>
-        <section id="atualizacoes" class="client-stories-strip" aria-labelledby="clientStoriesHeading" hidden>
+        <aside id="clientDeadlineAlert" class="client-deadline-alert" role="alert" hidden>
+          <span class="client-deadline-alert-icon"><i class="bi bi-bell" aria-hidden="true"></i></span>
+          <span class="client-deadline-alert-copy">
+            <strong id="clientDeadlineTitle">Vencimentos a acompanhar</strong>
+            <small id="clientDeadlineSubtitle"></small>
+          </span>
+          <a id="clientDeadlineAction" href="#modulo-financeiro">Ver pendências</a>
+        </aside>
+        <div id="clientAssistedNotice" class="client-assist-banner" role="status" hidden>
+          <i class="bi bi-shield-lock" aria-hidden="true"></i>
+          <div><strong>Acesso assistido Maximum</strong><p>Você está visualizando o painel em modo somente leitura. Operações de envio e mudança de senha estão desabilitadas.</p>
+          <small id="clientAssistName"></small></div>
+        </div>
+        <div id="clientWorkspace" class="client-portal-content" tabindex="-1">
+          <p id="clientAccountError" class="form-message" role="alert" hidden></p>
+          <div id="clientOverview" class="client-home-clean">
+            <section class="client-home-greeting" aria-label="Boas-vindas">
+              <div class="client-home-personal">
+                <span class="client-home-eyebrow">VISÃO GERAL</span>
+                <span class="client-home-hello" id="clientGreeting">Olá!</span>
+                <h1 id="clientName" tabindex="-1"></h1>
+                <p class="client-home-subtitle">Sua empresa, acompanhada de perto.</p>
+              </div>
+              <div class="client-home-shortcuts">
+                <div class="client-home-consultation"><time id="clientHomeDate"></time><span id="clientHomeUpdatedAt" role="status">Consultando sua empresa…</span></div>
+                <button id="clientHomeRefresh" class="client-home-refresh" type="button" aria-label="Atualizar dados da empresa"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i><span>Atualizar</span></button>
+              </div>
+            </section>
+            <section id="clientHomeFollow" class="client-home-follow" aria-labelledby="clientFollowHeading">
+              <div class="client-home-section-heading"><div><h2 id="clientFollowHeading" class="client-home-heading">O que precisa da sua atenção</h2><p>Vencimentos e documentos da sua empresa, em um só lugar.</p></div><span class="client-home-section-note">Registros recentes</span></div>
+              <div id="clientHomePanels" class="client-home-panels">
+                <article id="clientBillsPanel" class="client-home-panel" aria-labelledby="clientBillsHeading">
+                  <div class="client-home-panel-header"><div class="client-home-panel-title"><span class="client-home-panel-icon"><i class="bi bi-receipt" aria-hidden="true"></i></span><div><h3 id="clientBillsHeading">Boletos a pagar</h3><p>Cobranças da sua empresa</p></div></div><a id="clientAllBills" href="#modulo-financeiro" aria-label="Ver todas as cobranças" title="Ver todas as cobranças"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
+                  <div id="clientUpcomingList" class="client-activity-list"><p class="client-overview-placeholder">Consultando cobranças…</p></div>
+                  <a id="clientHeroQuickAction" class="client-home-panel-footer" href="#modulo-financeiro"><span>Acessar boletos e cobranças</span><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+                </article>
+                <article id="clientGuidesPanel" class="client-home-panel" aria-labelledby="clientGuidesHeading">
+                  <div class="client-home-panel-header"><div class="client-home-panel-title"><span class="client-home-panel-icon"><i class="bi bi-calculator" aria-hidden="true"></i></span><div><h3 id="clientGuidesHeading">Guias a pagar</h3><p>Tributos e vencimentos</p></div></div><a id="clientFeedGuidesLink" href="#modulo-guias" aria-label="Ver todas as guias" title="Ver todas as guias"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
+                  <div id="clientFeedGuides" class="client-rail-list"><p class="client-feed-message">Consultando guias…</p></div>
+                  <a class="client-home-panel-footer" href="#modulo-guias"><span>Acessar guias e impostos</span><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+                </article>
+                <article id="clientRequestsPanel" class="client-home-panel" aria-labelledby="clientRequestsHeading">
+                  <div class="client-home-panel-header"><div class="client-home-panel-title"><span class="client-home-panel-icon"><i class="bi bi-folder2-open" aria-hidden="true"></i></span><div><h3 id="clientRequestsHeading">Documentos solicitados</h3><p>Envios e acompanhamento</p></div></div><a id="clientFeedRequestsLink" href="#modulo-documentos" aria-label="Ver pedidos de documentos" title="Ver pedidos de documentos"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
+                  <div id="clientFeedRequests" class="client-rail-list"><p class="client-feed-message">Consultando solicitações…</p></div>
+                  <a id="clientHeroDocuments" class="client-home-panel-footer" href="#modulo-documentos"><span>Abrir documentos da empresa</span><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+                </article>
+              </div>
+            </section>
+        <section id="atualizacoes" class="client-stories-strip client-home-stories" aria-labelledby="clientStoriesHeading" hidden>
           <div class="client-stories-topline">
-            <div class="client-stories-title"><span class="client-story-kicker">MAXIMUM INFORMA</span><h2 id="clientStoriesHeading">Atualizações <span class="client-story-live" aria-hidden="true"></span></h2></div>
+            <div class="client-stories-title"><span class="client-story-kicker">MAXIMUM INFORMA</span><h2 id="clientStoriesHeading">Atualizações <span class="client-story-window">Últimas 48h</span></h2></div>
             <div class="client-stories-tools">
               <span id="clientStoriesCount" class="client-stories-count" role="status">Buscando notícias…</span>
               <button id="clientStoriesBack" class="client-stories-arrow" type="button" aria-label="Rolar notícias para a esquerda"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
@@ -298,56 +346,10 @@
             <p class="client-stories-empty">Carregando atualizações…</p>
           </div>
         </section>
-        <aside id="clientDeadlineAlert" class="client-deadline-alert" role="alert" hidden>
-          <span class="client-deadline-alert-icon"><i class="bi bi-bell" aria-hidden="true"></i></span>
-          <span class="client-deadline-alert-copy">
-            <strong id="clientDeadlineTitle">Vencimentos a acompanhar</strong>
-            <small id="clientDeadlineSubtitle"></small>
-          </span>
-          <a id="clientDeadlineAction" href="#modulo-financeiro">Ver pendências</a>
-        </aside>
-        <div id="clientAssistedNotice" class="client-assist-banner" role="status" hidden>
-          <i class="bi bi-eye" aria-hidden="true"></i>
-          <div><strong>Acesso assistido Maximum</strong><p>Você está visualizando o painel em modo somente leitura. Operações de envio e mudança de senha estão desabilitadas.</p>
-          <small id="clientAssistName"></small></div>
-        </div>
-        <div id="clientWorkspace" class="client-portal-content" tabindex="-1">
-          <p id="clientAccountError" class="form-message" role="alert" hidden></p>
-          <div id="clientOverview" class="client-home-clean">
-            <section class="client-home-greeting" aria-label="Boas-vindas">
-              <div class="client-home-personal">
-                <span class="client-home-eyebrow"><span class="client-home-status-dot" aria-hidden="true"></span> SUA CENTRAL MAXIMUM</span>
-                <span class="client-home-hello" id="clientGreeting">Olá!</span>
-                <h1 id="clientName" tabindex="-1"></h1>
-                <p class="client-home-subtitle">Tudo que importa para sua empresa, em um único lugar.</p>
-              </div>
-              <div class="client-home-shortcuts">
-                <button id="clientHomeRefresh" class="client-home-refresh" type="button"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Atualizar</button>
-                <a id="clientHeroQuickAction" href="#modulo-financeiro"><i class="bi bi-receipt" aria-hidden="true"></i> Boletos</a>
-                <a id="clientHeroDocuments" href="#modulo-documentos"><i class="bi bi-file-earmark" aria-hidden="true"></i> Documentos</a>
-              </div>
-            </section>
-            <section class="client-home-follow" aria-labelledby="clientFollowHeading">
-              <h2 id="clientFollowHeading" class="client-home-heading">Para acompanhar</h2>
-              <div class="client-home-panels">
-                <article class="client-home-panel">
-                  <div class="client-home-panel-header"><h3>Boletos a pagar</h3><a id="clientAllBills" href="#modulo-financeiro" aria-label="Ver todas as cobranças"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
-                  <div id="clientUpcomingList" class="client-activity-list"><p class="client-overview-placeholder">Carregando…</p></div>
-                </article>
-                <article class="client-home-panel">
-                  <div class="client-home-panel-header"><h3>Guias a pagar</h3><a id="clientFeedGuidesLink" href="#modulo-guias" aria-label="Ver todas as guias"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
-                  <div id="clientFeedGuides" class="client-rail-list"><p class="client-feed-message">Carregando…</p></div>
-                </article>
-                <article class="client-home-panel">
-                  <div class="client-home-panel-header"><h3>Documentos solicitados</h3><a id="clientFeedRequestsLink" href="#modulo-documentos" aria-label="Ver pedidos de documentos"><i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
-                  <div id="clientFeedRequests" class="client-rail-list"><p class="client-feed-message">Carregando…</p></div>
-                </article>
-              </div>
-            </section>
             <section aria-labelledby="clientModulesHeading" class="client-portal-modules client-home-services">
-              <h2 id="clientModulesHeading" class="client-home-heading">Acesso rápido</h2>
+              <div class="client-home-section-heading"><div><h2 id="clientModulesHeading" class="client-home-heading">Seus serviços</h2><p>Encontre o que você precisa.</p></div></div>
               <div id="clientModuleLinks" class="client-module-grid"></div>
-              <p id="clientNoModules" class="client-portal-empty" hidden>Nenhum serviço liberado. Fale com a Maximum.</p>
+              <p id="clientNoModules" class="client-portal-empty" hidden>Os serviços desta empresa ainda não estão liberados. <a href="mailto:maximum@maximumcontabil.com.br">Fale com a Maximum</a> para verificar seu acesso.</p>
             </section>
           </div>
           <section id="clientModule" class="client-module-page" aria-labelledby="clientModuleTitle" hidden>

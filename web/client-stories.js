@@ -7,6 +7,7 @@ const format = new Intl.DateTimeFormat('pt-BR',{
 });
 const $=id=>document.getElementById(id);
 const colorThemes=new Set(['wine','ocean','gold','violet']);
+const STORY_LIFETIME_MS=48*60*60*1000;
 function safeUrl(value){
   if(typeof value!=='string'||!value||value.length>1000)return null;
   try{
@@ -15,7 +16,7 @@ function safeUrl(value){
     return u.href;
   }catch{return null;}
 }
-export function normalizeClientStories(items){
+export function normalizeClientStories(items,now=Date.now()){
   if(!Array.isArray(items))return [];
   const seen=new Set();
   const result=[];
@@ -24,6 +25,12 @@ export function normalizeClientStories(items){
       ||seen.has(item.id))continue;
     const published=Date.parse(item.publishedAt||'');
     if(!Number.isFinite(published))continue;
+    const start=item.startAt ? Date.parse(item.startAt) : published;
+    const available=Math.max(published,start);
+    const end=item.endAt ? Date.parse(item.endAt) : Infinity;
+    const serverExpiry=item.expiresAt ? Date.parse(item.expiresAt) : Infinity;
+    const expires=Math.min(available+STORY_LIFETIME_MS,end,serverExpiry);
+    if((item.status && item.status!=='published') || !(available<=now && expires>now))continue;
     const theme=colorThemes.has(item.theme)?item.theme:'wine';
     const buttons=(Array.isArray(item.buttons)?item.buttons:[]).slice(0,3)
       .map(action=>({
@@ -39,7 +46,7 @@ export function normalizeClientStories(items){
       source:String(item.source||'Maximum Informa').slice(0,60),
       category:String(item.category||'Notícias').slice(0,40),
       articleUrl:safeUrl(item.articleUrl),buttons,theme,imageUrl,
-      publishedAt:published,
+      publishedAt:available,expiresAt:expires,
     });
     if(result.length>=30)break;
   }
@@ -63,11 +70,12 @@ function node(tag,className='',text=''){
 function icon(name){
   const el=node('i','bi bi-'+name);el.setAttribute('aria-hidden','true');return el;
 }
-export function createClientStories({request}){
+export function createClientStories({request,now=Date.now}){
   const track=$('clientStoriesTrack'), dialog=$('clientStoryDialog'), canvas=$('clientStoryCanvas');
   const like=$('clientStoryLike'),progress=$('clientStoryProgress');
   let stories=[],liked=new Set(),index=0,identity='',readOnly=false,adminCompanyId=null,version=0;
   let likeBusy=false,sourceButton=null,pointerStart=null;
+  let expiryTimer=null;
   function imageSrc(story) {
     return clientResourceUrl(story.imageUrl,{assistMode:readOnly,adminCompanyId});
   }
@@ -93,6 +101,82 @@ export function createClientStories({request}){
       tile.classList.toggle('is-liked',liked.has(tile.dataset.storyId));
     }
   }
+  function clearViewer(){
+    const cover=$('clientStoryImage');
+    cover.hidden=true;cover.removeAttribute('src');
+    const article=$('clientStoryOpenArticle');
+    article.hidden=true;article.removeAttribute('href');
+    $('clientStoryActions').replaceChildren();
+    progress.replaceChildren();
+    for(const id of ['clientStorySource','clientStoryCategory','clientStoryTitle',
+      'clientStoryDescription','clientStoryDate','clientStoryPosition','clientStoryFeedback']){
+      $(id).textContent='';
+    }
+    like.disabled=true;
+  }
+  function scheduleExpiration(){
+    if(expiryTimer!==null)window.clearTimeout(expiryTimer);
+    expiryTimer=null;
+    if(!stories.length)return;
+    const next=Math.min(...stories.map(story=>story.expiresAt));
+    expiryTimer=window.setTimeout(pruneExpired,Math.max(1,next-now()));
+  }
+  function renderTrack(){
+    const scroll=track.scrollLeft;
+    const focusedId=document.activeElement?.dataset?.storyId;
+    const sourceId=sourceButton?.dataset.storyId;
+    track.replaceChildren();
+    $('clientStoriesCount').textContent=stories.length
+      ?stories.length+(stories.length===1?' story':' stories'):'Sem stories publicados';
+    if(!stories.length)$('atualizacoes').hidden=true;
+    for(const story of stories){
+      const button=node('button','client-story-tile');
+      button.classList.toggle('is-liked',liked.has(story.id));
+      button.type='button';
+      button.dataset.storyId=story.id;
+      button.setAttribute('aria-label','Abrir story: '+story.title);
+      button.title=story.title;
+      const cover=node('span','client-story-cover theme-'+story.theme);
+      if(story.imageUrl){
+        const img=node('img','client-story-thumb');
+        img.src=imageSrc(story);img.alt='';img.loading='lazy';
+        cover.append(img);
+      }else{
+        const seal=node('span','client-story-seal');
+        seal.append(icon('megaphone'));cover.append(seal);
+      }
+      button.append(cover,node('span','client-story-tile-caption',story.title));
+      button.addEventListener('click',()=>open(story.id,button));
+      track.append(button);
+      if(sourceId===story.id)sourceButton=button;
+      if(focusedId===story.id)button.focus({preventScroll:true});
+    }
+    track.scrollLeft=scroll;
+    requestAnimationFrame(updateTrackControls);
+  }
+  function pruneExpired(){
+    const currentId=stories[index]?.id;
+    const at=now();
+    const remaining=stories.filter(story=>story.expiresAt>at);
+    if(remaining.length!==stories.length){
+      stories=remaining;
+      const selected=stories.findIndex(story=>story.id===currentId);
+      index=selected>=0 ? selected : Math.max(0,Math.min(index,stories.length-1));
+      const ids=new Set(stories.map(story=>story.id));
+      liked=new Set([...liked].filter(id=>ids.has(id)));
+      renderTrack();
+      if(selected<0){clearViewer();close();}
+      else if(dialog.open)show(index);
+    }
+    scheduleExpiration();
+  }
+  // Abas suspensas podem atrasar timers. Revalidar antes de interagir e ao voltar
+  // garante que conteúdo vencido não permaneça no visualizador da sessão.
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState!=='hidden')pruneExpired();
+  });
+  window.addEventListener('focus',pruneExpired);
+  window.addEventListener('pageshow',pruneExpired);
   function show(next){
     if(!stories.length)return;
     index=Math.max(0,Math.min(stories.length-1,next));
@@ -129,15 +213,22 @@ export function createClientStories({request}){
     progress.replaceChildren(...stories.map((_,i)=>node('span','client-story-progress-segment'+(i<index?' done':i===index?' active':''))));
     updateLikesView();
   }
-  function open(at,button){
-    if(!stories.length)return;
-    sourceButton=button||null;
+  function open(id,button){
+    pruneExpired();
+    const at=stories.findIndex(story=>story.id===id);
+    if(at<0)return;
+    sourceButton=button?.isConnected ? button
+      : [...track.querySelectorAll('.client-story-tile')].find(tile=>tile.dataset.storyId===id)||null;
     show(at);
     if(!dialog.open)dialog.showModal();
     $('clientStoryClose').focus({preventScroll:true});
   }
   function close(){if(dialog.open)dialog.close();}
-  function step(dir){show(storyStep(index,stories.length,dir));}
+  function step(dir){
+    const selectedId=stories[index]?.id;
+    pruneExpired();
+    if(dialog.open && stories[index]?.id===selectedId)show(storyStep(index,stories.length,dir));
+  }
   $('clientStoryClose').addEventListener('click',close);
   $('clientStoryPrevious').addEventListener('click',()=>step(-1));
   $('clientStoryNext').addEventListener('click',()=>step(1));
@@ -159,17 +250,22 @@ export function createClientStories({request}){
   });
   canvas.addEventListener('pointercancel',()=>{pointerStart=null;});
   like.addEventListener('click',async()=>{
+    const selectedId=stories[index]?.id;
+    pruneExpired();
     const story=stories[index];
-    if(!story||readOnly||likeBusy)return;
+    if(!story||story.id!==selectedId||readOnly||likeBusy)return;
+    const generation=version;
     const next=!liked.has(story.id);
-    const selectedId=story.id;
     likeBusy=true;like.disabled=true;$('clientStoryFeedback').textContent='';
     try{
       const response=await request('stories/likes',{storyId:selectedId,liked:next});
+      if(generation!==version || !stories.some(item=>item.id===selectedId))return;
       if(response.liked)liked.add(selectedId);else liked.delete(selectedId);
     }catch(error){
-      $('clientStoryFeedback').textContent=error.message||'Não foi possível salvar a curtida.';
-    }finally{likeBusy=false;updateLikesView();}
+      if(generation===version && stories[index]?.id===selectedId){
+        $('clientStoryFeedback').textContent=error.message||'Não foi possível salvar a curtida.';
+      }
+    }finally{if(generation===version){likeBusy=false;pruneExpired();updateLikesView();}}
   });
 
   async function setStories(items,{clientId,assisted=false,adminCompanyId:company=null}={}){
@@ -178,37 +274,20 @@ export function createClientStories({request}){
     identity=clientId||'';
     readOnly=assisted;adminCompanyId=company;
     close();
-    stories=normalizeClientStories(items);
-    track.replaceChildren();
-    $('clientStoriesCount').textContent=stories.length
-      ?stories.length+(stories.length===1?' story':' stories'):'Sem stories publicados';
-    for(let i=0;i<stories.length;i++){
-      const story=stories[i];
-      const button=node('button','client-story-tile');
-      button.type='button';
-      button.dataset.storyId=story.id;
-      button.setAttribute('aria-label','Abrir story: '+story.title);
-      button.title=story.title;
-      const cover=node('span','client-story-cover theme-'+story.theme);
-      if(story.imageUrl){
-        const img=node('img','client-story-thumb');
-        img.src=imageSrc(story);img.alt='';img.loading='lazy';
-        cover.append(img);
-      }else{
-        const seal=node('span','client-story-seal');
-        seal.append(icon('megaphone'));cover.append(seal);
-      }
-      button.append(cover,node('span','client-story-tile-caption',story.title));
-      button.addEventListener('click',()=>open(i,button));
-      track.append(button);
-    }
+    clearViewer();
+    likeBusy=false;index=0;
+    stories=normalizeClientStories(items,now());
+    $('atualizacoes').hidden=!stories.length;
+    renderTrack();
     track.scrollLeft=0;
-    requestAnimationFrame(updateTrackControls);
+    scheduleExpiration();
     if(!stories.length)return;
     try{
       const response=await request('stories/likes');
       if(generation!==version)return;
-      liked=new Set(Array.isArray(response.likes)?response.likes:[]);
+      pruneExpired();
+      const ids=new Set(stories.map(story=>story.id));
+      liked=new Set((Array.isArray(response.likes)?response.likes:[]).filter(id=>ids.has(id)));
       updateLikesView();
     }catch{
       if(generation!==version)return;

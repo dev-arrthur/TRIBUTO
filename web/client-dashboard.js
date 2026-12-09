@@ -13,8 +13,42 @@ function referenceDate() {
 }
 
 function daysFrom(date, today) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !Number.isFinite(Date.parse(date + 'T12:00:00Z'))) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '') || !Number.isFinite(Date.parse(date + 'T12:00:00Z'))
+    || new Date(date + 'T12:00:00Z').toISOString().slice(0,10) !== date) return null;
   return Math.round((Date.parse(date + 'T12:00:00Z') - Date.parse(today + 'T12:00:00Z')) / 86_400_000);
+}
+
+
+// A situação usa o dia civil de São Paulo, sem transformar o vencimento de hoje
+// em atraso quando passa do meio-dia UTC.
+export function clientDueStatus(dueDate, today = referenceDate()) {
+  const days = daysFrom(dueDate, today);
+  if (days === null) return { tone:'neutral', label:'Sem data', detail:'Vencimento não informado' };
+  const detail = 'Vence em ' + dueDate.split('-').reverse().join('/');
+  if (days < 0) return { tone:'overdue', label:'Em atraso', detail:'Venceu em ' + dueDate.split('-').reverse().join('/') };
+  if (days === 0) return { tone:'today', label:'Hoje', detail:'Vence hoje' };
+  if (days === 1) return { tone:'soon', label:'Amanhã', detail:'Vence amanhã' };
+  return { tone:days <= 7 ? 'soon' : 'neutral', label:'A vencer', detail };
+}
+
+export function clientHomePayments(data, today = referenceDate()) {
+  return (Array.isArray(data?.items) ? data.items : [])
+    .filter(item => item?.status === 'aberto')
+    .map(item => ({...item, deadline:clientDueStatus(item.dueDate,today)}))
+    .sort((a,b) => {
+      const first = daysFrom(a.dueDate,today), second = daysFrom(b.dueDate,today);
+      if (first === null) return second === null ? 0 : 1;
+      if (second === null) return -1;
+      return first - second;
+    });
+}
+
+export function clientHomeRequests(data) {
+  const priority = {'correcao-solicitada':0,pendente:1,'aguardando-aprovacao':2,enviado:2,recebido:3,'em-analise':3};
+  return (Array.isArray(data?.items) ? data.items : [])
+    .filter(item => item && Object.hasOwn(priority,item.status))
+    .sort((a,b) => priority[a.status] - priority[b.status]
+      || (a.dueDate || '9999-99-99').localeCompare(b.dueDate || '9999-99-99'));
 }
 
 // Nunca apresentar números fictícios nem somar dados de módulos não habilitados.

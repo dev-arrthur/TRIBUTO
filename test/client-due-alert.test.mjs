@@ -33,18 +33,20 @@ test('o alerta usa o calendário brasileiro, inclusive nas trocas de data UTC',(
   assert.equal(todayForBrazil(new Date('2026-12-08T01:10:00Z')),'2026-12-07');
   assert.equal(todayForBrazil(new Date('2026-12-08T03:01:00Z')),'2026-12-08');
 });
-test('home remove KPIs e mantém alerta vermelho abaixo dos stories',async()=>{
+test('home mantém alerta de vencimentos antes do conteúdo e stories após as pendências, sem KPIs',async()=>{
   const html=await readFile(new URL('../web/client-portal.html',import.meta.url),'utf8');
   const css=await readFile(new URL('../web/client-portal.css',import.meta.url),'utf8');
   const js=await readFile(new URL('../web/client-feed-ui.js',import.meta.url),'utf8');
-  assert.ok(html.indexOf('id="clientDeadlineAlert"')>html.indexOf('id="atualizacoes"'));
+  assert.ok(html.indexOf('id="clientDeadlineAlert"')>html.indexOf('class="client-portal-header"'));
   assert.ok(html.indexOf('id="clientDeadlineAlert"')<html.indexOf('id="clientWorkspace"'));
+  assert.ok(html.indexOf('id="atualizacoes"')>html.indexOf('id="clientHomeFollow"'));
   assert.doesNotMatch(html,/id="clientStatBills"|id="clientStatDocuments"|client-home-metrics/);
   assert.match(html,/id="clientFeedGuides"/);
   assert.match(html,/id="clientFeedRequests"/);
   assert.match(css,/\.client-deadline-alert \{[\s\S]*?position:sticky;/);
   assert.match(css,/\.client-deadline-alert\[hidden\] \{display:none!important;\}/);
-  assert.match(js,/renderClientDeadlineAlert\(\{ loaded, allowed: grants, today:todayForBrazil\(\) \}\)/);
+  assert.match(js,/const today = todayForBrazil\(\)/);
+  assert.match(js,/renderClientDeadlineAlert\(\{ loaded, allowed: grants, today \}\)/);
 });
 test('editor de Marketing e scripts do portal não aceitam execução de conteúdo HTML arbitrário',async()=>{
   const marketing=await readFile(new URL('../web/marketing-stories.js',import.meta.url),'utf8');

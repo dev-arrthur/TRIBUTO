@@ -87,7 +87,7 @@ export function mountMarketingStories(root,{request,canEdit=false,onAuthError}={
   const intro=$node('div');
   intro.append($node('span','mstory-eyebrow','MAXIMUM INFORMA'),
     $node('h2','', 'Stories do Portal do Cliente'),
-    $node('p','', 'Crie artes verticais, adicione links e publique para os clientes.'));
+    $node('p','', 'Crie artes verticais, adicione links e publique para os clientes por até 48 horas.'));
   const create=button('+ Novo story',()=>openEditor(null),'mstory-button primary');
   create.hidden=!canEdit;
   heading.append(intro,create);
@@ -215,8 +215,8 @@ export function mountMarketingStories(root,{request,canEdit=false,onAuthError}={
       $node('h3','','Publicação'),
       label('Situação',phase),
       label('Prioridade (0 a 99)',priority),
-      label('Publicar a partir de',startAt),
-      label('Encerrar em',endAt),
+      label('Publicar a partir de',startAt,'Opcional · as 48 horas começam quando o story entra no ar.'),
+      label('Encerrar em',endAt,'Opcional · encerra antes, com limite de 48 horas após entrar no ar.'),
       formActions,msg,save);
     columns.append(form);
     const previewBlock=$node('aside','mstory-preview-panel');

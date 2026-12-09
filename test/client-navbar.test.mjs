@@ -73,7 +73,7 @@ test('o menu lateral permanece funcional com armazenamento indisponível e sem s
   }).isCollapsed(),false);
 });
 
-test('navegação mantém acessibilidade, perfil, quatro ícones e recolhimento só no desktop',async()=>{
+test('navegação mantém acessibilidade, perfil e recolhimento em todo desktop',async()=>{
   const html=await readFile(new URL('../web/client-portal.html',import.meta.url),'utf8');
   const css=await readFile(new URL('../web/client-navbar.css',import.meta.url),'utf8');
   const portal=await readFile(new URL('../web/client-portal.js',import.meta.url),'utf8');
@@ -87,11 +87,11 @@ test('navegação mantém acessibilidade, perfil, quatro ícones e recolhimento 
   assert.match(portal,/link\.setAttribute\('aria-label', label\)/);
   assert.match(portal,/\$\('clientSidebarProfile'\)\.addEventListener\('click'/);
   assert.match(portal,/\$\('clientSidebarProfile'\)\.classList\.toggle\('active', open\)/);
-  assert.match(css,/@media \(min-width:1100px\)/);
-  assert.match(css,/\.client-shell\[data-sidebar-collapsed="true"\] \{grid-template-columns:82px minmax\(0,1fr\);\}/);
+  assert.match(css,/@media \(min-width:901px\)/);
+  assert.match(css,/\.client-shell\[data-sidebar-collapsed="true"\] \{grid-template-columns:80px minmax\(0,1fr\);\}/);
   assert.match(css,/\.client-shell\[data-sidebar-collapsed="true"\] \.client-side-link>span \{display:none;\}/);
   assert.match(css,/@media \(max-width:900px\)/);
-  assert.match(css,/\.client-bottom-nav \.client-dock-indicator \{/);
+  assert.match(css,/\.client-bottom-nav \.client-dock-indicator,\.client-bottom-nav \.client-dock-ripple \{display:none;\}/);
   assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
   assert.match(css,/@media\(forced-colors:active\)/);
 });

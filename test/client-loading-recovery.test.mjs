@@ -91,6 +91,33 @@ test('boletos aparecem mesmo se guias, documentos e stories estiverem lentos ou 
   assert.equal(elements.get('clientFeedRequests').children.at(-1).textContent, 'Tentar novamente');
 });
 
+
+test('a prévia respeita módulos liberados e não confunde página sem pendências com ausência em todo o histórico', async t => {
+  const previousDocument = globalThis.document;
+  const elements = new Map();
+  globalThis.document = {
+    getElementById(id) { if (!elements.has(id)) elements.set(id,createFakeElement()); return elements.get(id); },
+    createElement: createFakeElement,
+  };
+  t.after(() => { globalThis.document = previousDocument; });
+  const calls=[];
+  await hydrateClientFeed({modules:[{id:'financeiro'}],isCurrent:()=>true,clientId:'company-1',request:async path=>{
+    calls.push(path);
+    if(path==='stories')throw new Error('Indisponível');
+    return {data:{items:[{id:'p1',status:'pago'}],page:1,hasMore:true}};
+  }});
+  assert.deepEqual(calls,['modules/financeiro','stories']);
+  assert.equal(elements.get('clientBillsPanel').hidden,false);
+  assert.equal(elements.get('clientGuidesPanel').hidden,true);
+  assert.equal(elements.get('clientRequestsPanel').hidden,true);
+  assert.equal(elements.get('clientHomePanels').dataset.count,'1');
+  const empty=elements.get('clientUpcomingList').children[0];
+  assert.match(empty.children[1].textContent,/nesta prévia/);
+  assert.match(elements.get('clientHomeUpdatedAt').textContent,/Consulta parcial às/);
+  assert.equal(elements.get('clientHomeRefresh').disabled,false);
+});
+
+
 test('o carregamento inicial tem fallback, retry e arquivos estáticos servidos separadamente', async () => {
   const html = await readFile(new URL('../web/client-portal.html', import.meta.url), 'utf8');
   const guard = await readFile(new URL('../web/client-boot-guard.js', import.meta.url), 'utf8');
@@ -110,17 +137,17 @@ test('o carregamento inicial tem fallback, retry e arquivos estáticos servidos 
   assert.match(adminApp, /'Tentar novamente'/);
 });
 
-test('desktop tem layout dedicado, stories maiores, navegação e cards organizados', async () => {
+test('layout separa navegação do conteúdo e adapta os quadros ao telefone', async () => {
   const html = await readFile(new URL('../web/client-portal.html', import.meta.url), 'utf8');
-  const css = await readFile(new URL('../web/client-desktop.css', import.meta.url), 'utf8');
+  const structure = await readFile(new URL('../web/client-desktop.css', import.meta.url), 'utf8');
+  const content = await readFile(new URL('../web/client-portal.css', import.meta.url), 'utf8');
   assert.match(html, /href="\/client-desktop\.css"/);
-  assert.match(html, /class="client-home-personal"/);
-  assert.match(html, /class="client-home-eyebrow"/);
-  assert.match(css, /@media \(min-width:1100px\)/);
-  assert.match(css, /\.client-home-panels \{\s*display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
-  assert.match(css, /\.client-story-cover \{\s*width:84px;height:84px/);
-  assert.match(css, /\.client-billing-grid \{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
-  assert.match(css, /\.client-deadline-alert \{\s*top:86px/);
-  assert.match(css, /@media \(min-width:901px\) and \(max-width:1290px\)/);
-  assert.match(css, /@media \(prefers-reduced-motion:reduce\)/);
+  assert.match(html, /id="clientHomePanels"/);
+  assert.match(html, /id="clientHomeUpdatedAt"[^>]+role="status"/);
+  assert.match(structure, /minmax\(0,1fr\)/);
+  assert.match(structure, /--client-header-height:68px/);
+  assert.match(content, /\.client-home-panels\[data-count="1"\]/);
+  assert.match(content, /@media \(max-width: 700px\)/);
+  assert.match(content, /min-height: 44px; font-size: 16px/);
+  assert.match(content, /@media \(prefers-reduced-motion: reduce\)/);
 });

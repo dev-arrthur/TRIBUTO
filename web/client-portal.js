@@ -3,7 +3,7 @@ import { fetchClientJson } from './client-network.js';
 import { renderClientBilling } from './client-billing.js';
 import { renderDocumentRequests, mountClientDocumentAlerts } from './client-document-requests.js';
 import { prepareClientDocument, CLIENT_DOCUMENT_MAX_BYTES } from './client-document-compression.js';
-import { bottomNavigationModules, clientProfileInitials, dockIndicatorGeometry } from './client-navigation.js';
+import { bottomNavigationModules, clientNavigationLabel, clientProfileInitials, dockIndicatorGeometry } from './client-navigation.js';
 import { openClientAdminAccess } from './client-admin-access.js';
 import { createClientAdminTools } from './client-admin-tools.js';
 import { clientResourceUrl, clientSessionHeaders } from './client-session-context.js';
@@ -257,7 +257,10 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
     renderProfileIdentity();
     void loadProfilePhoto();
     void loadNotifications();
-    $('clientGreeting').textContent = new Date().getHours() < 12 ? 'Bom dia!' : new Date().getHours() < 18 ? 'Boa tarde!' : 'Boa noite!';
+    const localHour = Number(new Intl.DateTimeFormat('pt-BR', { hour:'numeric', hourCycle:'h23', timeZone:'America/Sao_Paulo' }).format(new Date()));
+    $('clientGreeting').textContent = localHour < 12 ? 'Bom dia!' : localHour < 18 ? 'Boa tarde!' : 'Boa noite!';
+    $('clientHomeDate').textContent = new Intl.DateTimeFormat('pt-BR', { weekday:'long', day:'2-digit', month:'long', timeZone:'America/Sao_Paulo' }).format(new Date());
+    $('clientHomeDate').dateTime = todayInSaoPaulo();
     showAccountRoute(focus);
     return;
   }
@@ -284,7 +287,8 @@ let dockFrame = 0;
 
 function updateDockIndicator() {
   dockFrame = 0;
-  if (view !== 'account' || !dockNav.getClientRects().length) {
+  const indicator = $('clientDockIndicator');
+  if (view !== 'account' || !dockNav.getClientRects().length || !indicator.getClientRects().length) {
     dockNav.removeAttribute('data-dock-ready');
     return;
   }
@@ -292,7 +296,7 @@ function updateDockIndicator() {
   // Enquanto a folha Mais estiver aberta, o indicador acompanha esse botão.
   const target = more.getAttribute('aria-expanded') === 'true' && !more.hidden
     ? more : dockNav.querySelector('.client-bottom-item.active:not([hidden])') || $('clientBottomHome');
-  const diameter = $('clientDockIndicator').getBoundingClientRect().width || 58;
+  const diameter = indicator.getBoundingClientRect().width || 58;
   const position = dockIndicatorGeometry(dockNav.getBoundingClientRect(), target.getBoundingClientRect(), diameter);
   if (!position) return;
   dockNav.style.setProperty('--dock-x', position.x + 'px');
@@ -310,17 +314,6 @@ function scheduleDockIndicator() {
 window.addEventListener('resize', scheduleDockIndicator, { passive: true });
 window.visualViewport?.addEventListener('resize', scheduleDockIndicator, { passive: true });
 if (typeof ResizeObserver === 'function') new ResizeObserver(scheduleDockIndicator).observe(dockNav);
-
-dockNav.addEventListener('pointerdown', event => {
-  if (view !== 'account' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-  const item = event.target.closest?.('.client-bottom-item');
-  if (!item || item.hidden) return;
-  const ripple = document.createElement('i');
-  ripple.className = 'client-dock-ripple';
-  ripple.setAttribute('aria-hidden', 'true');
-  item.append(ripple);
-  ripple.addEventListener('animationend', () => ripple.remove(), { once: true });
-});
 
 function renderModuleLinks() {
   const modules = session.modules ?? [];
@@ -348,7 +341,7 @@ function renderModuleLinks() {
     link.href = '#modulo-' + id;
     link.setAttribute('aria-label', label);
     link.title = label;
-    link.append(glyph(icon), element('span', label));
+    link.append(glyph(icon), element('span', className === 'client-bottom-item' ? clientNavigationLabel(id, label) : label));
     return link;
   };
   $('clientBottomModuleLinks').replaceChildren(...primary.map(item => bottomItem(item)));
@@ -1037,11 +1030,17 @@ function showAccountRoute(focus = false) {
   void hydrateClientFeed({
     modules: session.modules ?? [], request, clientId: session.client.id, assisted: Boolean(session.assisted), adminCompanyId,
     onRequestOpen: item => documentAlerts.open(item,session.client.id,{assistMode:Boolean(session?.assisted),adminCompanyId}),
+    onStoriesReady: () => {
+      if (view !== 'account' || version !== moduleVersion || window.location.hash !== '#atualizacoes' || $('atualizacoes').hidden) return;
+      requestAnimationFrame(() => {
+        if (view !== 'account' || version !== moduleVersion || window.location.hash !== '#atualizacoes') return;
+        const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        $('atualizacoes').scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block:'start' });
+      });
+    },
     isCurrent: () => view === 'account' && version === moduleVersion,
   });
-  if (window.location.hash === '#atualizacoes') {
-    requestAnimationFrame(() => $('atualizacoes').scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  } else if (focus) $('clientName').focus();
+  if (focus && window.location.hash !== '#atualizacoes') $('clientName').focus();
 }
 
 function showSession(data, focus = true) {

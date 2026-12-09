@@ -225,28 +225,9 @@ html[data-client-theme="dark"] .client-deadline-alert {
 }
 html[data-client-theme="dark"] .client-deadline-alert a {color:#fff;}
 
-/* Home editorial e navegação por serviços. */
-html[data-client-theme="dark"] .client-home-greeting {
-  background:radial-gradient(circle at 85% 4%,var(--brand-soft-strong,#f6e4d7) 0%,transparent 33%),linear-gradient(112deg,var(--brand-surface,#fff),var(--brand-soft,#fbf3ee));
-  border-color:var(--brand-border,#e4d9d3);
-  box-shadow:var(--cp-shadow);
-}
-html[data-client-theme="dark"] .client-home-greeting::after {border-color:#ffffff0b;}
-html[data-client-theme="dark"] .client-home-eyebrow {color:var(--brand-link,#770004);}
-html[data-client-theme="dark"] .client-home-status-dot {
-  background:var(--brand-accent,#e49451);box-shadow:0 0 0 4px #211a164a;
-}
-html[data-client-theme="dark"] .client-home-hello {color:var(--cp-muted);}
-html[data-client-theme="dark"] .client-home-greeting h1 {color:var(--cp-text);}
-html[data-client-theme="dark"] .client-home-subtitle {color:var(--cp-muted);}
-html[data-client-theme="dark"] .client-home-heading {color:var(--cp-text);}
-html[data-client-theme="dark"] .client-home-heading::before {background:var(--brand-accent,#e49451);}
+/* A visão geral usa os mesmos tokens e a mesma estrutura nos dois temas. */
 html[data-client-theme="dark"] .client-home-panel {
   background:var(--cp-surface);border-color:var(--cp-border);
-  box-shadow:var(--cp-shadow);
-}
-html[data-client-theme="dark"] .client-home-panel:hover {
-  border-color:var(--brand-border,#e4d9d3);box-shadow:0 20px 36px #211a166b;
 }
 html[data-client-theme="dark"] .client-home-panel-header {border-color:var(--cp-border);}
 html[data-client-theme="dark"] .client-home-panel-header h3 {color:var(--cp-text);}
@@ -254,20 +235,6 @@ html[data-client-theme="dark"] .client-home-panel-header a {
   background:var(--cp-elevated);border-color:var(--cp-border);color:var(--cp-accent);
 }
 html[data-client-theme="dark"] .client-home-panel-header a:hover {background:var(--brand-soft-strong,#f6e4d7);}
-html[data-client-theme="dark"] .client-home-refresh,
-html[data-client-theme="dark"] .client-home-shortcuts a {
-  background:var(--brand-surface,#fff);color:var(--brand-text,#545454);border-color:var(--brand-border,#e4d9d3);box-shadow:none;
-}
-html[data-client-theme="dark"] .client-home-refresh:hover,
-html[data-client-theme="dark"] .client-home-shortcuts a:hover {
-  background:var(--brand-soft-strong,#f6e4d7);color:#fff;border-color:var(--brand-border,#e4d9d3);
-}
-html[data-client-theme="dark"] .client-home-shortcuts a:first-of-type {
-  background:var(--brand-primary,#770004);color:#fff;border-color:var(--brand-primary,#770004);
-}
-html[data-client-theme="dark"] .client-home-shortcuts a:first-of-type:hover {
-  background:var(--brand-primary-hover,#5c0003);color:#fff;
-}
 html[data-client-theme="dark"] .client-shell .client-module-link {
   background:var(--cp-surface);border-color:var(--cp-border);
   box-shadow:var(--cp-shadow);color:var(--cp-text);
@@ -659,7 +626,7 @@ html[data-client-theme="dark"] .client-document-dialog-body .client-request-uplo
   border:1px solid var(--cp-border);background:var(--cp-soft);
   color:var(--cp-text);font-size:12px;line-height:1.6;
 }
-.client-request-success{background:#ecf8f1;color:#28623f;border-color:#a9d1ba;}
+.client-request-success{background:var(--cp-soft);color:var(--cp-accent);border-color:var(--cp-border);}
 .client-request-card.is-detail .client-request-upload{
   display:grid;grid-template-columns:1fr;gap:12px;align-items:stretch;
   padding:15px;background:var(--cp-soft);
@@ -702,7 +669,7 @@ html[data-client-theme="dark"] .client-document-dialog-body .client-request-uplo
 .client-request-versions li span{overflow-wrap:anywhere;flex:1;}
 html[data-client-theme="dark"] .client-request-correction{background:#493323;color:#ffddb0;border-color:#8e6947;}
 html[data-client-theme="dark"] .client-request-status.is-correction{background:#4d3525;color:#ffd6a5;}
-html[data-client-theme="dark"] .client-request-success{background:#224030;color:#bfe9cf;border-color:#476d56;}
+html[data-client-theme="dark"] .client-request-success{background:var(--cp-soft);color:var(--cp-accent);border-color:var(--cp-border);}
 @media(max-width:640px){
   .client-request-detail-dialog{width:calc(100vw - 14px);max-height:94svh;border-radius:16px;}
   .client-request-detail-header{padding:13px;}
