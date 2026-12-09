@@ -1,6 +1,6 @@
 # Instagram no Marketing
 
-O painel fica em **Marketing → Configurações → Instagram**. A equipe pode conectar várias contas profissionais, alternar a conta no seletor abaixo do cabeçalho e consultar métricas de conta, desempenho dos conteúdos e audiência. A integração usa a **Instagram API with Unified Login**, com chamadas feitas pelo servidor à Graph API da Meta.
+O painel fica em **Marketing → Configurações → Instagram**. A central de contas reúne os perfis profissionais conectados e permite abrir um painel de métricas, conteúdos e audiência para cada conta. A integração usa a **Instagram API with Unified Login**, com chamadas feitas pelo servidor à Graph API da Meta. Um único aplicativo Meta atende vários perfis; não é necessário cadastrar novas credenciais de ambiente para cada conta.
 
 Aplicativos novos precisam do Unified Login. A configuração antiga chamada **API setup with Instagram login** continua documentada para integrações existentes, mas não deve ser usada para criar esta integração. Os identificadores e o segredo abaixo são do **aplicativo Meta**, e não de um aplicativo Instagram legado.
 
@@ -47,15 +47,19 @@ Use HTTPS e `COOKIE_SECURE=true` em produção. O callback precisa chegar à mes
 
 Sem as variáveis, o TRIBUTO continua funcionando e exibe as instruções de ativação na área do Instagram. Não são criadas métricas de demonstração. As tabelas necessárias são criadas na inicialização, seguindo o padrão MySQL do projeto.
 
-## 3. Conectar e alternar contas
+## 3. Login, seleção e painéis das contas
 
 1. Entre no TRIBUTO com permissão de gerenciamento das conexões do Instagram no Marketing.
-2. Abra **Configurações → Instagram** e clique em **Conectar conta**.
-3. Conclua a autorização na Meta e selecione as contas que deseja compartilhar.
-4. No retorno ao TRIBUTO, as contas autorizadas aparecem no seletor acima do painel, à direita. Escolha uma para carregar suas métricas.
-5. Para adicionar mais contas, use novamente o botão de conexão. Contas já conectadas são atualizadas pela identidade da conta Instagram, sem duplicar o perfil.
+2. Abra **Configurações → Instagram**. A página inicial é a central de contas. Para uma nova conexão, use o botão de conectar conta.
+3. No login oficial da Meta, escolha Instagram ou Facebook e autorize os perfis profissionais que deseja disponibilizar ao TRIBUTO. A senha permanece no fluxo da Meta.
+4. Ao retornar, selecione os perfis que deseja adicionar à central e confirme. Só os perfis marcados são gravados como conexões do painel. A lista mostra quando um perfil já está conectado, evitando duplicação pela identidade do Instagram.
+5. Abra o painel da conta desejada. O servidor busca os dados dessa conta e do período selecionado. A central não faz uma coleta simultânea de todas as contas.
+6. Use **Todas as contas** para retornar à central ou o seletor para trocar de perfil. Um endereço com `?painel=instagram&conta=UUID` reabre o mesmo painel após atualizar a página, sempre respeitando as permissões da sessão.
+7. Para adicionar outros perfis, repita a conexão. As contas já conectadas continuam disponíveis na central.
 
-As contas são compartilhadas com a equipe autorizada do setor, com limite de 200 contas conectadas. `marketingInstagramRead` permite consultar o painel; `marketingInstagramManage` permite conectar, atualizar os dados e desconectar contas. Bloquear a consulta também bloqueia o gerenciamento correspondente. As permissões podem ser ajustadas em **Equipe e acessos**.
+A seleção após o login vale por dez minutos e pertence ao usuário e à sessão que iniciaram a autorização. É possível recarregar essa tela enquanto a seleção estiver válida. Cancelar descarta a seleção local; isso não revoga a autorização concedida na Meta. Depois da confirmação, a seleção não pode ser utilizada novamente. Se ela expirar, inicie uma nova conexão. Os perfis que não forem selecionados não são adicionados nem têm suas credenciais existentes alteradas no TRIBUTO.
+
+As contas são compartilhadas com a equipe autorizada do setor, com limite de 200 contas conectadas. `marketingInstagramRead` permite consultar a central e os painéis; `marketingInstagramManage` permite iniciar e confirmar conexões, atualizar os dados e desconectar contas. Bloquear a consulta também bloqueia o gerenciamento correspondente. As permissões podem ser ajustadas em **Equipe e acessos**. O seletor de perfis organiza o trabalho da equipe de Marketing; ele não cria usuários independentes ou acessos ao portal de empresas.
 
 ## 4. Interpretar os dados
 
@@ -74,6 +78,8 @@ A Meta informa retenção de até 90 dias para métricas de conta e possível at
 
 O Unified Login entrega um token de usuário de sistema da integração empresarial. Sua expiração depende da configuração criada na Meta. O TRIBUTO identifica autorizações expiradas ou revogadas e oferece reconexão; não aplica o fluxo legado de renovação de tokens de 60 dias do Instagram Login.
 
+Na reconexão de um painel existente, a seleção é limitada ao perfil solicitado. Autorizar outros perfis na mesma passagem pela Meta não os adiciona automaticamente. Uma autorização iniciada antes de uma desconexão ou reconexão posterior não pode restaurar credenciais antigas.
+
 Desconectar uma conta remove suas credenciais e dados em cache deste painel. Isso não revoga a autorização do portfólio inteiro na Meta, pois o mesmo token pode atender outros perfis conectados. Para encerrar também a autorização na Meta, remova o aplicativo nas configurações das integrações empresariais do portfólio correspondente e desconecte os demais perfis no TRIBUTO.
 
 ## 6. Contrato da integração
@@ -85,18 +91,23 @@ Todas as rotas abaixo ficam sob `/v1/platform` e exigem sessão ativa. As mutaç
 | `GET /marketing/instagram/status` | Estado da configuração, versão e orientação de ativação, sem segredos |
 | `GET /marketing/instagram/accounts` | Contas conectadas com metadados públicos e estado da conexão |
 | `POST /marketing/instagram/connect` | URL de autorização da Meta, vinculada à sessão atual |
-| `GET /marketing/instagram/oauth/callback` | Valida o retorno, troca o código no servidor e redireciona ao painel |
+| `GET /marketing/instagram/oauth/callback` | Valida o retorno, troca o código no servidor e redireciona à seleção temporária de perfis |
+| `GET /marketing/instagram/connections/:id` | Lista os perfis autorizados para seleção, apenas na sessão que iniciou o login e com permissão de gerenciamento |
+| `POST /marketing/instagram/connections/:id` | Confirma `{ "instagramIds": ["ID_DO_INSTAGRAM"] }`, grava somente os perfis selecionados e encerra a seleção em uma transação |
+| `DELETE /marketing/instagram/connections/:id` | Descarta a seleção temporária sem alterar contas já conectadas |
 | `GET /marketing/instagram/accounts/:id/dashboard?since=AAAA-MM-DD&until=AAAA-MM-DD` | Métricas da conta e do intervalo, com indicadores de disponibilidade e cache |
 | `POST /marketing/instagram/accounts/:id/sync` | Solicita nova coleta do intervalo, respeitando os limites de sincronização |
 | `DELETE /marketing/instagram/accounts/:id` | Desconecta localmente a conta e remove credenciais e cache |
 
-Tokens são cifrados com AES-256-GCM e permanecem no servidor. O retorno OAuth sempre aponta para a área do Instagram do TRIBUTO. Erros enviados ao navegador usam mensagens controladas, sem códigos de autorização, tokens ou mensagens brutas do provedor. Requisições em andamento não podem recriar uma conexão removida.
+Tokens são cifrados com AES-256-GCM e permanecem no servidor, inclusive durante a seleção temporária. O navegador recebe somente os dados de exibição dos perfis e o identificador da seleção; esse identificador não funciona fora da sessão de origem. O retorno OAuth sempre aponta para a área do Instagram do TRIBUTO. Erros enviados ao navegador usam mensagens controladas, sem códigos de autorização, tokens ou mensagens brutas do provedor. Requisições em andamento não podem recriar uma conexão removida.
+
+O MySQL cria automaticamente a tabela adicional `platform_marketing_instagram_connections` na inicialização. As conexões existentes são preservadas. Há no máximo cinco seleções pendentes por sessão; seleções vencidas deixam de ser utilizáveis e são limpas no acesso ao armazenamento temporário. Não há nova variável de ambiente para a central de contas.
 
 O painel consulta a API sob demanda; não precisa receber eventos de mensagens ou comentários para carregar insights. Não há envio de mensagens ou publicação automática de posts neste módulo. O calendário editorial e o relógio de publicações do Marketing continuam disponíveis durante o uso da área do Instagram.
 
 ## Referências oficiais
 
-Documentação consultada em 8 de dezembro de 2026:
+Documentação consultada em 9 de dezembro de 2026:
 
 - [Migração e disponibilidade do Instagram Login para aplicativos novos](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/migration-guide/)
 - [Configuração do Unified Login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/get-started)

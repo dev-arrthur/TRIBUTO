@@ -1,11 +1,14 @@
 const API = '/marketing/instagram';
 const DAY = 86_400_000;
+const UUID = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+const INSTAGRAM_ID = /^\d{1,64}$/;
 const NS = 'http://www.w3.org/2000/svg';
 const NUMBER = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 const PERCENT = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const AXIS_NUMBER = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
 const SHORT_DATE = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', timeZone: 'UTC' });
 const DATE_TIME = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+const SELECTION_TIME = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
 const METRICS = {
   views: ['Visualizações', 'eye', 'Quantidade de vezes que o conteúdo foi exibido. Uma pessoa pode gerar mais de uma visualização.'],
   reach: ['Contas alcançadas', 'people', 'Contas únicas alcançadas no período. O alcance diário não deve ser somado para calcular o alcance único do período.'],
@@ -199,22 +202,27 @@ function empty(title, description, symbol = 'chart', compact = false) {
 export function mountMarketingInstagram(root, { request, canManage = false, onAuthError } = {}) {
   const uid = 'mi-' + ++instances;
   const events = new AbortController();
-  let disposed = false, bootController, dataController, connectController, removeController;
+  let disposed = false, bootController, dataController, connectController, removeController, selectionController, selectionMutationController, selectionTimer;
   let sequence = 0, initialized = false, loading = false, syncing = false, connecting = false;
   let status = null, accounts = [], selectedId = '', dashboard = null, error = '', bootError = '';
   let range = presetRange(7), preset = '7', customOpen = false, customError = '';
   let view = 'overview', chartMetric = 'views', contentFormat = '', contentQuery = '', contentSort = 'total_interactions', contentLimit = 12;
   let notice = null, preferredAccount = '', dialogOpener = null, modalSequence = 0, removing = false;
+  let accountQuery = '', accountFilter = 'all', accountLimit = 12;
+  let selectionId = '', selection = null, selectionLoading = false, selectionSaving = false, selectionExpired = false, selectionError = '';
+  let selectedCandidates = new Set();
   let chartObserver = null;
   const blobUrls = new Set();
   const shell = el('section', 'mi-shell');
   shell.setAttribute('aria-label', 'Instagram do Marketing');
   const heading = el('header', 'mi-heading');
   const headingCopy = el('div');
-  headingCopy.append(el('p', 'mi-eyebrow', 'MARKETING · INTELIGÊNCIA DE CONTEÚDO'), el('h2', '', 'Instagram'), el('p', 'mi-heading-copy', 'Entenda quem você alcança. Descubra o que faz as pessoas se conectar.'));
+  headingCopy.append(el('p', 'mi-eyebrow', 'MARKETING · INSTAGRAM'), el('h2', '', 'Central de contas'), el('p', 'mi-heading-copy', 'Conecte seus perfis e acompanhe os resultados de cada conta em seu próprio painel.'));
   const official = el('span', 'mi-official');
   official.append(icon('shield'), document.createTextNode('Dados oficiais da Meta'));
   heading.append(headingCopy, official);
+  const navigation = el('nav', 'mi-account-navigation');
+  navigation.setAttribute('aria-label', 'Navegação das contas do Instagram');
   const toolbar = el('div', 'mi-toolbar');
   const announcements = el('div', 'mi-announcements');
   const tabs = el('nav', 'mi-tabs');
@@ -224,7 +232,7 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
   live.setAttribute('role', 'status');
   const preview = el('dialog', 'mi-preview-dialog');
   const confirmation = el('dialog', 'mi-confirm-dialog');
-  shell.append(heading, toolbar, announcements, tabs, stage, live, preview, confirmation);
+  shell.append(heading, navigation, toolbar, announcements, tabs, stage, live, preview, confirmation);
   root.replaceChildren(shell);
 
   function listen(target, name, handler) { target.addEventListener(name, handler, { signal: events.signal }); }
@@ -253,18 +261,65 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
     return value;
   }
 
+  function updateLocation({ accountId = '', connectionId = '', replace = false } = {}) {
+    try {
+      const url = new URL(window.location.href);
+      for (const name of ['instagram', 'erro', 'conta', 'conexao']) url.searchParams.delete(name);
+      url.searchParams.set('painel', 'instagram');
+      if (UUID.test(accountId)) url.searchParams.set('conta', accountId);
+      if (UUID.test(connectionId)) url.searchParams.set('conexao', connectionId);
+      const method = replace ? 'replaceState' : 'pushState';
+      if (url.href !== window.location.href) window.history[method](window.history.state, '', url.pathname + url.search + url.hash);
+    } catch { /* A restricted host does not block account navigation. */ }
+  }
+
+  function clearAccountData() {
+    dataController?.abort(); sequence++;
+    dashboard = null; error = ''; loading = false; syncing = false; contentLimit = 12;
+    closePreview();
+  }
+
+  function openAccount(id, { updateHistory = true } = {}) {
+    if (disposed || selectionId || !accounts.some(account => account.id === id)) return;
+    clearAccountData(); preferredAccount = ''; selectedId = id; view = 'overview';
+    if (updateHistory) updateLocation({ accountId: id });
+    render();
+    void loadDashboard();
+  }
+
+  function showAccounts({ updateHistory = true } = {}) {
+    if (disposed || selectionId) return;
+    clearAccountData(); preferredAccount = ''; selectedId = '';
+    if (updateHistory) updateLocation();
+    render();
+    stage.querySelector('[data-mi="accounts-search"]')?.focus({ preventScroll: true });
+  }
+
   try {
     const url = new URL(window.location.href);
+    preferredAccount = UUID.test(url.searchParams.get('conta') || '') ? url.searchParams.get('conta').toLowerCase() : '';
+    selectionId = UUID.test(url.searchParams.get('conexao') || '') ? url.searchParams.get('conexao').toLowerCase() : '';
     if (url.searchParams.has('instagram')) {
       const outcome = url.searchParams.get('instagram');
       if (outcome === 'connected') {
-        notice = { kind: 'success', message: 'Conexão concluída. As contas autorizadas já podem ser acompanhadas por aqui.' };
-        preferredAccount = url.searchParams.get('conta') || '';
+        notice = { kind: 'success', message: 'Conexão concluída. Abra o painel de uma conta para acompanhar os resultados.' };
       } else if (outcome === 'error') notice = { kind: 'error', message: CALLBACK_ERRORS[url.searchParams.get('erro')] || CALLBACK_ERRORS.connection_failed };
-      for (const param of ['instagram', 'erro', 'conta']) url.searchParams.delete(param);
+      else if (outcome === 'select' && !selectionId) notice = { kind: 'error', message: 'Não foi possível identificar a seleção de contas. Inicie uma nova conexão.' };
+      for (const param of ['instagram', 'erro']) url.searchParams.delete(param);
       window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
     }
   } catch { /* A restricted host does not block the dashboard. */ }
+
+  function renderNavigation() {
+    navigation.replaceChildren();
+    navigation.hidden = !initialized || !selectedId || Boolean(selectionId);
+    if (navigation.hidden) return;
+    navigation.append(action('Todas as contas', 'grid', () => showAccounts(), 'mi-text-button', 'all-accounts'));
+    const current = el('span', 'mi-current-account');
+    current.append(icon('chevron'), el('span', '', accountName(currentAccount())));
+    current.setAttribute('aria-current', 'page');
+    navigation.append(current);
+  }
 
   function renderNotices() {
     announcements.replaceChildren();
@@ -297,7 +352,7 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
 
   function renderToolbar() {
     toolbar.replaceChildren();
-    toolbar.hidden = !initialized || !accounts.length;
+    toolbar.hidden = !initialized || !selectedId || Boolean(selectionId);
     if (toolbar.hidden) return;
     const periods = el('div', 'mi-period-control');
     periods.append(el('span', 'mi-field-caption', 'PERÍODO DE ANÁLISE'));
@@ -330,10 +385,7 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
       option.value = account.id; select.append(option);
     }
     select.value = selectedId;
-    listen(select, 'change', () => {
-      selectedId = select.value; dashboard = null; error = ''; contentLimit = 12; closePreview();
-      void loadDashboard();
-    });
+    listen(select, 'change', () => openAccount(select.value));
     picker.append(select);
     accountTools.append(picker);
     if (manager()) {
@@ -370,7 +422,7 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
 
   function renderTabs() {
     tabs.replaceChildren();
-    tabs.hidden = !accounts.length || !initialized;
+    tabs.hidden = !selectedId || !initialized || Boolean(selectionId);
     if (tabs.hidden) return;
     const links = el('div', 'mi-tab-list');
     links.setAttribute('role', 'tablist'); links.setAttribute('aria-label', 'Visões dos dados');
@@ -395,18 +447,208 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
       sync.disabled = !status?.configured || loading || syncing || currentAccount()?.status === 'reauthorization_required';
       sync.classList.toggle('mi-syncing', syncing);
       controls.append(sync);
-      const disconnect = action('Gerenciar conexão', 'disconnect', confirmDisconnect, 'mi-icon-button', 'disconnect');
+      const disconnect = action('Gerenciar conexão', 'disconnect', () => confirmDisconnect(), 'mi-icon-button', 'disconnect');
       disconnect.title = 'Gerenciar conexão'; disconnect.setAttribute('aria-label', 'Gerenciar conexão');
       controls.append(disconnect);
     }
     tabs.append(links, controls);
   }
 
+  function connectionStatus(account) {
+    return account.status === 'reauthorization_required'
+      ? { label: 'Renovar acesso', tone: 'warning', symbol: 'warning' }
+      : { label: 'Conectada', tone: 'success', symbol: 'check' };
+  }
+
+  function renderAccounts() {
+    const central = el('section', 'mi-accounts');
+    const header = el('div', 'mi-accounts-heading');
+    const copy = el('div');
+    copy.append(el('h3', '', 'Escolha a conta que quer acompanhar'), el('p', '', 'Abra um perfil para ver suas métricas, conteúdos e audiência.'));
+    header.append(copy);
+    if (manager()) {
+      const add = action(connecting ? 'Abrindo a Meta…' : 'Conectar conta', 'plus', () => connect(), 'mi-button mi-primary', 'connect');
+      add.disabled = !status?.configured || connecting;
+      header.append(add);
+    }
+    central.append(header);
+    const renewals = accounts.filter(account => account.status === 'reauthorization_required').length;
+    const stats = el('dl', 'mi-accounts-summary');
+    for (const [label, value, symbol] of [['Contas no painel', accounts.length, 'layers'], ['Conexões ativas', accounts.length - renewals, 'check'], ['Acessos para renovar', renewals, 'link']]) {
+      const cell = el('div');
+      cell.append(icon(symbol), el('dt', '', label), el('dd', '', number(value)));
+      stats.append(cell);
+    }
+    central.append(stats);
+    const filters = el('div', 'mi-accounts-filters');
+    const search = el('label', 'mi-account-search');
+    search.append(icon('search'), el('span', 'mi-sr-only', 'Buscar conta por nome ou @'));
+    const input = el('input'); input.type = 'search'; input.placeholder = 'Buscar por nome ou @'; input.value = accountQuery;
+    input.autocomplete = 'off'; input.maxLength = 120; input.dataset.mi = 'accounts-search';
+    search.append(input);
+    const filterLabel = el('label', 'mi-account-status-filter');
+    filterLabel.append(el('span', 'mi-sr-only', 'Filtrar contas por conexão'));
+    const filter = el('select'); filter.dataset.mi = 'accounts-filter';
+    for (const [value, label] of [['all', 'Todas as contas'], ['connected', 'Conexões ativas'], ['renew', 'Renovar acesso']]) {
+      const option = el('option', '', label); option.value = value; filter.append(option);
+    }
+    filter.value = accountFilter; filterLabel.append(filter);
+    filters.append(search, filterLabel);
+    const count = el('p', 'mi-accounts-result-count'); count.setAttribute('role', 'status');
+    const grid = el('div', 'mi-accounts-grid');
+    const footer = el('div', 'mi-accounts-footer');
+    const draw = () => {
+      grid.replaceChildren(); footer.replaceChildren();
+      const query = normalize(accountQuery).trim();
+      const items = accounts.filter(account => (!query || normalize(accountName(account) + ' ' + text(account.name, 200)).includes(query))
+        && (accountFilter === 'all' || (account.status === 'reauthorization_required' ? accountFilter === 'renew' : accountFilter === 'connected')));
+      count.textContent = items.length === 1 ? '1 conta encontrada' : number(items.length) + ' contas encontradas';
+      for (const account of items.slice(0, accountLimit)) {
+        const card = el('article', 'mi-account-card'); card.dataset.account = account.id;
+        const top = el('div', 'mi-account-card-top');
+        top.append(avatar(account));
+        const badge = el('span', 'mi-connection-status');
+        const state = connectionStatus(account); badge.dataset.tone = state.tone;
+        badge.append(icon(state.symbol), document.createTextNode(state.label)); top.append(badge);
+        const identity = el('div', 'mi-account-card-identity');
+        identity.append(el('h4', '', accountName(account)), el('p', '', text(account.name, 200) || 'Conta profissional do Instagram'));
+        const meta = el('div', 'mi-account-card-meta');
+        meta.append(el('span', 'mi-account-type', ['MEDIA_CREATOR', 'CREATOR'].includes(account.accountType) ? 'Criador de conteúdo' : account.accountType === 'BUSINESS' ? 'Empresa' : 'Conta profissional'));
+        const updated = el('p'); updated.append(icon('clock'), document.createTextNode(timestampLabel(account.lastSyncedAt))); meta.append(updated);
+        const controls = el('div', 'mi-account-card-actions');
+        const open = action('Abrir painel', 'arrow', () => openAccount(account.id), 'mi-button mi-account-open', 'open-' + account.id);
+        open.setAttribute('aria-label', 'Abrir painel de ' + accountName(account)); controls.append(open);
+        if (manager()) {
+          const manage = action('Gerenciar conexão', 'link', () => confirmDisconnect(account), 'mi-icon-button', 'manage-' + account.id);
+          manage.setAttribute('aria-label', 'Gerenciar conexão de ' + accountName(account)); manage.title = 'Gerenciar conexão';
+          controls.append(manage);
+        }
+        card.append(top, identity, meta, controls); grid.append(card);
+      }
+      if (!items.length) grid.append(empty('Nenhuma conta encontrada', 'Tente outro nome ou altere o filtro de conexão.', 'search', true));
+      if (items.length > accountLimit) footer.append(action('Mostrar mais contas', 'plus', () => { accountLimit += 12; draw(); }, 'mi-button', 'more-accounts'));
+    };
+    listen(input, 'input', () => { accountQuery = input.value; accountLimit = 12; draw(); });
+    listen(filter, 'change', () => { accountFilter = filter.value; accountLimit = 12; draw(); });
+    central.append(filters, count, grid, footer); draw();
+    const note = el('p', 'mi-accounts-note');
+    note.append(icon('shield'), document.createTextNode(manager()
+      ? 'As contas ficam disponíveis para a equipe com acesso ao Instagram no setor Marketing.'
+      : 'Você tem acesso de consulta. Uma pessoa com permissão de gerenciamento pode conectar ou renovar as contas.'));
+    central.append(note);
+    return central;
+  }
+
+  function selectionMessage(problem) {
+    const code = errorCode(problem);
+    if (code === 'selection_expired' || problem?.status === 404) {
+      selectionExpired = true;
+      return 'Esta seleção expirou ou já foi concluída. Confira suas contas ou conecte novamente para fazer uma nova seleção.';
+    }
+    if (['connection_changed', 'auth_expired', 'reconnect_required', 'invalid_state'].includes(code)) {
+      selectionExpired = true;
+      return 'A autorização mudou. Inicie uma nova conexão para escolher as contas com o acesso atualizado.';
+    }
+    return text(problem?.message, 280) || 'Não foi possível carregar a seleção. Tente novamente.';
+  }
+
+  function renderSelection() {
+    const panel = el('section', 'mi-selection');
+    panel.setAttribute('aria-busy', String(selectionLoading || selectionSaving));
+    const steps = el('ol', 'mi-connection-steps');
+    for (const [label, state, symbol] of [['Login na Meta', 'done', 'check'], ['Selecionar contas', 'current', null], ['Abrir painel', 'next', null]]) {
+      const step = el('li'); step.dataset.state = state;
+      const mark = el('span'); if (symbol) mark.append(icon(symbol)); else mark.textContent = state === 'current' ? '2' : '3';
+      step.append(mark, document.createTextNode(label));
+      if (state === 'current') step.setAttribute('aria-current', 'step');
+      steps.append(step);
+    }
+    panel.append(steps);
+    const head = el('div', 'mi-selection-heading');
+    head.append(el('p', 'mi-eyebrow', 'LOGIN CONCLUÍDO'), el('h3', '', selection?.reconnectAccountId ? 'Confirme a conta para renovar o acesso' : 'Quais contas deseja adicionar?'),
+      el('p', '', 'Escolha entre os perfis que você autorizou na Meta. Cada conta terá seu próprio painel no TRIBUTO.'));
+    panel.append(head);
+    if (selectionLoading) {
+      const loading = el('p', 'mi-selection-loading'); loading.setAttribute('role', 'status');
+      loading.append(icon('refresh'), document.createTextNode('Buscando as contas autorizadas…')); panel.append(loading);
+      const back = action('Cancelar', null, () => void cancelSelection(), 'mi-text-button', 'cancel-selection');
+      panel.append(back);
+    }
+    if (selectionError) {
+      const warning = el('div', 'mi-selection-error'); warning.setAttribute('role', 'alert');
+      warning.append(icon('warning'), el('p', '', selectionError)); panel.append(warning);
+    }
+    if (selection && !selectionExpired) {
+      const form = el('form', 'mi-selection-form');
+      const tools = el('div', 'mi-selection-tools');
+      const count = el('p'); count.setAttribute('role', 'status'); tools.append(count);
+      const checkboxes = new Map();
+      const all = action('Selecionar todas', 'check', () => {
+        if (selectionSaving) return;
+        selectedCandidates = selectedCandidates.size === selection.items.length ? new Set() : new Set(selection.items.map(item => item.instagramId));
+        updateControls();
+      }, 'mi-text-button', 'select-all');
+      if (selection.items.length > 1) tools.append(all);
+      const choices = el('fieldset', 'mi-selection-grid');
+      choices.append(el('legend', 'mi-sr-only', 'Contas autorizadas na Meta'));
+      for (const item of selection.items) {
+        const label = el('label', 'mi-selection-choice');
+        const checkbox = el('input'); checkbox.type = 'checkbox'; checkbox.value = item.instagramId;
+        checkbox.dataset.mi = 'candidate-' + item.instagramId; checkbox.setAttribute('aria-label', 'Selecionar ' + accountName(item));
+        label.append(checkbox, avatar(item));
+        const copy = el('span', 'mi-selection-identity');
+        copy.append(el('strong', '', accountName(item)), el('span', '', text(item.name, 200) || 'Conta profissional'));
+        if (item.connectedAccountId) copy.append(el('small', '', 'Já no painel · renovar acesso'));
+        label.append(copy); choices.append(label); checkboxes.set(item.instagramId, { checkbox, label });
+        listen(checkbox, 'change', () => {
+          if (selectionSaving) return;
+          if (checkbox.checked) selectedCandidates.add(item.instagramId); else selectedCandidates.delete(item.instagramId);
+          updateControls();
+        });
+      }
+      const note = el('p', 'mi-selection-note'); note.append(icon('shield'), document.createTextNode('Somente as contas selecionadas serão adicionadas ou terão o acesso renovado. Elas ficarão disponíveis para a equipe autorizada de Marketing.'));
+      const expiry = el('p', 'mi-selection-expiry');
+      const deadline = el('time', '', SELECTION_TIME.format(new Date(selection.expiresAt))); deadline.dateTime = selection.expiresAt;
+      expiry.append(icon('clock'), document.createTextNode('Confirme a seleção até '), deadline, document.createTextNode(' (horário de Brasília).'));
+      const footer = el('div', 'mi-selection-actions');
+      const cancel = action('Cancelar', null, () => void cancelSelection(), 'mi-button', 'cancel-selection');
+      const confirm = button('Adicionar contas', 'mi-button mi-primary', 'arrow'); confirm.type = 'submit'; confirm.dataset.mi = 'confirm-selection';
+      footer.append(cancel, confirm);
+      function updateControls() {
+        const size = selectedCandidates.size;
+        count.textContent = size + (size === 1 ? ' conta selecionada' : ' contas selecionadas') + ' de ' + selection.items.length;
+        all.querySelector('span').textContent = size === selection.items.length ? 'Limpar seleção' : 'Selecionar todas';
+        all.disabled = selectionSaving;
+        for (const [id, { checkbox, label }] of checkboxes) {
+          checkbox.checked = selectedCandidates.has(id); checkbox.disabled = selectionSaving;
+          label.classList.toggle('is-selected', checkbox.checked);
+        }
+        cancel.disabled = selectionSaving;
+        confirm.disabled = !size || selectionSaving || !manager();
+        confirm.querySelector('span').textContent = selectionSaving ? 'Salvando contas…' : selection.reconnectAccountId ? 'Confirmar reconexão' : size === 1 ? 'Adicionar conta' : 'Adicionar ' + size + ' contas';
+      }
+      listen(form, 'submit', event => { event.preventDefault(); void confirmSelection(); });
+      form.append(tools, choices, note, expiry, footer); panel.append(form); updateControls();
+    } else if (!selectionLoading) {
+      const controls = el('div', 'mi-selection-actions');
+      const back = action('Ver minhas contas', 'grid', () => void cancelSelection(), 'mi-button', 'cancel-selection'); back.disabled = selectionSaving;
+      controls.append(back);
+      if (manager()) {
+        const retry = action(selectionExpired ? 'Conectar novamente' : 'Tentar novamente', selectionExpired ? 'link' : 'refresh',
+          () => selectionExpired ? connect() : loadSelection(), 'mi-button mi-primary', 'retry-selection');
+        retry.disabled = selectionSaving || connecting || selectionExpired && !status?.configured;
+        controls.append(retry);
+      }
+      panel.append(controls);
+    }
+    return panel;
+  }
+
   function renderSetup() {
     const setup = el('section', 'mi-setup');
     const hero = el('div', 'mi-setup-hero');
     const seal = el('span', 'mi-setup-brand'); seal.append(icon('instagram'));
-    hero.append(seal, el('p', 'mi-eyebrow', 'UM NOVO OLHAR PARA O SEU CONTEÚDO'), el('h3', '', 'Sua presença no Instagram, com mais clareza.'), el('p', '', 'Reúna alcance, interações, audiência e desempenho das publicações em um lugar. Seus números aparecem aqui depois da conexão oficial.'));
+    hero.append(seal, el('p', 'mi-eyebrow', 'UM PAINEL PARA CADA PERFIL'), el('h3', '', 'Todas as suas contas. Um só lugar.'), el('p', '', 'Entre com a Meta, escolha os perfis e acompanhe cada conta em um painel próprio. Alcance, interações, audiência e publicações ficam organizados por perfil.'));
     const topics = el('div', 'mi-setup-topics');
     for (const [label, symbol] of [['Resultados do período', 'chart'], ['Público da conta', 'people'], ['Conteúdos em destaque', 'layers']]) {
       const item = el('span'); item.append(icon(symbol), document.createTextNode(label)); topics.append(item);
@@ -416,9 +658,9 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
     guide.append(el('span', 'mi-status-label', status?.configured ? 'PRONTO PARA CONECTAR' : 'VAMOS PREPARAR A INTEGRAÇÃO'), el('h3', '', status?.configured ? 'Escolha as contas que quer acompanhar.' : 'Comece com uma conexão segura.'));
     const steps = el('ol', 'mi-setup-steps');
     const stepData = [
-      ['Configure o app na Meta', 'Um administrador configura o app e o Facebook Login for Business com Unified Login. As credenciais ficam no servidor.'],
-      ['Autorize suas contas profissionais', 'No login oficial, escolha as contas Business ou Creator e os acessos solicitados. Uma autorização pode disponibilizar várias contas.'],
-      ['Explore os dados disponíveis', 'Compare períodos, acompanhe a audiência e abra as prévias dos conteúdos. Métricas limitadas pela Meta ficam identificadas.'],
+      ['Faça login na Meta', 'Use o login oficial para autorizar os perfis profissionais que você administra.'],
+      ['Selecione suas contas', 'Ao voltar para o TRIBUTO, escolha quais contas quer adicionar à central.'],
+      ['Abra o painel de um perfil', 'Consulte as métricas e troque de conta sempre que precisar, sem refazer o login.'],
     ];
     stepData.forEach(([title, description], index) => {
       const row = el('li'); row.append(el('span', 'mi-step-number', String(index + 1)));
@@ -521,14 +763,17 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
     chartObserver?.disconnect(); chartObserver = null;
     stage.replaceChildren();
     stage.id = uid + '-panel';
-    stage.setAttribute('role', 'tabpanel');
-    stage.setAttribute('aria-labelledby', uid + '-tab-' + view);
-    stage.setAttribute('aria-busy', String(!initialized || loading));
+    stage.setAttribute('role', selectedId && !selectionId ? 'tabpanel' : 'region');
+    if (selectedId && !selectionId) { stage.removeAttribute('aria-label'); stage.setAttribute('aria-labelledby', uid + '-tab-' + view); }
+    else { stage.removeAttribute('aria-labelledby'); stage.setAttribute('aria-label', selectionId ? 'Seleção das contas autorizadas' : 'Contas do Instagram'); }
+    stage.setAttribute('aria-busy', String(!initialized || loading || selectionLoading || selectionSaving));
     if (!initialized) { stage.append(renderLoading()); return; }
+    if (selectionId) { stage.append(renderSelection()); return; }
     if (!accounts.length) {
       if (!bootError) stage.append(renderSetup());
       return;
     }
+    if (!selectedId) { stage.append(renderAccounts()); return; }
     if (loading && !dashboard) { stage.append(renderLoading()); return; }
     if (!dashboard) {
       stage.append(empty('Os dados ainda não chegaram', 'Tente carregar novamente. A disponibilidade das métricas depende da autorização e da resposta da Meta.', 'chart'));
@@ -547,7 +792,7 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
   function render() {
     if (disposed) return;
     const focused = rememberFocus();
-    renderToolbar(); renderNotices(); renderTabs(); renderStage();
+    renderNavigation(); renderToolbar(); renderNotices(); renderTabs(); renderStage();
     restoreFocus(focused);
   }
 
@@ -563,18 +808,132 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
     if (disposed || controller.signal.aborted || bootController !== controller) return;
     if (results.some(result => result.status === 'rejected' && authError(result.reason))) return;
     if (results[0].status === 'fulfilled') status = results[0].value || {};
-    if (results[1].status === 'fulfilled') accounts = Array.isArray(results[1].value?.items) ? results[1].value.items.filter(account => typeof account?.id === 'string') : [];
+    if (results[1].status === 'fulfilled') accounts = Array.isArray(results[1].value?.items) ? results[1].value.items.filter(account => UUID.test(account?.id || '')) : [];
     const failure = results.find(result => result.status === 'rejected');
     if (failure) bootError = 'Não foi possível carregar a integração do Instagram. Verifique sua conexão e tente novamente.';
     initialized = true;
-    selectedId = accounts.some(account => account.id === preferredAccount) ? preferredAccount : accounts.some(account => account.id === selectedId) ? selectedId : accounts[0]?.id || '';
+    selectedId = !selectionId && accounts.some(account => account.id === preferredAccount) ? preferredAccount : !selectionId && accounts.some(account => account.id === selectedId) ? selectedId : '';
+    if (preferredAccount && !selectedId && !selectionId && !failure) {
+      notice = { kind: 'warning', message: 'Esta conta não está disponível no painel. Escolha uma das contas conectadas.' };
+      updateLocation({ replace: true });
+    }
     preferredAccount = '';
     render();
-    if (selectedId) await loadDashboard();
+    if (selectionId) await loadSelection();
+    else if (selectedId) await loadDashboard();
+  }
+
+  function clearSelection() {
+    clearTimeout(selectionTimer);
+    selectionController?.abort();
+    selection = null; selectionId = ''; selectedCandidates.clear();
+    selectionLoading = false; selectionSaving = false; selectionError = ''; selectionExpired = false;
+  }
+
+  async function loadSelection() {
+    if (disposed || !selectionId || selectionSaving) return;
+    if (!manager()) {
+      selectionError = 'Você precisa de permissão para gerenciar o Instagram no setor Marketing para adicionar contas.';
+      selectionExpired = true; render(); return;
+    }
+    selectionController?.abort();
+    const controller = new AbortController(); selectionController = controller;
+    const id = selectionId;
+    clearTimeout(selectionTimer);
+    selectionLoading = true; selectionError = ''; selectionExpired = false; selection = null;
+    render();
+    try {
+      const result = await request(API + '/connections/' + encodeURIComponent(id), { signal: controller.signal });
+      if (disposed || controller.signal.aborted || selectionId !== id || selectionController !== controller) return;
+      if (!result || result.id !== id || !Array.isArray(result.items) || !result.items.length || result.items.length > 200
+        || result.items.some(item => typeof item?.instagramId !== 'string' || !INSTAGRAM_ID.test(item.instagramId))
+        || new Set(result.items.map(item => item.instagramId)).size !== result.items.length
+        || !Number.isFinite(Date.parse(result.expiresAt))) throw new Error('Não foi possível validar as contas retornadas. Inicie uma nova conexão.');
+      const remaining = Date.parse(result.expiresAt) - Date.now();
+      if (remaining <= 0) throw { code: 'INSTAGRAM_SELECTION_EXPIRED', status: 404 };
+      selection = result;
+      selectedCandidates = new Set(result.items.length === 1 ? [result.items[0].instagramId] : []);
+      selectionTimer = setTimeout(() => {
+        if (disposed || selectionId !== id || selectionSaving) return;
+        selectionExpired = true;
+        selectionError = 'O tempo para selecionar as contas terminou. Conecte novamente para continuar.';
+        render();
+      }, Math.min(remaining, 2_147_483_647));
+    } catch (problem) {
+      if (disposed || controller.signal.aborted || selectionId !== id || selectionController !== controller) return;
+      if (!authError(problem)) selectionError = selectionMessage(problem);
+    } finally {
+      if (!disposed && !controller.signal.aborted && selectionId === id && selectionController === controller) {
+        selectionLoading = false; render();
+      }
+    }
+  }
+
+  async function confirmSelection() {
+    if (disposed || !manager() || selectionSaving || selectionExpired || !selection || !selectedCandidates.size) return;
+    const id = selectionId;
+    const reconnecting = Boolean(selection.reconnectAccountId);
+    const instagramIds = selection.items.filter(item => selectedCandidates.has(item.instagramId)).map(item => item.instagramId);
+    if (!instagramIds.length) return;
+    selectionMutationController?.abort();
+    const controller = new AbortController(); selectionMutationController = controller;
+    selectionSaving = true; selectionError = ''; render();
+    try {
+      const result = await request(API + '/connections/' + encodeURIComponent(id), { method: 'POST', body: { instagramIds }, signal: controller.signal });
+      if (disposed || controller.signal.aborted || selectionId !== id) return;
+      if (!UUID.test(result?.accountId || '') || !Array.isArray(result.accounts) || !result.accounts.length
+        || result.accounts.some(account => !UUID.test(account?.id || '')) || !result.accounts.some(account => account.id === result.accountId)) {
+        throw new Error('Não foi possível confirmar o resultado. Confira a central de contas antes de iniciar outra conexão.');
+      }
+      const saved = new Map(accounts.map(account => [account.id, account]));
+      for (const account of result.accounts) saved.set(account.id, account);
+      accounts = [...saved.values()].sort((a, b) => accountName(a).localeCompare(accountName(b), 'pt-BR'));
+      clearSelection(); clearAccountData(); selectedId = result.accountId; preferredAccount = result.accountId; view = 'overview';
+      notice = { kind: 'success', message: reconnecting ? 'Acesso renovado. Buscando os dados atualizados da conta.'
+        : result.accounts.length === 1 ? 'Conexão concluída. O painel da conta está pronto para receber os dados.' : 'Conexão de ' + result.accounts.length + ' contas concluída. Use Todas as contas para alternar entre os painéis.' };
+      updateLocation({ accountId: selectedId, replace: true }); render();
+      await bootstrap();
+    } catch (problem) {
+      if (disposed || controller.signal.aborted || selectionId !== id) return;
+      if (!authError(problem)) selectionError = selectionMessage(problem);
+    } finally {
+      if (!disposed && !controller.signal.aborted && selectionId === id) {
+        selectionSaving = false;
+        if (!selectionExpired && Date.parse(selection?.expiresAt) <= Date.now()) {
+          selectionExpired = true;
+          selectionError = 'O tempo para selecionar as contas terminou. Confira suas contas ou conecte novamente para continuar.';
+        }
+        render();
+      }
+    }
+  }
+
+  async function cancelSelection() {
+    if (disposed || selectionSaving || !selectionId) return;
+    const id = selectionId;
+    selectionController?.abort(); selectionLoading = false;
+    selectionMutationController?.abort();
+    const controller = new AbortController(); selectionMutationController = controller;
+    selectionSaving = true; selectionError = ''; render();
+    try {
+      if (manager()) {
+        try { await request(API + '/connections/' + encodeURIComponent(id), { method: 'DELETE', signal: controller.signal }); }
+        catch (problem) { if (problem?.status !== 404 && errorCode(problem) !== 'selection_expired') throw problem; }
+      }
+      if (disposed || controller.signal.aborted || selectionId !== id) return;
+      clearSelection(); selectedId = ''; clearAccountData(); updateLocation({ replace: true });
+      notice = { kind: 'info', message: 'Seleção encerrada. As conexões já existentes continuam disponíveis.' };
+      render(); await bootstrap();
+    } catch (problem) {
+      if (disposed || controller.signal.aborted || selectionId !== id) return;
+      if (!authError(problem)) selectionError = text(problem?.message, 280) || 'Não foi possível cancelar a seleção. Tente novamente.';
+    } finally {
+      if (!disposed && !controller.signal.aborted && selectionId === id) { selectionSaving = false; render(); }
+    }
   }
 
   async function loadDashboard(force = false) {
-    if (disposed || !selectedId || force && (!manager() || !status?.configured)) return;
+    if (disposed || !selectedId || selectionId || force && (!manager() || !status?.configured)) return;
     dataController?.abort();
     const controller = new AbortController(); dataController = controller;
     const current = key(), ticket = ++sequence;
@@ -627,8 +986,7 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
     }
   }
 
-  function confirmDisconnect() {
-    const account = currentAccount();
+  function confirmDisconnect(account = currentAccount()) {
     if (!manager() || !account || disposed) return;
     dialogOpener = document.activeElement;
     confirmation.replaceChildren();
@@ -648,11 +1006,10 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
       try {
         await request(API + '/accounts/' + encodeURIComponent(account.id), { method: 'DELETE', signal: removeController.signal });
         if (disposed || removeController.signal.aborted) return;
-        dataController?.abort(); sequence++;
         accounts = accounts.filter(item => item.id !== account.id);
-        selectedId = accounts[0]?.id || ''; dashboard = null; loading = false; syncing = false; error = '';
+        if (selectedId === account.id) { clearAccountData(); selectedId = ''; updateLocation({ replace: true }); }
         notice = { kind: 'success', message: accountName(account) + ' foi desconectada do painel.' };
-        removing = false; confirmation.close(); render(); if (selectedId) void loadDashboard();
+        removing = false; confirmation.close(); render();
       } catch (problem) {
         if (disposed || removeController.signal.aborted) return;
         if (!authError(problem)) feedback.textContent = text(problem?.message, 280) || 'Não foi possível desconectar esta conta.';
@@ -1115,6 +1472,17 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
     const rect = dialog.getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
   });
+  listen(window, 'popstate', () => {
+    if (disposed) return;
+    const url = new URL(window.location.href);
+    if (url.pathname !== '/setor/marketing' || url.searchParams.get('painel') !== 'instagram') return;
+    const targetSelection = UUID.test(url.searchParams.get('conexao') || '') ? url.searchParams.get('conexao').toLowerCase() : '';
+    const targetAccount = UUID.test(url.searchParams.get('conta') || '') ? url.searchParams.get('conta').toLowerCase() : '';
+    if (targetSelection === selectionId && targetAccount === selectedId) return;
+    selectionMutationController?.abort(); clearSelection(); clearAccountData();
+    selectionId = targetSelection; selectedId = ''; preferredAccount = targetAccount;
+    void bootstrap();
+  });
   render();
   void bootstrap();
   return {
@@ -1122,6 +1490,7 @@ export function mountMarketingInstagram(root, { request, canManage = false, onAu
       if (disposed) return;
       disposed = true; sequence++; modalSequence++;
       bootController?.abort(); dataController?.abort(); connectController?.abort(); removeController?.abort();
+      selectionController?.abort(); selectionMutationController?.abort(); clearTimeout(selectionTimer);
       chartObserver?.disconnect();
       events.abort();
       for (const video of preview.querySelectorAll('video')) video.pause();

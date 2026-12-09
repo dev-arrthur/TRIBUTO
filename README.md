@@ -42,7 +42,7 @@ Confira a cota do MySQL no hPanel. O consumo varia com a quantidade de notas, ev
 
 ## Implantação
 
-O módulo **Marketing → Configurações → Instagram** conecta várias contas profissionais pela API da Meta e exibe métricas, conteúdos e audiência. Para ativá-lo, crie o aplicativo com **Unified Login** e configure as credenciais na hospedagem seguindo [Instagram no Marketing](docs/INSTAGRAM_MARKETING.md). Sem essa configuração, o painel apresenta as etapas de ativação.
+O módulo **Marketing → Configurações → Instagram** reúne várias contas profissionais em uma central, permite selecionar os perfis após o login oficial da Meta e abre um painel de métricas, conteúdos e audiência para cada conta. Para ativá-lo, crie o aplicativo com **Unified Login** e configure as credenciais na hospedagem seguindo [Instagram no Marketing](docs/INSTAGRAM_MARKETING.md). As mesmas credenciais atendem todos os perfis. Sem essa configuração, o painel apresenta as etapas de ativação.
 
 1. Crie um banco **MySQL** e usuário restrito no hPanel; configure as variáveis de ambiente secretas em [docs/HOSTINGER.md](docs/HOSTINGER.md).
 2. Importe este repositório privado em **Hostinger Web Apps**, com Node.js e `src/api/main.mjs` como arquivo de entrada. O painel ocupa a raiz do domínio e a API fica em `/v1/`.

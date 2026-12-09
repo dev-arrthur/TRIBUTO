@@ -4,6 +4,8 @@ import { canPerform } from '../platform/policy.mjs';
 const BASE = '/marketing/instagram';
 const UUID = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const ACCOUNT = /^\/accounts\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})(?:\/(dashboard|sync))?$/i;
+const CONNECTION = /^\/connections\/([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i;
+const INSTAGRAM_ID = /^\d{1,64}$/;
 const CALLBACK_ERRORS = Object.freeze({
   INSTAGRAM_ACCESS_DENIED: 'access_denied', INSTAGRAM_INVALID_STATE: 'invalid_state',
   INSTAGRAM_SESSION_EXPIRED: 'session_expired', INSTAGRAM_CONNECTION_CHANGED: 'account_mismatch',
@@ -43,8 +45,8 @@ export function createMarketingInstagramRouter(service) {
           const repeated = ['state', 'code', 'error'].some(key => params.getAll(key).length > 1);
           const result = await service.completeConnection({ user, session, state: params.get('state'),
             code: repeated ? '' : params.get('code'), denied: Boolean(params.get('error')), canManage: canRead && canManage });
-          if (!UUID.test(result?.accountId || '')) throw new Error('Invalid result');
-          return redirect(res, { instagram: 'connected', conta: result.accountId });
+          if (!UUID.test(result?.selectionId || '')) throw new Error('Invalid result');
+          return redirect(res, { instagram: 'select', conexao: result.selectionId });
         } catch (error) {
           return redirect(res, { instagram: 'error', erro: CALLBACK_ERRORS[error?.code] || 'connection_failed' });
         }
@@ -64,6 +66,19 @@ export function createMarketingInstagramRouter(service) {
           }));
         }
         if (!canManage) throw new ApiError(403, 'INSTAGRAM_FORBIDDEN', 'Sem permissão para gerenciar contas do Instagram.');
+        const connection = CONNECTION.exec(path);
+        if (connection) {
+          const context = { id: connection[1].toLowerCase(), user, session };
+          if (req.method === 'GET') return send(res, 200, await service.pendingConnection(context));
+          if (req.method === 'POST') {
+            const input = inputFields(await readBody(req, 16_384), ['instagramIds']);
+            if (!Array.isArray(input.instagramIds) || !input.instagramIds.length || input.instagramIds.length > 200
+              || input.instagramIds.some(id => typeof id !== 'string' || !INSTAGRAM_ID.test(id))
+              || new Set(input.instagramIds).size !== input.instagramIds.length) invalidInput();
+            return send(res, 200, await service.confirmConnection({ ...context, instagramIds: input.instagramIds }));
+          }
+          if (req.method === 'DELETE') return send(res, 200, await service.cancelConnection(context));
+        }
         if (path === '/connect' && req.method === 'POST') {
           const input = inputFields(await readBody(req, 4096), ['accountId']);
           if (input.accountId != null && (typeof input.accountId !== 'string' || !UUID.test(input.accountId))) invalidInput();

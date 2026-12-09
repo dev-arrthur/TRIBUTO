@@ -95,6 +95,8 @@ O painel em **Marketing → Configurações → Instagram** utiliza o **Unified 
 
 A URL de retorno termina em `/v1/platform/marketing/instagram/oauth/callback` e precisa coincidir exatamente com a cadastrada na Meta. Publique/reinicie o processo após salvar as variáveis. Sem as credenciais, a aplicação permanece disponível e o módulo mostra as etapas de configuração. Consulte [Instagram no Marketing](INSTAGRAM_MARKETING.md) para criar o aplicativo, liberar as permissões e conectar várias contas.
 
+A central de contas usa as mesmas variáveis e o mesmo aplicativo Meta para todos os perfis. A atualização cria automaticamente a tabela de seleções temporárias `platform_marketing_instagram_connections`; preserve o banco e a chave de criptografia existentes. Após o login na Meta, confirme os perfis no TRIBUTO e abra o painel da conta desejada. Para o teste em desenvolvimento, o convite de Instagram Tester precisa estar aceito; o uso por clientes externos depende da revisão e publicação do aplicativo na Meta.
+
 ## Ativar o coletor das 22h
 
 1. Mantenha o Web App com o processo Node ativo continuamente e reinício em caso de falha. O coletor inicia junto com `src/api/main.mjs` e usa o fuso `America/Sao_Paulo`. A fila roda dentro do processo. O navegador da equipe pode estar fechado às 22h.

@@ -26,7 +26,7 @@ const snapshot = (range, account = profile()) => ({ provider: 'instagram', apiVe
   content: [], contentMeta: { limit: 12, hasMore: false, period: 'lifetime' }, warnings: [], partial: false });
 
 class MemoryStore {
-  states = new Map(); accounts = new Map(); caches = new Map();
+  states = new Map(); accounts = new Map(); caches = new Map(); pending = new Map();
   async createOAuthState(record) { this.states.set(record.stateHash, copy(record)); }
   async consumeOAuthState({ stateHash, userId, sessionHash, now }) {
     const state = this.states.get(stateHash);
@@ -36,7 +36,43 @@ class MemoryStore {
   }
   async listAccounts() { return [...this.accounts.values()].filter(account => account.status !== 'disconnected').map(copy); }
   async getAccount(id) { return copy(this.accounts.get(id) || null); }
-  async saveConnections({ accounts, clientBusinessId, configId, issuedAt, expiresAt, actorId, flow }) {
+  async createPendingConnection(record) {
+    for (const [id, item] of this.pending) if (Date.parse(item.expiresAt) <= record.createdAt.getTime()) this.pending.delete(id);
+    const sameSession = [...this.pending.values()].filter(item => item.userId === record.userId && item.sessionHash === record.sessionHash)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    for (const old of sameSession.slice(4)) this.pending.delete(old.id);
+    this.pending.set(record.id, { ...copy(record), tokenIssuedAt: record.tokenIssuedAt.toISOString(),
+      tokenExpiresAt: record.tokenExpiresAt?.toISOString() || null, createdAt: record.createdAt.toISOString(), expiresAt: record.expiresAt.toISOString() });
+  }
+  async getPendingConnection({ id, userId, sessionHash, now }) {
+    const item = this.pending.get(id);
+    if (!item || item.userId !== userId || item.sessionHash !== sessionHash) return null;
+    if (Date.parse(item.expiresAt) <= now.getTime()) { this.pending.delete(id); return null; }
+    return copy(item);
+  }
+  async discardPendingConnection(input) {
+    if (!await this.getPendingConnection(input)) return false;
+    return this.pending.delete(input.id);
+  }
+  async confirmPendingConnection({ id, userId, sessionHash, now, instagramIds, actorId, configId }) {
+    const item = this.pending.get(id);
+    if (!item || item.userId !== userId || item.sessionHash !== sessionHash || Date.parse(item.expiresAt) <= now.getTime()) {
+      throw new ApiError(404, 'INSTAGRAM_SELECTION_EXPIRED', 'expired');
+    }
+    if (item.configId !== configId) throw new ApiError(409, 'INSTAGRAM_CONNECTION_CHANGED', 'changed');
+    if (item.tokenExpiresAt && Date.parse(item.tokenExpiresAt) <= now.getTime()) throw new ApiError(409, 'INSTAGRAM_AUTH_EXPIRED', 'expired');
+    const selected = item.accounts.filter(account => instagramIds.includes(account.instagramId));
+    if (!selected.length || new Set(instagramIds).size !== instagramIds.length || selected.length !== instagramIds.length) {
+      throw new ApiError(400, 'INSTAGRAM_INVALID_SELECTION', 'selection');
+    }
+    this.pending.delete(id);
+    try {
+      return await this.saveConnections({ accounts: selected, clientBusinessId: item.clientBusinessId, configId,
+        issuedAt: new Date(item.tokenIssuedAt), expiresAt: item.tokenExpiresAt ? new Date(item.tokenExpiresAt) : null,
+        savedAt: now, actorId, flow: item.flow });
+    } catch (error) { this.pending.set(id, item); throw error; }
+  }
+  async saveConnections({ accounts, clientBusinessId, configId, issuedAt, expiresAt, actorId, flow, savedAt = issuedAt }) {
     const staged = new Map([...this.accounts].map(([id, account]) => [id, copy(account)]));
     const target = flow.reconnectAccountId && staged.get(flow.reconnectAccountId);
     if (flow.reconnectAccountId && (!target || target.credentialVersion !== flow.reconnectVersion
@@ -46,8 +82,8 @@ class MemoryStore {
       const existing = [...staged.values()].find(account => account.instagramId === item.instagramId);
       if (existing && Date.parse(existing.credentialUpdatedAt) >= Date.parse(flow.createdAt)) throw new ApiError(409, 'INSTAGRAM_CONNECTION_CHANGED', 'changed');
       const account = { ...copy(item), id: existing?.id || randomUUID(), clientBusinessId, configId,
-        credentialVersion: randomUUID(), credentialUpdatedAt: issuedAt.toISOString(), status: 'connected',
-        connectedAt: issuedAt.toISOString(), tokenIssuedAt: issuedAt.toISOString(), tokenExpiresAt: expiresAt?.toISOString() || null,
+        credentialVersion: randomUUID(), credentialUpdatedAt: savedAt.toISOString(), status: 'connected',
+        connectedAt: savedAt.toISOString(), tokenIssuedAt: issuedAt.toISOString(), tokenExpiresAt: expiresAt?.toISOString() || null,
         connectedBy: actorId, lastSyncedAt: null, lastErrorCode: null, cooldownUntil: null };
       staged.set(account.id, account); saved.push(copy(account));
     }
@@ -117,7 +153,12 @@ function fixture({ env = ENV, store = new MemoryStore(), profiles = [profile()],
   const context = { user, session };
   return { store, service, client, calls, context, config, advance(ms) { time += ms; }, now: () => new Date(time),
     async begin(options = {}) { const result = await service.beginConnection({ ...context, ...options }); return new URL(result.authorizationUrl).searchParams.get('state'); },
-    async connect(options = {}) { const state = await this.begin(options); this.advance(1); return service.completeConnection({ ...context, state, code: 'authorization-code', canManage: true }); },
+    async stage(options = {}) { const state = await this.begin(options); this.advance(1); return service.completeConnection({ ...context, state, code: 'authorization-code', canManage: true }); },
+    async connect(options = {}) {
+      const { selectionId } = await this.stage(options);
+      const pending = await service.pendingConnection({ ...context, id: selectionId });
+      return service.confirmConnection({ ...context, id: selectionId, instagramIds: pending.items.map(account => account.instagramId) });
+    },
   };
 }
 
@@ -174,9 +215,14 @@ test('OAuth state is unpredictable, hashed, bound to both session and user and c
   assert.equal(f.calls.exchange, 0);
   f.advance(1);
   const result = await f.service.completeConnection({ ...f.context, state, code: 'code', canManage: true });
-  assert.equal(result.accounts.length, 2); assert.equal((await f.service.listAccounts()).length, 2);
+  assert.equal(result.accountCount, 2); assert.equal((await f.service.listAccounts()).length, 0);
+  const selection = await f.service.pendingConnection({ ...f.context, id: result.selectionId });
+  const connected = await f.service.confirmConnection({ ...f.context, id: result.selectionId,
+    instagramIds: selection.items.map(account => account.instagramId) });
+  assert.equal(connected.accounts.length, 2); assert.equal((await f.service.listAccounts()).length, 2);
   assert.equal(f.calls.exchange, 1);
-  assert.ok(!JSON.stringify(result).includes(TOKEN)); assert.ok(!JSON.stringify(result).includes('credentialVersion'));
+  assert.ok(!JSON.stringify([result, selection, connected]).includes(TOKEN));
+  assert.ok(!JSON.stringify([result, selection, connected]).includes('credentialVersion'));
   for (const account of f.store.accounts.values()) {
     assert.notEqual(account.tokenCiphertext, TOKEN); assert.equal(account.clientBusinessId, '12345');
     assert.equal(account.configId, ENV.INSTAGRAM_CONFIG_ID); assert.equal(account.tokenExpiresAt, null);
@@ -192,6 +238,122 @@ test('OAuth denial, expiry and revoked management permission consume state befor
     await assert.rejects(f.service.completeConnection({ ...f.context, state, code: 'code', denied: scenario === 'denied', canManage: scenario !== 'permission' }),
       { code: { denied: 'INSTAGRAM_ACCESS_DENIED', expired: 'INSTAGRAM_INVALID_STATE', permission: 'INSTAGRAM_PERMISSION_DENIED' }[scenario] });
     assert.equal(f.store.states.size, 0); assert.equal(f.calls.exchange, 0);
+  }
+});
+
+test('Authorized profiles remain encrypted and private until an explicit subset is selected', async () => {
+  const f = fixture({ profiles: [profile(), profile('178414000000002', 'second')] });
+  const { selectionId, accountCount } = await f.stage();
+  assert.equal(accountCount, 2); assert.equal(f.store.accounts.size, 0); assert.equal(f.calls.dashboards, 0);
+  assert.equal(f.store.pending.size, 1);
+  const raw = f.store.pending.get(selectionId);
+  assert.ok(raw.accounts.every(account => account.tokenCiphertext !== TOKEN));
+  assert.ok(!JSON.stringify(raw).includes(TOKEN));
+  const pending = await f.service.pendingConnection({ ...f.context, id: selectionId });
+  assert.equal(pending.items.length, 2); assert.equal(pending.reconnectAccountId, null);
+  for (const hidden of ['tokenCiphertext', 'clientBusinessId', 'sessionHash', 'configId', SECRET, TOKEN]) {
+    assert.ok(!JSON.stringify(pending).includes(hidden));
+  }
+  const connected = await f.service.confirmConnection({ ...f.context, id: selectionId, instagramIds: ['178414000000002'] });
+  assert.deepEqual(connected.accounts.map(account => account.instagramId), ['178414000000002']);
+  assert.equal(f.store.pending.size, 0); assert.equal(f.store.accounts.size, 1);
+  assert.equal(f.calls.dashboards, 0);
+  const dashboard = await f.service.dashboard(connected.accountId);
+  assert.equal(dashboard.account.instagramId, '178414000000002'); assert.equal(f.calls.dashboards, 1);
+});
+
+test('Pending selections are bound to the authenticated user and exact session without consuming a foreign selection', async () => {
+  const f = fixture(); const { selectionId } = await f.stage();
+  const foreignUser = { ...f.context.user, _id: randomUUID() };
+  const contexts = [
+    { ...f.context, session: { ...f.context.session, _id: digest('another-session') } },
+    { user: foreignUser, session: { ...f.context.session, _id: digest('another-user-session'), userId: foreignUser._id } },
+  ];
+  for (const context of contexts) {
+    for (const method of ['pendingConnection', 'confirmConnection', 'cancelConnection']) {
+      await assert.rejects(f.service[method]({ ...context, id: selectionId, instagramIds: [profile().instagramId] }), { code: 'INSTAGRAM_SELECTION_EXPIRED' });
+      assert.equal(f.store.pending.size, 1); assert.equal(f.store.accounts.size, 0);
+    }
+  }
+  const pending = await f.service.pendingConnection({ ...f.context, id: selectionId });
+  assert.equal(pending.items.length, 1);
+  assert.equal((await f.service.confirmConnection({ ...f.context, id: selectionId, instagramIds: [profile().instagramId] })).accounts.length, 1);
+});
+
+test('Invalid account selections never import profiles and can be corrected before expiry', async () => {
+  const f = fixture(); const { selectionId } = await f.stage();
+  for (const instagramIds of [undefined, null, [], '123', [123], [''], ['../1'], [profile().instagramId, profile().instagramId],
+    ['999'], [profile().instagramId, '999'], Array.from({ length: 201 }, (_, i) => String(i))]) {
+    await assert.rejects(f.service.confirmConnection({ ...f.context, id: selectionId, instagramIds }), { code: 'INSTAGRAM_INVALID_SELECTION' });
+    assert.equal(f.store.accounts.size, 0); assert.equal(f.store.pending.size, 1);
+  }
+  const connected = await f.service.confirmConnection({ ...f.context, id: selectionId, instagramIds: [profile().instagramId] });
+  assert.equal(connected.accounts.length, 1);
+});
+
+test('Selections expire at ten minutes, are single-use, and cancellation retains no pending credentials', async () => {
+  const f = fixture(); const staged = await f.stage(); f.advance(600_000);
+  await assert.rejects(f.service.pendingConnection({ ...f.context, id: staged.selectionId }), { code: 'INSTAGRAM_SELECTION_EXPIRED' });
+  assert.equal(f.store.pending.size, 0); assert.equal(f.store.accounts.size, 0);
+  const cancelled = await f.stage();
+  assert.deepEqual(await f.service.cancelConnection({ ...f.context, id: cancelled.selectionId }), { cancelled: true });
+  await assert.rejects(f.service.confirmConnection({ ...f.context, id: cancelled.selectionId, instagramIds: [profile().instagramId] }), { code: 'INSTAGRAM_SELECTION_EXPIRED' });
+  const selected = await f.stage();
+  const input = { ...f.context, id: selected.selectionId, instagramIds: [profile().instagramId] };
+  const results = await Promise.allSettled([f.service.confirmConnection(input), f.service.confirmConnection(input)]);
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(results.find(result => result.status === 'rejected').reason.code, 'INSTAGRAM_SELECTION_EXPIRED');
+  assert.equal(f.store.accounts.size, 1); assert.equal(f.store.pending.size, 0);
+});
+
+test('Changed configuration or encryption key and expired credentials cannot publish a pending selection', async () => {
+  const f = fixture(); const { selectionId } = await f.stage();
+  const otherConfig = createInstagramService({ store: f.store, config: { ...f.config, configId: '222' }, client: f.client, now: f.now });
+  for (const method of ['pendingConnection', 'confirmConnection']) {
+    await assert.rejects(otherConfig[method]({ ...f.context, id: selectionId, instagramIds: [profile().instagramId] }), { code: 'INSTAGRAM_CONNECTION_CHANGED' });
+  }
+  const otherKey = createInstagramService({ store: f.store, config: { ...f.config, encryptionKey: Buffer.alloc(32, 9) }, client: f.client, now: f.now });
+  await assert.rejects(otherKey.confirmConnection({ ...f.context, id: selectionId, instagramIds: [profile().instagramId] }), { code: 'INSTAGRAM_RECONNECT_REQUIRED' });
+  assert.equal(f.store.accounts.size, 0);
+  const expired = fixture({ overrideClient: { async exchangeCode() { return { accessToken: TOKEN, expiresIn: 1 }; } } });
+  const selected = await expired.stage(); expired.advance(1000);
+  await assert.rejects(expired.service.confirmConnection({ ...expired.context, id: selected.selectionId, instagramIds: [profile().instagramId] }), { code: 'INSTAGRAM_AUTH_EXPIRED' });
+  assert.equal(expired.store.accounts.size, 0);
+});
+
+test('Reconnection offers only its original account and preserves other authorized profiles', async () => {
+  const f = fixture({ profiles: [profile(), profile('178414000000002', 'second')] });
+  const connected = await f.connect(); f.advance(1);
+  const target = connected.accounts.find(account => account.instagramId === profile().instagramId);
+  const other = connected.accounts.find(account => account.id !== target.id);
+  const otherVersion = f.store.accounts.get(other.id).credentialVersion;
+  const { selectionId, accountCount } = await f.stage({ accountId: target.id });
+  assert.equal(accountCount, 1);
+  const pending = await f.service.pendingConnection({ ...f.context, id: selectionId });
+  assert.equal(pending.reconnectAccountId, target.id);
+  assert.equal(pending.items[0].connectedAccountId, target.id);
+  assert.deepEqual(pending.items.map(account => account.instagramId), [target.instagramId]);
+  await assert.rejects(f.service.confirmConnection({ ...f.context, id: selectionId, instagramIds: [other.instagramId] }), { code: 'INSTAGRAM_INVALID_SELECTION' });
+  const renewed = await f.service.confirmConnection({ ...f.context, id: selectionId, instagramIds: [target.instagramId] });
+  assert.equal(renewed.accountId, target.id); assert.equal(renewed.accounts.length, 1);
+  assert.equal(f.store.accounts.get(other.id).credentialVersion, otherVersion);
+});
+
+test('An authorization begun before a later confirmation cannot replace its credentials', async () => {
+  const f = fixture(); const first = await f.stage(); f.advance(1);
+  const second = await f.stage(); f.advance(1);
+  const connected = await f.service.confirmConnection({ ...f.context, id: first.selectionId, instagramIds: [profile().instagramId] });
+  const version = f.store.accounts.get(connected.accountId).credentialVersion;
+  await assert.rejects(f.service.confirmConnection({ ...f.context, id: second.selectionId, instagramIds: [profile().instagramId] }), { code: 'INSTAGRAM_CONNECTION_CHANGED' });
+  assert.equal(f.store.accounts.get(connected.accountId).credentialVersion, version);
+  assert.equal(f.store.accounts.get(connected.accountId).credentialUpdatedAt, f.now().toISOString());
+});
+
+test('Provider credentials echoed into a profile are rejected before staging or public display', async () => {
+  for (const value of [TOKEN, SECRET]) {
+    const f = fixture({ profiles: [{ ...profile(), name: value }] });
+    await assert.rejects(f.stage(), error => error.code === 'INSTAGRAM_INVALID_RESPONSE' && !error.message.includes(value));
+    assert.equal(f.store.pending.size, 0); assert.equal(f.store.accounts.size, 0);
   }
 });
 
@@ -303,7 +465,8 @@ test('Reconnect must authorize its original account and pending authorization ca
   assert.equal(f.store.accounts.size, 1);
   f.client.getConnections = async () => ({ clientBusinessId: '12345', accounts: [profile()], hasMore: false });
   const state = await f.begin(); await f.service.disconnect(accountId, f.context.user);
-  await assert.rejects(f.service.completeConnection({ ...f.context, state, code: 'code', canManage: true }), { code: 'INSTAGRAM_CONNECTION_CHANGED' });
+  const pending = await f.service.completeConnection({ ...f.context, state, code: 'code', canManage: true });
+  await assert.rejects(f.service.confirmConnection({ ...f.context, id: pending.selectionId, instagramIds: [profile().instagramId] }), { code: 'INSTAGRAM_CONNECTION_CHANGED' });
   assert.equal(f.store.accounts.get(accountId).status, 'disconnected');
 });
 
@@ -323,8 +486,25 @@ test('Routes enforce read/manage permissions, hide setup from non-admins and use
   assert.equal((await call('/connect', { method: 'POST', input: { redirectUri: 'https://attacker.example' } })).status, 400);
   const state = await f.begin(); f.advance(1);
   const result = await call('/oauth/callback', { url: '/oauth/callback?' + new URLSearchParams({ state, code: 'code' }) });
-  assert.equal(result.status, 302); assert.match(result.headers.location, /^\/setor\/marketing\?painel=instagram&instagram=connected&conta=[a-f\d-]{36}$/);
+  assert.equal(result.status, 302); assert.match(result.headers.location, /^\/setor\/marketing\?painel=instagram&instagram=select&conexao=[a-f\d-]{36}$/);
   assert.equal(result.headers['referrer-policy'], 'no-referrer');
+  const selectionId = new URL(result.headers.location, 'https://maximum.example').searchParams.get('conexao');
+  assert.equal(f.store.accounts.size, 0);
+  for (const method of ['GET', 'POST', 'DELETE']) {
+    assert.equal((await call('/connections/' + selectionId, { method, user: readUser })).status, 403);
+  }
+  const pending = await call('/connections/' + selectionId);
+  assert.equal(pending.status, 200); assert.equal(pending.payload.items.length, 1);
+  assert.ok(!JSON.stringify(pending.payload).includes('tokenCiphertext'));
+  for (const input of [{}, { instagramIds: [] }, { instagramIds: [123] }, { instagramIds: ['../123'] },
+    { instagramIds: [profile().instagramId, profile().instagramId] }, { instagramIds: ['1'], configId: 'forged' },
+    { instagramIds: Array.from({ length: 201 }, (_, i) => String(i)) }]) {
+    assert.equal((await call('/connections/' + selectionId, { method: 'POST', input })).status, 400);
+  }
+  assert.equal((await call('/connections/' + selectionId, { method: 'POST', input: { instagramIds: ['999'] } })).status, 400);
+  const selected = await call('/connections/' + selectionId, { method: 'POST', input: { instagramIds: [profile().instagramId] } });
+  assert.equal(selected.status, 200); assert.equal(selected.payload.accounts.length, 1);
+  assert.equal((await call('/connections/' + selectionId)).status, 404);
   const deniedState = await f.begin();
   const denied = await call('/oauth/callback', { url: '/oauth/callback?' + new URLSearchParams({ state: deniedState, error: TOKEN, error_description: SECRET }) });
   assert.equal(denied.headers.location, '/setor/marketing?painel=instagram&instagram=error&erro=access_denied');
@@ -387,7 +567,7 @@ test('MySQL rejects same-millisecond stale OAuth and enforces total connected-ac
   await assert.rejects(store.saveConnections(input), { code: 'INSTAGRAM_ACCOUNT_LIMIT' });
 });
 
-test('Real Unified Login client connects every assigned professional account through the service and enforces partial-rate cooldown', async () => {
+test('Real Unified Login client offers assigned profiles, imports the explicit selection and enforces partial-rate cooldown', async () => {
   const f = fixture(); const requests = []; let mode = 'ok';
   const rawProfile = { id: '111', username: 'maximum', name: 'Maximum', followers_count: 300,
     follows_count: 10, media_count: 20, profile_picture_url: 'https://scontent.cdninstagram.com/a.jpg' };
@@ -423,8 +603,12 @@ test('Real Unified Login client connects every assigned professional account thr
   const authorization = new URL(start.authorizationUrl);
   assert.equal(authorization.searchParams.get('config_id'), ENV.INSTAGRAM_CONFIG_ID);
   f.advance(1);
-  const connected = await service.completeConnection({ ...f.context, state: authorization.searchParams.get('state'), code: 'valid-code', canManage: true });
-  assert.equal(connected.accounts.length, 2);
+  const staged = await service.completeConnection({ ...f.context, state: authorization.searchParams.get('state'), code: 'valid-code', canManage: true });
+  assert.equal(staged.accountCount, 2); assert.equal(f.store.accounts.size, 0);
+  const candidates = await service.pendingConnection({ ...f.context, id: staged.selectionId });
+  assert.equal(candidates.items.length, 2);
+  const connected = await service.confirmConnection({ ...f.context, id: staged.selectionId, instagramIds: ['111'] });
+  assert.equal(connected.accounts.length, 1);
   assert.ok(connected.accounts.every(account => account.accountType === 'PROFESSIONAL'));
   assert.ok([...f.store.accounts.values()].every(account => account.clientBusinessId === '999' && account.tokenCiphertext !== TOKEN));
   assert.ok(!JSON.stringify(connected).includes(TOKEN));
@@ -463,6 +647,37 @@ test('Mismatched provider account/range cannot be committed as another account d
   assert.equal(f.store.caches.size, 0);
 });
 
+test('Malformed or misassociated cached dashboards are discarded before displaying the selected account', async () => {
+  const corruptions = [
+    cached => { cached.payload.account.instagramId = '999'; cached.payload.content = [{ caption: 'Another profile content' }]; },
+    cached => { cached.payload.range.since = '2026-11-30'; },
+    cached => { cached.payload.provider = 'untrusted'; },
+    cached => { cached.payload = []; },
+    cached => { cached.payload.metrics = []; },
+    cached => { cached.payload.content = {}; },
+    cached => { cached.fetchedAt = 'invalid-date'; },
+    cached => { cached.payload.account.biography = SECRET; },
+  ];
+  for (const corrupt of corruptions) {
+    const f = fixture(); const { accountId } = await f.connect();
+    await f.service.dashboard(accountId); f.advance(60_001);
+    corrupt([...f.store.caches.values()][0]);
+    const result = await f.service.dashboard(accountId);
+    assert.equal(f.calls.dashboards, 2); assert.equal(result.cache.hit, false);
+    assert.equal(result.account.instagramId, profile().instagramId);
+    assert.deepEqual(result.content, []); assert.ok(!JSON.stringify(result).includes(SECRET));
+  }
+});
+
+test('A revoked account never falls back to cached data belonging to another profile', async () => {
+  const f = fixture(); const { accountId } = await f.connect();
+  await f.service.dashboard(accountId);
+  [...f.store.caches.values()][0].payload.account.instagramId = '999';
+  Object.assign(f.store.accounts.get(accountId), { status: 'reauthorization_required', lastErrorCode: 'auth_expired', tokenCiphertext: null });
+  await assert.rejects(f.service.dashboard(accountId), { code: 'INSTAGRAM_AUTH_EXPIRED' });
+  assert.equal(f.calls.dashboards, 1);
+});
+
 test('MySQL initialization and connection insert use parameterized statements with encrypted credentials only', async () => {
   const calls = []; const audits = [];
   const connection = { async query(sql) { calls.push({ sql }); }, async execute(sql, args = []) {
@@ -471,7 +686,7 @@ test('MySQL initialization and connection insert use parameterized statements wi
   } };
   const store = new MarketingInstagramStore({ pool: connection, transaction: callback => callback(connection),
     insertAudit: async (...args) => audits.push(args.slice(1)) });
-  await store.initialize(); assert.equal(calls.filter(call => call.sql.startsWith('CREATE TABLE')).length, 3);
+  await store.initialize(); assert.equal(calls.filter(call => call.sql.startsWith('CREATE TABLE')).length, 4);
   const encrypted = createInstagramTokenCipher(readInstagramConfig(ENV).encryptionKey).encrypt(TOKEN, profile().instagramId);
   const saved = await store.saveConnections({ accounts: [{ ...profile(), tokenCiphertext: encrypted }], clientBusinessId: '999',
     configId: ENV.INSTAGRAM_CONFIG_ID, issuedAt: new Date(NOW), expiresAt: null, actorId: randomUUID(), flow: { createdAt: new Date(NOW - 1).toISOString() } });

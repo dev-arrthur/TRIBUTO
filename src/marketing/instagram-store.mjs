@@ -4,6 +4,8 @@ import { ApiError } from '../api/validation.mjs';
 const ACCOUNT_TABLE = 'platform_marketing_instagram_accounts';
 const STATE_TABLE = 'platform_marketing_instagram_oauth_states';
 const CACHE_TABLE = 'platform_marketing_instagram_dashboards';
+const CONNECTION_TABLE = 'platform_marketing_instagram_connections';
+const INSTAGRAM_ID = /^\d{1,64}$/;
 const PUBLIC_COLUMNS = 'id,instagram_id,username,name,profile_picture_url,account_type,status,connected_at,last_synced_at,token_expires_at,last_error_code';
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS ${ACCOUNT_TABLE} (
@@ -45,6 +47,18 @@ const TABLES = [
     payload_json MEDIUMTEXT NOT NULL, fetched_at DATETIME(3) NOT NULL, expires_at DATETIME(3) NOT NULL,
     PRIMARY KEY (account_id,since_date,until_date), KEY idx_instagram_cache_time (account_id,fetched_at)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+  `CREATE TABLE IF NOT EXISTS ${CONNECTION_TABLE} (
+    id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+    user_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    session_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    config_id VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    client_business_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    accounts_json MEDIUMTEXT NOT NULL, flow_json TEXT NOT NULL,
+    token_issued_at DATETIME(3) NOT NULL, token_expires_at DATETIME(3) NULL,
+    created_at DATETIME(3) NOT NULL, expires_at DATETIME(3) NOT NULL,
+    KEY idx_instagram_connection_session (user_id,session_hash,created_at),
+    KEY idx_instagram_connection_expiry (expires_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 ];
 
 function iso(value) {
@@ -73,6 +87,29 @@ function accountRecord(row) {
 }
 
 const changed = () => { throw new ApiError(409, 'INSTAGRAM_CONNECTION_CHANGED', 'A conexão mudou. Inicie uma nova autorização.'); };
+const selectionExpired = () => { throw new ApiError(404, 'INSTAGRAM_SELECTION_EXPIRED', 'Esta seleção expirou. Conecte a conta novamente.'); };
+const invalidSelection = () => { throw new ApiError(400, 'INSTAGRAM_INVALID_SELECTION', 'Escolha ao menos uma das contas autorizadas.'); };
+
+function pendingRecord(row) {
+  if (!row) return null;
+  try {
+    const accounts = typeof row.accounts_json === 'string' ? JSON.parse(row.accounts_json) : row.accounts_json;
+    const flow = typeof row.flow_json === 'string' ? JSON.parse(row.flow_json) : row.flow_json;
+    if (!Array.isArray(accounts) || !accounts.length || accounts.length > 200
+      || !flow || typeof flow !== 'object' || Array.isArray(flow)) return null;
+    const ids = new Set();
+    for (const account of accounts) {
+      if (typeof account?.instagramId !== 'string' || !INSTAGRAM_ID.test(account.instagramId)
+        || ids.has(account.instagramId) || typeof account.tokenCiphertext !== 'string'
+        || !account.tokenCiphertext || account.tokenCiphertext.length > 23_000) return null;
+      ids.add(account.instagramId);
+    }
+    return { id: row.id, userId: row.user_id, sessionHash: row.session_hash, configId: row.config_id,
+      clientBusinessId: row.client_business_id, accounts, flow,
+      tokenIssuedAt: iso(row.token_issued_at), tokenExpiresAt: iso(row.token_expires_at),
+      createdAt: iso(row.created_at), expiresAt: iso(row.expires_at) };
+  } catch { return null; }
+}
 
 export class MarketingInstagramStore {
   constructor(platformStore) { this.platformStore = platformStore; this.pool = platformStore.pool; }
@@ -118,6 +155,67 @@ export class MarketingInstagramStore {
     });
   }
 
+  async expirePendingConnections({ userId, sessionHash, now }, connection = this.pool) {
+    await connection.execute(`DELETE FROM ${CONNECTION_TABLE}
+      WHERE user_id = ? AND session_hash = ? AND expires_at <= ?`, [userId, sessionHash, now]);
+  }
+
+  async createPendingConnection(record) {
+    await this.transaction(async connection => {
+      // A new authorization also purges expired drafts left by sessions that have ended.
+      await connection.execute(`DELETE FROM ${CONNECTION_TABLE} WHERE expires_at <= ?`, [record.createdAt]);
+      const [pending] = await connection.execute(`SELECT id FROM ${CONNECTION_TABLE}
+        WHERE user_id = ? AND session_hash = ? ORDER BY created_at DESC,id DESC FOR UPDATE`, [record.userId, record.sessionHash]);
+      for (const old of pending.slice(4)) await connection.execute(`DELETE FROM ${CONNECTION_TABLE} WHERE id = ?`, [old.id]);
+      await connection.execute(`INSERT INTO ${CONNECTION_TABLE}
+        (id,user_id,session_hash,config_id,client_business_id,accounts_json,flow_json,token_issued_at,token_expires_at,created_at,expires_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`, [record.id, record.userId, record.sessionHash, record.configId,
+        record.clientBusinessId, JSON.stringify(record.accounts), JSON.stringify(record.flow), record.tokenIssuedAt,
+        record.tokenExpiresAt || null, record.createdAt, record.expiresAt]);
+    });
+  }
+
+  async getPendingConnection({ id, userId, sessionHash, now }) {
+    await this.expirePendingConnections({ userId, sessionHash, now });
+    const [[row]] = await this.pool.execute(`SELECT * FROM ${CONNECTION_TABLE}
+      WHERE id = ? AND user_id = ? AND session_hash = ? AND expires_at > ?`, [id, userId, sessionHash, now]);
+    return pendingRecord(row);
+  }
+
+  async discardPendingConnection({ id, userId, sessionHash, now }) {
+    await this.expirePendingConnections({ userId, sessionHash, now });
+    const [result] = await this.pool.execute(`DELETE FROM ${CONNECTION_TABLE}
+      WHERE id = ? AND user_id = ? AND session_hash = ?`, [id, userId, sessionHash]);
+    return result.affectedRows > 0;
+  }
+
+  async confirmPendingConnection({ id, userId, sessionHash, now, instagramIds, actorId, configId }) {
+    // Expiry cleanup commits even when a later selection is rejected.
+    await this.expirePendingConnections({ userId, sessionHash, now });
+    return this.transaction(async connection => {
+      const [[row]] = await connection.execute(`SELECT * FROM ${CONNECTION_TABLE}
+        WHERE id = ? AND user_id = ? AND session_hash = ? FOR UPDATE`, [id, userId, sessionHash]);
+      const pending = pendingRecord(row);
+      if (!pending || actorId !== userId || !pending.expiresAt || Date.parse(pending.expiresAt) <= now.getTime()) selectionExpired();
+      if (pending.configId !== configId || !Number.isFinite(Date.parse(pending.flow.createdAt))) changed();
+      if (!Array.isArray(instagramIds) || !instagramIds.length || instagramIds.length > 200
+        || instagramIds.some(value => typeof value !== 'string' || !INSTAGRAM_ID.test(value))
+        || new Set(instagramIds).size !== instagramIds.length) invalidSelection();
+      const selected = new Set(instagramIds);
+      const accounts = pending.accounts.filter(account => selected.has(account.instagramId));
+      if (accounts.length !== selected.size) invalidSelection();
+      if (pending.flow.reconnectAccountId && accounts.length !== 1) changed();
+      if (!pending.tokenIssuedAt || pending.tokenExpiresAt && Date.parse(pending.tokenExpiresAt) <= now.getTime()) {
+        throw new ApiError(409, 'INSTAGRAM_AUTH_EXPIRED', 'A autorização expirou. Conecte a conta novamente.');
+      }
+      const saved = await this.#saveConnections(connection, { accounts, clientBusinessId: pending.clientBusinessId,
+        configId, issuedAt: new Date(pending.tokenIssuedAt), expiresAt: pending.tokenExpiresAt ? new Date(pending.tokenExpiresAt) : null,
+        savedAt: now, actorId, flow: pending.flow });
+      await connection.execute(`DELETE FROM ${CONNECTION_TABLE} WHERE id = ? AND user_id = ? AND session_hash = ?`, [id, userId, sessionHash]);
+      return saved;
+    });
+  }
+
   async listAccounts() {
     const [rows] = await this.pool.execute(`SELECT ${PUBLIC_COLUMNS} FROM ${ACCOUNT_TABLE}
       WHERE status <> 'disconnected' ORDER BY username,id LIMIT 200`);
@@ -129,49 +227,51 @@ export class MarketingInstagramStore {
     return accountRecord(row);
   }
 
-  /** All profiles from one authorization are committed together, never a partial selection. */
-  async saveConnections({ accounts, clientBusinessId, configId, expiresAt, issuedAt, actorId, flow }) {
-    return this.transaction(async connection => {
-      const [active] = await connection.execute(`SELECT instagram_id FROM ${ACCOUNT_TABLE}
-        WHERE status <> 'disconnected' ORDER BY instagram_id FOR UPDATE`);
-      const identities = new Set([...active.map(row => row.instagram_id), ...accounts.map(account => account.instagramId)]);
-      if (identities.size > 200) throw new ApiError(422, 'INSTAGRAM_ACCOUNT_LIMIT', 'O painel suporta até 200 perfis conectados.');
-      if (flow.reconnectAccountId) {
-        const [[target]] = await connection.execute(`SELECT * FROM ${ACCOUNT_TABLE} WHERE id = ? FOR UPDATE`, [flow.reconnectAccountId]);
-        if (!target || target.credential_version !== flow.reconnectVersion
-          || !accounts.some(account => account.instagramId === target.instagram_id)) changed();
+  /** Commit the chosen profiles together; callers never observe a partial selection. */
+  async saveConnections(input) {
+    return this.transaction(connection => this.#saveConnections(connection, input));
+  }
+
+  async #saveConnections(connection, { accounts, clientBusinessId, configId, expiresAt, issuedAt, savedAt = issuedAt, actorId, flow }) {
+    const [active] = await connection.execute(`SELECT instagram_id FROM ${ACCOUNT_TABLE}
+      WHERE status <> 'disconnected' ORDER BY instagram_id FOR UPDATE`);
+    const identities = new Set([...active.map(row => row.instagram_id), ...accounts.map(account => account.instagramId)]);
+    if (identities.size > 200) throw new ApiError(422, 'INSTAGRAM_ACCOUNT_LIMIT', 'O painel suporta até 200 perfis conectados.');
+    if (flow.reconnectAccountId) {
+      const [[target]] = await connection.execute(`SELECT * FROM ${ACCOUNT_TABLE} WHERE id = ? FOR UPDATE`, [flow.reconnectAccountId]);
+      if (!target || target.credential_version !== flow.reconnectVersion
+        || !accounts.some(account => account.instagramId === target.instagram_id)) changed();
+    }
+    const saved = [];
+    for (const profile of [...accounts].sort((a, b) => a.instagramId.localeCompare(b.instagramId))) {
+      const [[existing]] = await connection.execute(`SELECT * FROM ${ACCOUNT_TABLE} WHERE instagram_id = ? FOR UPDATE`, [profile.instagramId]);
+      // A flow begun before a disconnect/reconnect cannot restore older credentials.
+      if (existing && Date.parse(iso(existing.credential_updated_at)) >= Date.parse(flow.createdAt)) changed();
+      const id = existing?.id || randomUUID();
+      const credentialVersion = randomUUID();
+      const fields = [clientBusinessId, configId, profile.username, profile.name, profile.profilePictureUrl,
+        profile.accountType, profile.tokenCiphertext, issuedAt, expiresAt, credentialVersion, savedAt, savedAt, actorId];
+      if (existing) {
+        await connection.execute(`UPDATE ${ACCOUNT_TABLE} SET client_business_id=?,config_id=?,username=?,name=?,
+          profile_picture_url=?,account_type=?,status='connected',token_ciphertext=?,token_issued_at=?,token_expires_at=?,
+          credential_version=?,credential_updated_at=?,connected_at=?,connected_by=?,disconnected_at=NULL,last_synced_at=NULL,
+          last_error_code=NULL,sync_lease=NULL,sync_lease_until=NULL,cooldown_until=NULL,
+          sync_since_date=NULL,sync_until_date=NULL,sync_window_started_at=NULL,sync_window_count=0 WHERE id=?`, [...fields, id]);
+      } else {
+        await connection.execute(`INSERT INTO ${ACCOUNT_TABLE}
+          (id,instagram_id,client_business_id,config_id,username,name,profile_picture_url,account_type,status,
+           token_ciphertext,token_issued_at,token_expires_at,credential_version,credential_updated_at,connected_at,connected_by)
+          VALUES (?,?,?,?,?,?,?,?,'connected',?,?,?,?,?,?,?)`, [id, profile.instagramId, ...fields]);
       }
-      const saved = [];
-      for (const profile of [...accounts].sort((a, b) => a.instagramId.localeCompare(b.instagramId))) {
-        const [[existing]] = await connection.execute(`SELECT * FROM ${ACCOUNT_TABLE} WHERE instagram_id = ? FOR UPDATE`, [profile.instagramId]);
-        // A flow begun before a disconnect/reconnect cannot restore older credentials.
-        if (existing && Date.parse(iso(existing.credential_updated_at)) >= Date.parse(flow.createdAt)) changed();
-        const id = existing?.id || randomUUID();
-        const credentialVersion = randomUUID();
-        const fields = [clientBusinessId, configId, profile.username, profile.name, profile.profilePictureUrl,
-          profile.accountType, profile.tokenCiphertext, issuedAt, expiresAt, credentialVersion, issuedAt, issuedAt, actorId];
-        if (existing) {
-          await connection.execute(`UPDATE ${ACCOUNT_TABLE} SET client_business_id=?,config_id=?,username=?,name=?,
-            profile_picture_url=?,account_type=?,status='connected',token_ciphertext=?,token_issued_at=?,token_expires_at=?,
-            credential_version=?,credential_updated_at=?,connected_at=?,connected_by=?,disconnected_at=NULL,last_synced_at=NULL,
-            last_error_code=NULL,sync_lease=NULL,sync_lease_until=NULL,cooldown_until=NULL,
-            sync_since_date=NULL,sync_until_date=NULL,sync_window_started_at=NULL,sync_window_count=0 WHERE id=?`, [...fields, id]);
-        } else {
-          await connection.execute(`INSERT INTO ${ACCOUNT_TABLE}
-            (id,instagram_id,client_business_id,config_id,username,name,profile_picture_url,account_type,status,
-             token_ciphertext,token_issued_at,token_expires_at,credential_version,credential_updated_at,connected_at,connected_by)
-            VALUES (?,?,?,?,?,?,?,?,'connected',?,?,?,?,?,?,?)`, [id, profile.instagramId, ...fields]);
-        }
-        await connection.execute(`DELETE FROM ${CACHE_TABLE} WHERE account_id = ?`, [id]);
-        if (this.platformStore.insertAudit) await this.platformStore.insertAudit(connection,
-          'marketing.instagram.connect', actorId, id, { instagramId: profile.instagramId });
-        saved.push({ id, instagramId: profile.instagramId, username: profile.username, name: profile.name,
-          profilePictureUrl: profile.profilePictureUrl, accountType: profile.accountType, status: 'connected',
-          connectedAt: issuedAt.toISOString(), tokenExpiresAt: expiresAt?.toISOString() || null,
-          lastSyncedAt: null, lastErrorCode: null, credentialVersion });
-      }
-      return saved;
-    });
+      await connection.execute(`DELETE FROM ${CACHE_TABLE} WHERE account_id = ?`, [id]);
+      if (this.platformStore.insertAudit) await this.platformStore.insertAudit(connection,
+        'marketing.instagram.connect', actorId, id, { instagramId: profile.instagramId });
+      saved.push({ id, instagramId: profile.instagramId, username: profile.username, name: profile.name,
+        profilePictureUrl: profile.profilePictureUrl, accountType: profile.accountType, status: 'connected',
+        connectedAt: savedAt.toISOString(), tokenExpiresAt: expiresAt?.toISOString() || null,
+        lastSyncedAt: null, lastErrorCode: null, credentialVersion });
+    }
+    return saved;
   }
 
   async getCache(id, version, range) {

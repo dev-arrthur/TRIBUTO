@@ -6,6 +6,7 @@ const DAY = 86_400_000;
 const CACHE_TTL = 15 * 60_000;
 const MIN_SYNC_INTERVAL = 60_000;
 const STATE_TTL = 10 * 60_000;
+const SELECTION_TTL = 10 * 60_000;
 const UUID = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const DIGITS = /^\d{1,64}$/;
 const DASHBOARD_KEYS = ['provider', 'apiVersion', 'generatedAt', 'account', 'range', 'metrics', 'series',
@@ -35,6 +36,8 @@ const fail = (status, code, message) => { throw new ApiError(status, code, messa
 const asDate = value => value instanceof Date ? new Date(value) : new Date(value);
 const dateKey = value => value.toISOString().slice(0, 10);
 const text = (value, length) => typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').slice(0, length) : '';
+const selectionExpired = () => fail(404, 'INSTAGRAM_SELECTION_EXPIRED', 'A seleção de contas expirou ou já foi concluída. Inicie uma nova conexão.');
+const invalidSelection = () => fail(400, 'INSTAGRAM_INVALID_SELECTION', 'Selecione uma ou mais contas autorizadas para adicionar ao painel.');
 
 function safeProfileImage(value) {
   if (!value) return null;
@@ -107,6 +110,13 @@ function safeSnapshot(input, secrets = []) {
   return JSON.parse(serialized);
 }
 
+function matchesDashboard(snapshot, instagramId, range) {
+  return snapshot.provider === 'instagram' && snapshot.account?.instagramId === instagramId
+    && snapshot.range?.since === range.since && snapshot.range?.until === range.until
+    && snapshot.metrics && typeof snapshot.metrics === 'object' && !Array.isArray(snapshot.metrics)
+    && Array.isArray(snapshot.content);
+}
+
 export function createInstagramService({ store, config = readInstagramConfig(), client, now = () => new Date() }) {
   const cipher = config.configured ? createInstagramTokenCipher(config.encryptionKey) : null;
   const inFlight = new Map();
@@ -119,6 +129,14 @@ export function createInstagramService({ store, config = readInstagramConfig(), 
     const account = await store.getAccount(id);
     if (!account || account.status === 'disconnected') fail(404, 'INSTAGRAM_ACCOUNT_NOT_FOUND', 'Conta do Instagram não encontrada.');
     return account;
+  };
+  const requireSelection = async ({ id, user, session }) => {
+    const owner = binding(user, session);
+    if (typeof id !== 'string' || !UUID.test(id)) selectionExpired();
+    const pending = await store.getPendingConnection({ id: id.toLowerCase(), ...owner, now: clock() });
+    if (!pending || !Number.isFinite(Date.parse(pending.expiresAt)) || Date.parse(pending.expiresAt) <= clock().getTime()) selectionExpired();
+    if (pending.configId !== config.configId) fail(409, 'INSTAGRAM_CONNECTION_CHANGED', 'A configuração mudou. Inicie uma nova autorização.');
+    return { pending, owner };
   };
   const response = (account, cached, { hit = true, stale = false, warning = null, refreshAfter } = {}) => {
     const payload = safeSnapshot(cached.payload);
@@ -157,9 +175,7 @@ export function createInstagramService({ store, config = readInstagramConfig(), 
       if (account.tokenExpiresAt && Date.parse(account.tokenExpiresAt) <= started.getTime()) throw Object.assign(new Error(), { code: 'auth_expired' });
       const accessToken = cipher.decrypt(account.tokenCiphertext, account.instagramId);
       const snapshot = safeSnapshot(await client.getDashboard({ accessToken, instagramUserId: account.instagramId, ...range }), [accessToken, config.appSecret]);
-      if (snapshot.provider !== 'instagram' || snapshot.account?.instagramId !== account.instagramId
-        || snapshot.range?.since !== range.since || snapshot.range?.until !== range.until
-        || !snapshot.metrics || typeof snapshot.metrics !== 'object' || !Array.isArray(snapshot.content)) {
+      if (!matchesDashboard(snapshot, account.instagramId, range)) {
         throwFailure(failure({ code: 'invalid_response' }));
       }
       snapshot.account.username = text(snapshot.account.username, 100);
@@ -200,7 +216,8 @@ export function createInstagramService({ store, config = readInstagramConfig(), 
       return { configured: Boolean(config.configured), missing: isAdmin ? [...config.missing] : [],
         redirectUri: isAdmin ? config.redirectUri || null : null, apiVersion: config.apiVersion,
         permissions: { read: canRead, manage: canManage }, requiredPermissions: [...INSTAGRAM_PERMISSIONS],
-        setup: { loginMode: 'unified', requiresMetaApp: true, accountTypes: ['BUSINESS', 'MEDIA_CREATOR'], automaticTokenRenewal: false } };
+        setup: { loginMode: 'unified', accountSelection: true, requiresMetaApp: true,
+          accountTypes: ['BUSINESS', 'MEDIA_CREATOR'], automaticTokenRenewal: false } };
     },
     async listAccounts() { return (await store.listAccounts()).map(account => publicInstagramAccount(account, clock())); },
     async beginConnection({ user, session, accountId = null }) {
@@ -235,36 +252,92 @@ export function createInstagramService({ store, config = readInstagramConfig(), 
         const token = await client.exchangeCode({ code });
         if (typeof token?.accessToken !== 'string' || !token.accessToken || token.accessToken.length > 16_000) throw Object.assign(new Error(), { code: 'invalid_response' });
         const connections = await client.getConnections({ accessToken: token.accessToken });
-        if (!connections || !DIGITS.test(connections.clientBusinessId || '') || !Array.isArray(connections.accounts)) throw Object.assign(new Error(), { code: 'invalid_response' });
+        if (!connections || typeof connections.clientBusinessId !== 'string' || !DIGITS.test(connections.clientBusinessId)
+          || !Array.isArray(connections.accounts)) throw Object.assign(new Error(), { code: 'invalid_response' });
         if (!connections.accounts.length) fail(422, 'INSTAGRAM_NO_ACCOUNTS', 'Nenhuma conta profissional do Instagram foi autorizada.');
         if (connections.hasMore || connections.accounts.length > 200) throw Object.assign(new Error(), { code: 'account_limit' });
         const seen = new Set();
-        const accounts = connections.accounts.map(profile => {
-          if (!DIGITS.test(profile?.instagramId || '') || seen.has(profile.instagramId)
+        let accounts = connections.accounts.map(profile => {
+          if (typeof profile?.instagramId !== 'string' || !DIGITS.test(profile.instagramId) || seen.has(profile.instagramId)
             || !['BUSINESS', 'MEDIA_CREATOR', 'CREATOR', 'PROFESSIONAL'].includes(profile.accountType || 'PROFESSIONAL')) throw Object.assign(new Error(), { code: 'invalid_response' });
           seen.add(profile.instagramId);
-          return { instagramId: profile.instagramId, username: text(profile.username, 100), name: text(profile.name, 200),
-            profilePictureUrl: safeProfileImage(profile.profilePictureUrl), accountType: profile.accountType || 'PROFESSIONAL',
-            tokenCiphertext: cipher.encrypt(token.accessToken, profile.instagramId) };
+          const candidate = { instagramId: profile.instagramId, username: text(profile.username, 100), name: text(profile.name, 200),
+            profilePictureUrl: safeProfileImage(profile.profilePictureUrl), accountType: profile.accountType || 'PROFESSIONAL' };
+          if ([token.accessToken, config.appSecret].some(secret => secret && JSON.stringify(candidate).includes(secret))) {
+            throw Object.assign(new Error(), { code: 'invalid_response' });
+          }
+          return { ...candidate, tokenCiphertext: cipher.encrypt(token.accessToken, profile.instagramId) };
         });
+        if (flow.reconnectAccountId) {
+          const target = await store.getAccount(flow.reconnectAccountId);
+          if (!target || target.status === 'disconnected' || target.credentialVersion !== flow.reconnectVersion
+            || !accounts.some(account => account.instagramId === target.instagramId)) {
+            fail(409, 'INSTAGRAM_CONNECTION_CHANGED', 'A conta autorizada não corresponde à conexão solicitada. Inicie uma nova autorização.');
+          }
+          accounts = accounts.filter(account => account.instagramId === target.instagramId);
+        }
         const issuedAt = clock();
         let expiresAt = null;
         if (token.expiresAt) expiresAt = new Date(token.expiresAt);
         else if (Number.isFinite(token.expiresIn) && token.expiresIn > 0) expiresAt = new Date(issuedAt.getTime() + token.expiresIn * 1000);
         if (expiresAt && (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= issuedAt.getTime())) throw Object.assign(new Error(), { code: 'auth_expired' });
-        const saved = await store.saveConnections({ accounts, clientBusinessId: connections.clientBusinessId,
-          configId: config.configId, issuedAt, expiresAt, actorId: user._id, flow });
-        return { accountId: saved.find(account => account.id === flow.reconnectAccountId)?.id || saved[0].id,
-          accounts: saved.map(account => publicInstagramAccount(account, clock())) };
+        const selectionId = randomUUID();
+        await store.createPendingConnection({ id: selectionId, ...owner, accounts,
+          clientBusinessId: connections.clientBusinessId, configId: config.configId, flow,
+          tokenIssuedAt: issuedAt, tokenExpiresAt: expiresAt, createdAt: issuedAt,
+          expiresAt: new Date(issuedAt.getTime() + SELECTION_TTL) });
+        return { selectionId, accountCount: accounts.length };
       } catch (error) {
         if (error instanceof ApiError && ['INSTAGRAM_NO_ACCOUNTS', 'INSTAGRAM_CONNECTION_CHANGED', 'INSTAGRAM_ACCOUNT_LIMIT'].includes(error.code)) throw error;
         throwFailure(failure(error));
       }
     },
+    async pendingConnection({ id, user, session }) {
+      requireConfigured();
+      const { pending } = await requireSelection({ id, user, session });
+      const connected = new Map((await store.listAccounts()).map(account => [account.instagramId, account.id]));
+      return { id: pending.id, expiresAt: pending.expiresAt,
+        reconnectAccountId: pending.flow.reconnectAccountId || null,
+        items: pending.accounts.map(account => ({ instagramId: account.instagramId,
+          username: text(account.username, 100), name: text(account.name, 200),
+          profilePictureUrl: safeProfileImage(account.profilePictureUrl), accountType: text(account.accountType, 40),
+          connectedAccountId: connected.get(account.instagramId) || null })) };
+    },
+    async confirmConnection({ id, user, session, instagramIds }) {
+      requireConfigured();
+      const { pending, owner } = await requireSelection({ id, user, session });
+      if (!Array.isArray(instagramIds) || !instagramIds.length || instagramIds.length > 200
+        || instagramIds.some(value => typeof value !== 'string' || !DIGITS.test(value))
+        || new Set(instagramIds).size !== instagramIds.length) invalidSelection();
+      const selected = pending.accounts.filter(account => instagramIds.includes(account.instagramId));
+      if (selected.length !== instagramIds.length) invalidSelection();
+      if (pending.tokenExpiresAt && Date.parse(pending.tokenExpiresAt) <= clock().getTime()) throwFailure(failure({ code: 'auth_expired' }));
+      // A deployment changing the encryption key cannot publish unusable staged credentials.
+      try { for (const account of selected) cipher.decrypt(account.tokenCiphertext, account.instagramId); }
+      catch (error) { throwFailure(failure(error)); }
+      const saved = await store.confirmPendingConnection({ id: pending.id, ...owner, now: clock(),
+        instagramIds, actorId: user._id, configId: config.configId });
+      return { accountId: saved.find(account => account.id === pending.flow.reconnectAccountId)?.id || saved[0].id,
+        accounts: saved.map(account => publicInstagramAccount(account, clock())) };
+    },
+    async cancelConnection({ id, user, session }) {
+      const owner = binding(user, session);
+      if (typeof id !== 'string' || !UUID.test(id)) selectionExpired();
+      if (!await store.discardPendingConnection({ id: id.toLowerCase(), ...owner, now: clock() })) selectionExpired();
+      return { cancelled: true };
+    },
     async dashboard(id, { since, until, force = false } = {}) {
       const range = instagramRange({ since, until }, clock());
       const account = await requireAccount(id);
-      const cached = await store.getCache(account.id, account.credentialVersion, range);
+      let cached = await store.getCache(account.id, account.credentialVersion, range);
+      if (cached) {
+        try {
+          const payload = safeSnapshot(cached.payload, [config.appSecret]);
+          if (!matchesDashboard(payload, account.instagramId, range)
+            || !Number.isFinite(Date.parse(cached.fetchedAt)) || !Number.isFinite(Date.parse(cached.expiresAt))) cached = null;
+          else cached = { ...cached, payload };
+        } catch { cached = null; }
+      }
       const exposed = publicInstagramAccount(account, clock());
       if (exposed.status === 'reauthorization_required') {
         const warning = failure({ code: exposed.lastErrorCode || 'reconnect_required' });
