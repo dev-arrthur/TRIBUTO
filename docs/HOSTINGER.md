@@ -30,7 +30,7 @@ Guarde `$setupToken` até concluir o primeiro acesso. Não inclua esse valor, a 
 2. Em **Websites → Create site → Web App**, importe o repositório privado, branch `main`. Use **Framework: Other**, raiz `/`, Node.js 22/24 se disponíveis e entrada `src/api/main.mjs`. Não há diretório de saída estático; o próprio Node serve `web/`. Se for exigido comando de build, use `npm run build`.
 3. Defina as variáveis na configuração do Web App. O exemplo `.env.example` serve apenas de referência local; não publique `.env`.
 4. Publique e abra `https://SEU-DOMINIO/healthz` e a página inicial. Crie o administrador com `$setupToken`, configure empresas, usuários, permissões e agente.
-5. Remova `BOOTSTRAP_ADMIN_TOKEN_SHA256` das variáveis após criar o primeiro administrador. O banco bloqueia uma segunda configuração inicial; a remoção reduz a exposição desnecessária do hash.
+5. Remova `BOOTSTRAP_ADMIN_TOKEN_SHA256` das variáveis após criar o primeiro administrador. O banco bloqueia uma segunda configuração inicial. Enquanto estiver presente, essa variável é validada a cada inicialização, mesmo com a configuração inicial concluída; um valor inválido impede o processo de iniciar.
 
 | Variável | Valor no Web App |
 | --- | --- |
@@ -46,6 +46,39 @@ Guarde `$setupToken` até concluir o primeiro acesso. Não inclua esse valor, a 
 | `PORT` | `3000` ou a porta atribuída pela Hostinger. |
 
 `MONGODB_URI`, `MONGODB_DB` e `XML_ENCRYPTION_KEY` pertenciam à versão anterior e **não são usadas** nesta instalação. A troca para MySQL não migra automaticamente dados de um MongoDB usado antes; se houver dados reais lá, planeje uma migração explícita antes de desligá-lo. Nunca copie um banco de produção sem testar restauração e permissões.
+
+## Recuperar HTTP 503 após implantação — ocorrência de 09/12/2026
+
+Nesta ocorrência, o build terminou com sucesso, mas o Passenger procurava `src/api/main.mjs` em `hbuilds/current/nodejs`, enquanto o projeto completo estava em `public_html`. A existência de `public_html/src/api/main.mjs` foi confirmada no gerenciador de arquivos. A correção de uma única linha `PassengerAppRoot` foi salva e conferida novamente após o restart. O log novo em `public_html/stderr.log` então revelou um segundo bloqueio: `BOOTSTRAP_ADMIN_TOKEN_SHA256` obsoleta, com formato inválido. Após remover somente essa variável e concluir o rebuild identificado às 12:13, a API e as páginas voltaram a responder com sucesso.
+
+Procedimento para esse diagnóstico:
+
+1. Confira a implantação ativa e os logs produzidos após o último restart. Pelo gerenciador de arquivos disponível, confirme onde estão `package.json`, `src/`, `web/` e as dependências. Se o artefato estiver em `public_html`, ajuste a única diretiva `PassengerAppRoot` do `public_html/.htaccess` para essa pasta. Use o caminho real da conta; o exemplo abaixo contém marcadores:
+
+   ```apache
+   PassengerAppRoot /home/USUARIO/domains/DOMINIO/public_html
+   ```
+
+2. Mantenha `PassengerStartupFile src/api/main.mjs` e preserve as demais diretivas geradas da Hostinger, incluindo Node, preload e diretório de restart. Confira que existe somente uma diretiva `PassengerAppRoot`. Faça a correção pelo acesso já disponível ao arquivo; este procedimento não requer editar a pasta protegida `hbuilds`.
+3. Proteja os arquivos internos quando o projeto estiver dentro de `public_html`. Nesta ocorrência, `/package.json` respondeu HTTP 200 antes da proteção. Foram adicionados bloqueios HTTP para `src/`, `config/`, `docs/`, `scripts/`, `test/`, `node_modules/`, `.github/`, arquivos ocultos, logs e arquivos de pacote. Valide o bloqueio usando arquivos inofensivos conhecidos, como `/package.json` e `/src/api/main.mjs`, que devem responder 403 ou 404; preserve os recursos públicos necessários ao painel. Nunca use segredos como arquivos de teste.
+4. Se o log indicar formato inválido de `BOOTSTRAP_ADMIN_TOKEN_SHA256` e o primeiro administrador já existir, remova somente essa variável no hPanel, conforme a etapa de configuração inicial acima, preservando as demais. Reinicie/reimplante e confira os logs novos. Um hash inválido continua interrompendo o startup mesmo após o primeiro cadastro.
+5. Conclua a recuperação somente após `/healthz` responder HTTP 200, o painel carregar seus recursos e a autenticação funcionar. Confira também a versão publicada e os bloqueios HTTP do item 3.
+
+**Validação registrada após o rebuild de 12:13:**
+
+| Requisição | Resultado observado |
+| --- | --- |
+| `GET /healthz` | HTTP 200, `ok: true`, serviço `tributo-api`. |
+| `GET /` | HTTP 200, HTML do painel. |
+| `GET /cliente` | HTTP 200, HTML do aplicativo do cliente. |
+| `GET /package.json` | HTTP 403. |
+| `GET /src/api/main.mjs` | HTTP 403. |
+
+O `.htaccess` preservou uma única diretiva `PassengerAppRoot` apontando para `public_html` e os bloqueios de arquivos internos **nesse redeploy verificado**. **Após cada nova implantação**, reabra o arquivo e confira esses pontos: a Hostinger pode regenerá-lo, e o resultado observado não garante persistência em todos os deploys. O caminho `public_html` deste procedimento depende da localização real do artefato e não deve ser aplicado automaticamente a outras implantações.
+
+Depois da recuperação, a atualização do App Cliente do commit `10ffc9e50a5768fb8cdfcb7251a36f7fcc2263e0` foi aplicada pelo gerenciador de arquivos: um pacote com os 31 arquivos adicionados ou alterados em relação a `53b258586658d22991d31008315d1898e6ebfb2f`, seguido do reinício do processo. O pacote não continha `.htaccess`, `.env`, dependências ou credenciais. O fluxo autenticado foi conferido no navegador: perfil, busca por código/nome, acesso administrativo à empresa Maximum, abertura do formulário de edição e retorno ao painel.
+
+O provedor Git permanecia desconectado nessa publicação. Por isso, o histórico de builds da Hostinger pode continuar exibindo o commit antigo, embora os arquivos em execução tenham sido atualizados. Uma nova compilação pela opção de reutilizar a fonte anterior pode restaurar o código antigo. Na próxima publicação, use a versão atual de `dev-arrthur/TRIBUTO`, confira os arquivos publicados e repita a validação da raiz, da API e do acesso administrativo.
 
 ## Envio e acompanhamento do CRM
 
