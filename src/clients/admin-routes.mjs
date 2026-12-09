@@ -40,6 +40,7 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
     disableAccess,
     async handleHttp(context) {
       const { req, res, route, user, send, readBody, requireAdmin, logger } = context;
+      if (route === '/clients/admin-app-search') return accessAdmin.handleHttp(context);
       if (route === '/clients/visibility' && req.method === 'GET') {
         requireAdmin(user);
         return send(res, 200, await listVisibility(clients, user));
@@ -61,7 +62,7 @@ export function createClientAdminRouter({ clients, certificates, accessStore, ac
       if (route === '/clients/app' || route.startsWith('/clients/app/')) {
         return handleTechClientApp(context, clients, workspaceStore, documentRequests);
       }
-      if (/^\/clients\/[^/]+\/access(?:\/reset|\/assist)?$/.test(route)) {
+      if (/^\/clients\/[^/]+\/access(?:\/reset|\/assist|\/admin)?$/.test(route)) {
         const result = await accessAdmin.handleHttp({ ...context, requireAdmin: requireClientAppManager });
         if (result !== false) return result;
       }

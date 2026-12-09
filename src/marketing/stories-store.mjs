@@ -265,15 +265,24 @@ export class MarketingStoriesStore {
     const [rows]=await this.pool.execute('SELECT story_id FROM platform_marketing_story_likes WHERE client_id=? LIMIT 300',[clientId]);
     return rows.map(row=>row.story_id);
   }
-  async setLike(clientId,storyId,liked) {
+  async setLike(clientId,storyId,liked,administrative=null) {
     if (!UUID.test(storyId||'')||typeof liked!=='boolean') fail('Revise a notícia ou curtida.');
     if (!await this.publicById(storyId)) throw new ApiError(404,'STORY_NOT_FOUND','A notícia não está publicada.');
-    if (liked) {
-      await this.pool.execute('INSERT IGNORE INTO platform_marketing_story_likes (client_id,story_id,created_at)'
-        +' VALUES (?,?,UTC_TIMESTAMP(3))',[clientId,storyId]);
-    } else {
-      await this.pool.execute('DELETE FROM platform_marketing_story_likes WHERE client_id=? AND story_id=?',[clientId,storyId]);
-    }
-    return {storyId,liked};
+    const write=async connection=>{
+      if (liked) {
+        await connection.execute('INSERT IGNORE INTO platform_marketing_story_likes (client_id,story_id,created_at)'
+          +' VALUES (?,?,UTC_TIMESTAMP(3))',[clientId,storyId]);
+      } else {
+        await connection.execute('DELETE FROM platform_marketing_story_likes WHERE client_id=? AND story_id=?',[clientId,storyId]);
+      }
+      return {storyId,liked};
+    };
+    if(!administrative)return write(this.pool);
+    return this.platformStore.transaction(async connection=>{
+      await administrative.verifyScope(connection);
+      const result=await write(connection);
+      await this.platformStore.insertAudit(connection,'client.admin.story.like',administrative.actorId,clientId,{storyId,liked});
+      return result;
+    });
   }
 }

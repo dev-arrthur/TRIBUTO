@@ -131,8 +131,8 @@ export class ClientWorkspaceStore {
     return this.insert(clientId, module, input, actorId, 'maximum', verifyScope);
   }
 
-  upload(clientId, input) {
-    return this.insert(clientId, 'documentos', input, clientId, 'cliente');
+  upload(clientId, input, administrative = null) {
+    return this.insert(clientId, 'documentos', input, administrative?.actorId || clientId, 'cliente', administrative?.verifyScope);
   }
 
   async insert(clientId, module, input, actorId, origin, verifyScope = connection => assertVisibilityMember(connection, clientId, origin === 'cliente' ? null : actorId)) {
@@ -180,6 +180,75 @@ export class ClientWorkspaceStore {
       await connection.execute('UPDATE platform_client_workspace_items SET status=? WHERE id=? AND client_id=? AND module=?', [status, id, clientId, module]);
       await this.platformStore.insertAudit(connection, 'client.workspace.status', actorId, clientId, { module, itemId: id, status });
       return { id, status };
+    });
+  }
+
+  async updateItem(clientId, module, id, input, actorId, verifyScope = connection => assertVisibilityMember(connection, clientId, actorId)) {
+    if (!WORKSPACE_MODULES.has(module)) invalid('Módulo inválido.');
+    if (!input || typeof input !== 'object' || Array.isArray(input)) invalid('Informe os dados do registro.');
+    const editable = new Set(['title', 'description', 'competence', 'status', 'file',
+      ...(module === 'documentos' ? [] : ['dueDate', 'amountCents']),
+      ...(module === 'financeiro' ? ['paymentUrl', 'digitableLine'] : [])]);
+    const fields = Object.keys(input);
+    if (!fields.length || fields.some(key => !editable.has(key))) invalid('Revise os campos da alteração.');
+
+    const changes = [];
+    const parameters = [];
+    const set = (column, value) => { changes.push(column + '=?'); parameters.push(value); };
+    if (Object.hasOwn(input, 'title')) set('title', field(input.title, 160, 'o título', true));
+    if (Object.hasOwn(input, 'description')) set('description', field(input.description, 2000, 'a descrição'));
+    if (Object.hasOwn(input, 'competence')) {
+      const competence = field(input.competence, 7, 'a competência');
+      if (competence && !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(competence)) invalid('Informe a competência no formato AAAA-MM.');
+      set('competence', competence);
+    }
+    if (Object.hasOwn(input, 'dueDate')) {
+      const dueDate = field(input.dueDate, 10, 'o vencimento');
+      if (dueDate && (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || !Number.isFinite(Date.parse(dueDate))
+        || new Date(dueDate).toISOString().slice(0, 10) !== dueDate)) invalid('Informe uma data de vencimento válida.');
+      set('due_date', dueDate);
+    }
+    if (Object.hasOwn(input, 'amountCents')) {
+      const amount = input.amountCents;
+      if (amount !== null && (!Number.isSafeInteger(amount) || amount < 0)) invalid('Informe um valor válido.');
+      set('amount_cents', amount);
+    }
+    if (Object.hasOwn(input, 'status')) set('status', validateStatus(module, input.status));
+    if (Object.hasOwn(input, 'file')) {
+      const attachment = fileValue(input.file);
+      if (!attachment) invalid('Escolha um arquivo válido para substituir o anexo.');
+      set('filename', attachment.name);
+      set('file_size', attachment.size);
+      set('file_content', attachment.data);
+    }
+    const changesPayment = Object.hasOwn(input, 'paymentUrl') || Object.hasOwn(input, 'digitableLine');
+    const payment = changesPayment ? validateBillingDetails(input) : null;
+
+    return this.platformStore.transaction(async connection => {
+      await verifyScope(connection);
+      const [[item]] = await connection.execute(
+        'SELECT id, status FROM platform_client_workspace_items WHERE id=? AND client_id=? AND module=? FOR UPDATE',
+        [id, clientId, module]);
+      if (!item) throw new ApiError(404, 'CLIENT_WORKSPACE_ITEM', 'Registro não encontrado.');
+      if (changes.length) await connection.execute(
+        'UPDATE platform_client_workspace_items SET ' + changes.join(',') + ' WHERE id=? AND client_id=? AND module=?',
+        [...parameters, id, clientId, module]);
+      if (changesPayment) {
+        const [[previous]] = await connection.execute(
+          'SELECT payment_url,digitable_line FROM platform_client_payment_details WHERE item_id=? AND client_id=? FOR UPDATE',
+          [id, clientId]);
+        const paymentUrl = Object.hasOwn(input, 'paymentUrl') ? payment.paymentUrl : previous?.payment_url ?? null;
+        const digitableLine = Object.hasOwn(input, 'digitableLine') ? payment.digitableLine : previous?.digitable_line ?? null;
+        if (previous) await connection.execute(
+          'UPDATE platform_client_payment_details SET payment_url=?,digitable_line=? WHERE item_id=? AND client_id=?',
+          [paymentUrl, digitableLine, id, clientId]);
+        else await connection.execute(
+          'INSERT INTO platform_client_payment_details (item_id,client_id,payment_url,digitable_line) VALUES (?,?,?,?)',
+          [id, clientId, paymentUrl, digitableLine]);
+      }
+      await this.platformStore.insertAudit(connection, 'client.workspace.update', actorId, clientId,
+        { module, itemId: id, fields });
+      return { id, status: Object.hasOwn(input, 'status') ? input.status : item.status };
     });
   }
 }

@@ -41,7 +41,8 @@ test('foto da empresa é armazenada apenas pela identidade autenticada e pode se
   };
   const store = new ClientAvatarStore({ pool });
   await store.initialize();
-  assert.match(statements[0], /REFERENCES platform_client_accounts/);
+  assert.doesNotMatch(statements[0], /REFERENCES platform_client_accounts/,
+    'A foto do cadastro também pode ser administrada antes da ativação do login externo.');
   await store.save(client.id, validateClientAvatar(payload));
   assert.deepEqual(await store.get(client.id), validateClientAvatar(payload));
   await store.remove(client.id);

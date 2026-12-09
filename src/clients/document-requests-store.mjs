@@ -216,9 +216,36 @@ export class ClientDocumentRequestStore {
     });
   }
 
-  async respond(clientId, id, file) {
+  async update(clientId, id, input, actorId, verifyScope) {
+    const allowed = ['title', 'description', 'dueDate', 'department', 'purpose', 'status', 'note'];
+    if (!input || typeof input !== 'object' || Array.isArray(input) || !Object.keys(input).length
+      || Object.keys(input).some(key => !allowed.includes(key))) invalid('Revise os campos da solicitação.');
+    return this.platformStore.transaction(async connection => {
+      await verifyScope(connection);
+      const [[record]] = await connection.execute('SELECT id,department,purpose,title,description,due_date,status FROM platform_client_document_requests WHERE id=? AND client_id=? FOR UPDATE', [id, clientId]);
+      if (!record) throw new ApiError(404, 'DOCUMENT_REQUEST_NOT_FOUND', 'Solicitação não encontrada.');
+      const values = validateDocumentRequest({ ...record, dueDate: record.due_date, ...input });
+      const status = input.status === undefined ? record.status : input.status;
+      const note = text(input.note, 500, 'a observação');
+      if (!STATES.has(status) || (input.status === 'aguardando-aprovacao' && record.status !== input.status)) invalid('Selecione uma situação válida.');
+      if (input.status === 'correcao-solicitada' && !note) invalid('Explique ao cliente por que o documento deve ser reenviado.');
+      await connection.execute('UPDATE platform_client_document_requests SET department=?,purpose=?,title=?,description=?,due_date=?,status=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND client_id=?',
+        [values.department, values.purpose, values.title, values.description, values.dueDate, status, id, clientId]);
+      const fields = Object.keys(input).filter(key => key !== 'note');
+      await this.platformStore.insertAudit(connection, 'client.document-request.update', actorId, clientId, { requestId: id, fields, status });
+      // Metadata edits must not replace the last correction instruction shown
+      // to the client. Only an intentional status/note update records a status.
+      const eventStatus = input.status !== undefined || note ? status : null;
+      await this.logEvent(connection, { clientId, id, actorType: 'equipe', kind: 'edicao', fromStatus: record.status, status: eventStatus,
+        note: note || 'Solicitação atualizada pela administração.' });
+      return { id, ...values, status };
+    });
+  }
+
+  async respond(clientId, id, file, administrative = null) {
     const attachment = decodeClientDocument(file);
     return this.platformStore.transaction(async connection => {
+      await administrative?.verifyScope(connection);
       const [[request]] = await connection.execute(
         'SELECT id,status FROM platform_client_document_requests WHERE id=? AND client_id=? FOR UPDATE',
         [id,clientId]);
@@ -252,9 +279,9 @@ export class ClientDocumentRequestStore {
       await connection.execute('UPDATE platform_client_document_requests SET status=?,response_filename=?,response_size=?,'
         + 'response_content=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND client_id=?',
         ['aguardando-aprovacao', attachment.name, attachment.size, attachment.data, id, clientId]);
-      await this.platformStore.insertAudit(connection, 'client.document-request.respond', clientId, clientId,
+      await this.platformStore.insertAudit(connection, 'client.document-request.respond', administrative?.actorId || clientId, clientId,
         { requestId:id, filename:attachment.name });
-      await this.logEvent(connection,{clientId,id,actorType:'cliente',kind:'arquivo',
+      await this.logEvent(connection,{clientId,id,actorType:administrative ? 'equipe' : 'cliente',kind:'arquivo',
         fromStatus:request.status,status:'aguardando-aprovacao',note:'Versão '+nextVersion});
       return { id, status:'aguardando-aprovacao', responseFilename:attachment.name,version:nextVersion };
     });

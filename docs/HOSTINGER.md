@@ -97,10 +97,24 @@ Confira a cota do MySQL contratada e acompanhe o crescimento de notas, eventos, 
 
 Para um administrador já autenticado na Central Maximum, existem dois caminhos:
 1. No setor **Tecnologia → APP Cliente**, selecione a empresa e clique **Entrar no painel deste cliente**. A Central abre `/cliente?assist=1` na própria aba, sem senha ou código do cliente.
-2. Abra **/cliente** normalmente enquanto sua sessão administrativa está ativa. Em vez do login do cliente, o portal mostra a seleção de empresas autorizadas; clique na desejada para entrar diretamente.
+2. Para o acesso administrativo com edição, use **Perfil → Acessar App Cliente**. A partir da atualização de 09/12/2026, a seleção administrativa em `/cliente` também utiliza esse novo modo. Uma sessão de cliente já autenticada continua tendo prioridade em `/cliente`; o botão do perfil abre explicitamente a empresa escolhida.
 
 O acesso assistido mantém o papel de administrador, a verificação do escopo da empresa, registro de auditoria, sessão curta de **15 minutos** e modo **somente leitura**. Não funciona quando o administrador está desconectado, para empresas inativas ou restritas, nem substitui o login normal dos clientes. Não se deve remover a autenticação administrativa.
 
 **Verificação pós-deploy:** (1) abrir `/healthz`; (2) confirmar que `/client-assist.js` responde 200; (3) na conta admin, testar os dois caminhos acima; (4) confirmar o banner "Acesso assistido Maximum"; (5) testar que trocar senha e enviar arquivos são bloqueados no modo assistido; (6) testar que cliente comum segue usando suas credenciais, inclusive o fluxo de ativação original.
 
 Se ainda aparecer o erro "Usuário ou senha incorretos" ao usar o **acesso assistido**, confira se realmente foi publicado o commit contendo `web/client-assist.js` e `src/clients/access-routes.mjs`; a mensagem pertence exclusivamente à rota de login tradicional `POST /v1/client/login`.
+
+## Acesso administrativo ao App Cliente — 09/12/2026
+
+O menu do perfil do administrador apresenta **Meu Perfil**, **Acessar App Cliente** e **Loja Maximum**, nessa ordem. **Acessar App Cliente** abre uma busca por código ou nome. A seleção abre a interface normal do aplicativo, com controles administrativos de cadastro, módulos, documentos, guias, financeiro e solicitações. A empresa selecionada permanece indicada durante esse acesso.
+
+Esse modo exige o papel global `admin` (administrador master), usuário ativo, empresa ativa e autorização de visibilidade. A permissão de um colaborador para gerenciar o APP Cliente no setor Tecnologia não concede esse acesso master. A busca não devolve dados de empresas fora do escopo do administrador.
+
+O servidor usa uma sessão própria em `platform_client_admin_sessions`, criada automaticamente na inicialização. Ela permanece vinculada à sessão interna que a abriu, por até oito horas ou até o vencimento do login interno. Sair da plataforma, desativar o administrador, alterar seu papel ou remover a visibilidade da empresa interrompe o acesso. Cookies e credenciais dos clientes permanecem independentes. Trocar de empresa invalida a seleção anterior; requisições de abas antigas não passam a operar sobre a nova empresa.
+
+As edições gravam o identificador do administrador na auditoria. Alterações parciais de lançamentos preservam os campos e anexos não enviados. Solicitações conservam seu histórico e versões de arquivos. A troca de senha pessoal pertence ao login do cliente; o administrador continua gerenciando o acesso pelo cadastro interno, sem precisar conhecer a senha do cliente.
+
+Na primeira inicialização desta versão, a tabela de fotos do portal deixa de depender de uma conta de login ativada. Isso permite personalizar a foto de uma empresa ainda sem primeiro acesso, preservando fotos e credenciais existentes. O usuário MySQL deve poder criar tabelas e executar a migração de esquema, como nas atualizações anteriores.
+
+**Verificação após a publicação:** confirmar `/healthz`; confirmar os arquivos `client-admin-access.js`, `client-admin-tools.js` e `client-session-context.js`; entrar com administrador e pesquisar uma empresa de homologação; conferir leitura, edição, anexos, troca de empresa e retorno ao painel; conferir que um colaborador comum não recebe o novo botão e não inicia esse tipo de sessão pela API. O acesso assistido de Tecnologia continua separado e somente leitura.

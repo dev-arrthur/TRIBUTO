@@ -1,3 +1,4 @@
+import { clientResourceUrl } from './client-session-context.js';
 // Maximum Informa · stories publicados pelo Marketing. Todas as interações
 // trabalham com DOM seguro (textContent/createElement), nunca HTML injetável.
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -65,10 +66,10 @@ function icon(name){
 export function createClientStories({request}){
   const track=$('clientStoriesTrack'), dialog=$('clientStoryDialog'), canvas=$('clientStoryCanvas');
   const like=$('clientStoryLike'),progress=$('clientStoryProgress');
-  let stories=[],liked=new Set(),index=0,identity='',readOnly=false,version=0;
+  let stories=[],liked=new Set(),index=0,identity='',readOnly=false,adminCompanyId=null,version=0;
   let likeBusy=false,sourceButton=null,pointerStart=null;
   function imageSrc(story) {
-    return story.imageUrl+(readOnly?'?assist=1':'');
+    return clientResourceUrl(story.imageUrl,{assistMode:readOnly,adminCompanyId});
   }
   function updateTrackControls(){
     $('clientStoriesBack').disabled=track.scrollLeft<=5;
@@ -171,11 +172,11 @@ export function createClientStories({request}){
     }finally{likeBusy=false;updateLikesView();}
   });
 
-  async function setStories(items,{clientId,assisted=false}={}){
+  async function setStories(items,{clientId,assisted=false,adminCompanyId:company=null}={}){
     const generation=++version;
     if(clientId!==identity)liked=new Set();
     identity=clientId||'';
-    readOnly=assisted;
+    readOnly=assisted;adminCompanyId=company;
     close();
     stories=normalizeClientStories(items);
     track.replaceChildren();

@@ -4,11 +4,19 @@ import { renderClientBilling } from './client-billing.js';
 import { renderDocumentRequests, mountClientDocumentAlerts } from './client-document-requests.js';
 import { prepareClientDocument, CLIENT_DOCUMENT_MAX_BYTES } from './client-document-compression.js';
 import { bottomNavigationModules, clientProfileInitials, dockIndicatorGeometry } from './client-navigation.js';
-import { openClientAssistance } from './client-assist.js';
+import { openClientAdminAccess } from './client-admin-access.js';
+import { createClientAdminTools } from './client-admin-tools.js';
+import { clientResourceUrl, clientSessionHeaders } from './client-session-context.js';
 import { buildClientNotifications, unreadClientNotifications } from './client-notifications.js';
 import { mountClientSidebar } from './client-navbar.js';
 
-const assistMode = new URLSearchParams(window.location.search).get('assist') === '1';
+const portalParams = new URLSearchParams(window.location.search);
+const adminMode = portalParams.get('admin') === '1';
+const adminCompanyId = adminMode ? portalParams.get('empresa') || '' : null;
+const assistMode = !adminMode && portalParams.get('assist') === '1';
+const selectorMode = portalParams.get('selecionar') === '1';
+const sessionContext = { assistMode, adminMode, adminCompanyId };
+const resourceUrl = path => clientResourceUrl(path, { assistMode, adminCompanyId });
 
 const $ = id => document.getElementById(id);
 const login = $('clientLogin');
@@ -29,6 +37,9 @@ let avatarObjectUrl = null;
 let overflowModuleIds = new Set();
 let adminCsrfToken = null;
 let adminCompanies = [];
+let adminHasMore = false;
+let adminSearchVersion = 0;
+let adminSearchTimer = null;
 let adminNavigating = false;
 let adminPortalAvailable = false;
 const clientLoginMode = new URLSearchParams(window.location.search).get('entrar') === '1';
@@ -38,13 +49,13 @@ let notificationErrors = false;
 let profileVersion = 0;
 mountClientSidebar();
 
-async function request(path, body) {
+async function request(path, body, method = body === undefined ? 'GET' : 'POST') {
   return fetchClientJson('/v1/client/' + path, {
-    method: body === undefined ? 'GET' : 'POST',
+    method,
     credentials: 'same-origin', redirect: 'error',
     headers: {
       accept: 'application/json',
-      ...(assistMode ? { 'x-client-assist': '1' } : {}),
+      ...clientSessionHeaders(sessionContext),
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       ...(session?.csrfToken ? { 'x-csrf-token': session.csrfToken } : {}),
     },
@@ -62,6 +73,7 @@ const documentAlerts=mountClientDocumentAlerts({
   openButton:$('clientDocumentAlertOpen'),
   closeButton:$('clientDocumentRequestDialogClose'),
   request,
+  renderAdminActions: item => adminTools.requestActions(item),
   onUploaded:async()=>{
     if(view!=='account')return;
     await loadNotifications();
@@ -69,6 +81,22 @@ const documentAlerts=mountClientDocumentAlerts({
     if(docs && location.hash==='#modulo-documentos')
       await openModule(docs,1,false,'Documento enviado com sucesso.');
     else if(view==='account')showAccountRoute(false);
+  },
+});
+
+const adminTools = createClientAdminTools({
+  request: (path, { method = 'GET', body } = {}) => request('admin/' + path, body, method),
+  isAdmin: () => view === 'account' && session?.administrative === true && session?.client?.id === adminCompanyId,
+  modules: () => session?.modules || [],
+  onSaved: async notice => {
+    documentAlerts.hide();
+    try {
+      showSession(await request('session'), false);
+      if (view === 'account') feedback('clientAdministrativeStatus', notice);
+    } catch (error) {
+      if (error.status === 401) present(error);
+      else feedback('clientAdministrativeStatus', notice + ' Atualize a página para recarregar os dados.');
+    }
   },
 });
 
@@ -84,15 +112,9 @@ async function requestPlatform(path, { method = 'GET', body } = {}) {
   });
 }
 
-function normalizeSearch(value) {
-  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
-}
-
 function renderAdminCompanies() {
-  const term = normalizeSearch($('clientAdminSearch').value.trim());
-  const matches = adminCompanies.filter(company =>
-    [company.name, company.nickname, company.tradeName, company.document, company.code]
-      .some(value => normalizeSearch(value).includes(term)));
+  const term = $('clientAdminSearch').value.trim();
+  const matches = adminCompanies;
   const holder = $('clientAdminCompanies');
   holder.replaceChildren();
   if (!matches.length) {
@@ -102,7 +124,7 @@ function renderAdminCompanies() {
   }
   const maxShown = 40;
   feedback('clientAdminStatus', matches.length + (matches.length === 1 ? ' empresa disponível.' : ' empresas disponíveis.')
-    + (matches.length > maxShown ? ' Refine a busca para ver as demais.' : ''));
+    + (adminHasMore || matches.length > maxShown ? ' Refine a busca por código ou nome para ver as demais.' : ''));
   for (const company of matches.slice(0, maxShown)) {
     const button = element('button', '', 'client-admin-company');
     button.type = 'button';
@@ -119,11 +141,11 @@ function renderAdminCompanies() {
       feedback('clientError', '');
       feedback('clientAdminStatus', 'Abrindo painel da empresa…');
       try {
-        await openClientAssistance(requestPlatform, company.id);
+        await openClientAdminAccess(requestPlatform, company.id);
       } catch (error) {
         adminNavigating = false;
         button.disabled = false;
-        feedback('clientAdminStatus', error.message || 'Não foi possível iniciar o acesso assistido.');
+        feedback('clientAdminStatus', error.message || 'Não foi possível iniciar o acesso administrativo.');
       }
     });
     holder.append(button);
@@ -138,10 +160,32 @@ $('clientAdminLoginAsClient').addEventListener('click', () => {
   username.focus();
 });
 $('clientLoginBackToAdmin').addEventListener('click', () => {
-  if (adminPortalAvailable) { session=null; show('admin'); }
+  if (adminPortalAvailable) { session=null; show('admin'); void loadAdminCompanies(); }
 });
+async function loadAdminCompanies() {
+  const version = ++adminSearchVersion;
+  if (view !== 'admin' || adminNavigating) return;
+  $('clientAdminReload').hidden = true;
+  feedback('clientAdminStatus', 'Buscando empresas…');
+  try {
+    const data = await requestPlatform('/clients/admin-app-search?q=' + encodeURIComponent($('clientAdminSearch').value.trim()));
+    if (version !== adminSearchVersion || view !== 'admin' || adminNavigating) return;
+    adminCompanies = (Array.isArray(data.clients) ? data.clients : []).filter(company => company.active === true);
+    adminHasMore = Boolean(data.hasMore);
+    renderAdminCompanies();
+  } catch (error) {
+    if (version !== adminSearchVersion || view !== 'admin') return;
+    feedback('clientAdminStatus', error.message || 'Não foi possível consultar as empresas.');
+    $('clientAdminReload').hidden = false;
+  }
+}
 $('clientAdminSearch').addEventListener('input', () => {
-  if (view === 'admin' && !adminNavigating) renderAdminCompanies();
+  if (view !== 'admin' || adminNavigating) return;
+  clearTimeout(adminSearchTimer);
+  adminSearchVersion++;
+  $('clientAdminCompanies').replaceChildren();
+  feedback('clientAdminStatus', 'Buscando empresas…');
+  adminSearchTimer = setTimeout(() => { void loadAdminCompanies(); }, 250);
 });
 
 function feedback(id, value) {
@@ -158,7 +202,8 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   const copy = {
     loading: ['Portal do Cliente', 'Verificando seu acesso…'],
     retry: ['Portal do Cliente', ''],
-    admin: ['Visualizar empresa como suporte', 'Escolha uma empresa para consultar seu aplicativo em modo somente leitura. Para acessar com o login de cliente, use o botão abaixo.'],
+    admin: ['Acessar App Cliente', 'Busque pelo código ou nome da empresa para abrir o aplicativo com acesso administrativo.'],
+    adminEnd: ['Acesso administrativo encerrado', 'Volte ao painel e selecione a empresa novamente para continuar.'],
     assistEnd: ['Acesso assistido encerrado', 'Inicie uma nova sessão de suporte pelo painel administrativo da Maximum.'],
     login: ['Entrar no portal', 'Use o CNPJ, CPF ou CAEPF do cadastro e sua senha ou código de primeiro acesso.'],
     activate: ['Definir sua primeira senha', 'Crie uma senha pessoal para acessar o portal.'],
@@ -167,10 +212,14 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   };
   const [title, description] = copy[view];
   $('clientAuthLayout').hidden = isActive;
-  $('clientAdminReturn').hidden = view !== 'assistEnd';
-  $('clientEditPassword').hidden = isActive && Boolean(session?.assisted);
+  $('clientAdminReturn').hidden = !['assistEnd','adminEnd'].includes(view);
+  $('clientEditPassword').hidden = isActive && Boolean(session?.assisted || session?.administrative);
   $('clientAssistedNotice').hidden = !isActive || !session?.assisted;
-  $('clientRoleTag').textContent = isActive && session?.assisted ? 'Suporte • leitura' : 'Área segura';
+  $('clientAdministrativeNotice').hidden = !isActive || !session?.administrative;
+  $('clientAdminActor').textContent = isActive && session?.administrative
+    ? session.client.name + ' · ' + (session.administration?.actorName || 'Administrador Maximum') : '';
+  feedback('clientAdministrativeStatus', '');
+  $('clientRoleTag').textContent = isActive && session?.administrative ? 'Administrador' : isActive && session?.assisted ? 'Suporte • leitura' : 'Área segura';
   $('clientAssistName').textContent = isActive && session?.assisted
     ? 'Administrador: ' + (session.assistance?.actorName || 'Maximum') + ' · Sessão temporária' : '';
   $('clientAccount').hidden = !isActive;
@@ -180,7 +229,7 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   $('clientDescription').hidden = !description;
   $('clientAdminAccess').hidden = view !== 'admin';
   $('clientLoginBackToAdmin').hidden = view !== 'login' || !adminPortalAvailable;
-  $('clientLoginHelp').hidden = view === 'admin' || view === 'assistEnd';
+  $('clientLoginHelp').hidden = ['admin','assistEnd','adminEnd'].includes(view);
   login.hidden = view !== 'login';
   change.hidden = !isChanging;
   $('clientRetry').hidden = view !== 'retry';
@@ -195,6 +244,8 @@ function show(nextView, { focus = true, notice = '', error = '' } = {}) {
   if (!isActive) {
     documentAlerts.hide();
     closeClientStories();
+    adminTools.close();
+    adminSearchVersion++;
     notificationVersion++;
     notificationItems = [];
   }
@@ -409,7 +460,7 @@ function todayInSaoPaulo() {
 function seenNotificationIds() {
   if (!session?.client?.id || session.assisted) return [];
   try {
-    const stored = JSON.parse(localStorage.getItem('maximum:client-notices:v1:' + session.client.id) || '[]');
+    const stored = JSON.parse(localStorage.getItem('maximum:client-notices:v1:' + (session.administrative ? 'admin:' : '') + session.client.id) || '[]');
     return Array.isArray(stored) ? stored.filter(id => typeof id === 'string').slice(-80) : [];
   } catch { return []; }
 }
@@ -418,7 +469,7 @@ function saveSeenNotificationIds(ids) {
   if (!session?.client?.id || session.assisted) return;
   try {
     // Somente IDs opacos, jamais o conteúdo dos documentos ou valores financeiros.
-    localStorage.setItem('maximum:client-notices:v1:' + session.client.id,
+    localStorage.setItem('maximum:client-notices:v1:' + (session.administrative ? 'admin:' : '') + session.client.id,
       JSON.stringify(ids.filter(id => typeof id === 'string').slice(-80)));
   } catch { /* Armazenamento pode estar desabilitado no navegador. */ }
 }
@@ -454,7 +505,7 @@ function renderNotifications() {
         event.preventDefault();
         void request('document-requests/'+encodeURIComponent(requestId))
           .then(data=>{
-            if(view==='account'&&data?.item)documentAlerts.open(data.item,session.client.id,{assistMode:Boolean(session?.assisted)});
+            if(view==='account'&&data?.item)documentAlerts.open(data.item,session.client.id,{assistMode:Boolean(session?.assisted),adminCompanyId});
           })
           .catch(()=>{window.location.hash='#modulo-documentos';});
       }
@@ -488,7 +539,7 @@ async function loadNotifications() {
   if (version !== notificationVersion || view !== 'account' || session?.client?.id !== companyId) return;
   notificationItems = buildClientNotifications(loaded, todayInSaoPaulo());
   if(allowed.has('documentos')&&loaded.requests){
-    documentAlerts.update(loaded.requests,companyId,{assistMode:Boolean(session?.assisted)});
+    documentAlerts.update(loaded.requests,companyId,{assistMode:Boolean(session?.assisted),adminCompanyId});
   } else if(!allowed.has('documentos'))documentAlerts.hide();
   notificationErrors = errors.length > 0;
   renderNotifications();
@@ -563,7 +614,7 @@ function renderProfileIdentity() {
   $('clientProfileDocument').textContent = session?.client?.username || '';
   $('clientProfileInitials').textContent = clientProfileInitials(name);
   $('clientPhotoActions').hidden = Boolean(session?.assisted);
-  $('clientEditPassword').hidden = Boolean(session?.assisted);
+  $('clientEditPassword').hidden = Boolean(session?.assisted || session?.administrative);
   feedback('clientPhotoStatus', '');
 }
 
@@ -585,7 +636,7 @@ async function loadProfilePhoto() {
   try {
     const response = await fetch('/v1/client/avatar', {
       method: 'GET', credentials: 'same-origin', cache: 'no-store',
-      headers: assistMode ? { 'x-client-assist': '1' } : {},
+      headers: clientSessionHeaders(sessionContext),
     });
     if (!response.ok) return; // Sem foto cadastrada: manter as iniciais.
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(response.headers.get('content-type'))) return;
@@ -687,7 +738,7 @@ $('clientRemovePhoto').addEventListener('click', async () => {
   try {
     const response = await fetch('/v1/client/avatar', {
       method: 'DELETE', credentials: 'same-origin', redirect: 'error',
-      headers: { 'x-csrf-token': session.csrfToken, ...(assistMode ? { 'x-client-assist': '1' } : {}) },
+      headers: { 'x-csrf-token': session.csrfToken, ...clientSessionHeaders(sessionContext) },
     });
     const result = await response.json().catch(() => null);
     if (!response.ok) throw new Error(result?.message || 'Não foi possível remover a foto.');
@@ -847,10 +898,12 @@ function workspaceList(module, data) {
     row.append(fieldRows(summary));
     if (item.filename) {
       const download = element('a', 'Baixar ' + item.filename, 'client-file-download');
-      download.href = '/v1/client/modules/' + module.id + '/' + encodeURIComponent(item.id) + '/arquivo' + (assistMode ? '?assist=1' : '');
+      download.href = resourceUrl('/v1/client/modules/' + module.id + '/' + encodeURIComponent(item.id) + '/arquivo');
       download.download = item.filename;
       row.append(download);
     }
+    const adminActions = adminTools.workspaceActions(module, item);
+    if (adminActions) row.append(adminActions);
     list.append(row);
   }
   const titles = { guias: 'Guias e impostos disponíveis', financeiro: 'Boletos e cobranças publicados', documentos: 'Documentos da empresa' };
@@ -864,7 +917,7 @@ function workspaceList(module, data) {
 function renderModule(module, data) {
   if (module.id === 'cadastro') return organization(data);
   if (module.id === 'financeiro') {
-    const section = renderClientBilling(data, { assistMode });
+    const section = renderClientBilling(data, { assistMode, adminCompanyId, renderAdminActions: item => adminTools.workspaceActions(module,item) });
     appendPagination(section, data, module);
     return [section];
   }
@@ -896,7 +949,7 @@ async function openModule(module, page, focus, notice = '') {
     const blocks = renderModule(module, data);
     if (module.id === 'documentos') {
       const requestSection = renderDocumentRequests(requestData?.error ? { items: [] } : requestData,
-        { request, assistMode, onUpdated: async () => {
+        { request, assistMode, adminCompanyId, renderAdminActions: item => adminTools.requestActions(item), onUpdated: async () => {
           await openModule(module,page,false,'Documento enviado com sucesso.');
           await loadNotifications();
         } });
@@ -904,6 +957,8 @@ async function openModule(module, page, focus, notice = '') {
         'Não foi possível consultar os pedidos de documentos: ' + requestData.error.message, 'client-feed-message'));
       blocks.unshift(requestSection);
     }
+    const adminControls = adminTools.moduleControls(module);
+    if (adminControls) blocks.unshift(adminControls);
     $('clientModuleData').replaceChildren(...blocks);
     feedback('clientModuleStatus', notice);
   } catch (error) {
@@ -980,8 +1035,8 @@ function showAccountRoute(focus = false) {
   $('clientModuleData').replaceChildren();
   $('clientOverview').hidden = false;
   void hydrateClientFeed({
-    modules: session.modules ?? [], request, clientId: session.client.id, assisted: Boolean(session.assisted),
-    onRequestOpen: item => documentAlerts.open(item,session.client.id,{assistMode:Boolean(session?.assisted)}),
+    modules: session.modules ?? [], request, clientId: session.client.id, assisted: Boolean(session.assisted), adminCompanyId,
+    onRequestOpen: item => documentAlerts.open(item,session.client.id,{assistMode:Boolean(session?.assisted),adminCompanyId}),
     isCurrent: () => view === 'account' && version === moduleVersion,
   });
   if (window.location.hash === '#atualizacoes') {
@@ -990,23 +1045,24 @@ function showAccountRoute(focus = false) {
 }
 
 function showSession(data, focus = true) {
-  session = data.client ? data : null;
-  show(session ? (session.mustChangePassword ? 'activate' : 'account') : assistMode ? 'assistEnd' : 'login', { focus });
+  const validAdmin = !adminMode || (data?.administrative === true && data?.client?.id === adminCompanyId && data?.assisted !== true);
+  session = data?.client && validAdmin ? data : null;
+  show(session ? (session.mustChangePassword ? 'activate' : 'account') : adminMode ? 'adminEnd' : assistMode ? 'assistEnd' : 'login', { focus });
 }
 
 async function restoreSession() {
   show('loading', { focus:false });
-  // Em suporte só há acesso de leitura. No portal comum, uma sessão autenticada
-  // do cliente deve prevalecer sobre o login administrativo no mesmo navegador.
-  if (assistMode) {
+  // Os modos administrativos explícitos usam sua própria sessão. No portal comum,
+  // a sessão do cliente prevalece; a troca explícita abre o seletor de empresas.
+  if (adminMode || assistMode) {
     try { showSession(await request('session'),false); }
-    catch { show('assistEnd',{error:'Não foi possível validar o acesso assistido.'}); }
+    catch { show(adminMode ? 'adminEnd' : 'assistEnd',{error:'Não foi possível validar seu acesso à empresa.'}); }
     return;
   }
   try {
     const clientSession=await request('session');
-    if (clientSession?.client) { showSession(clientSession,false); return; }
-  } catch { /* Sem sessão de cliente: oferecer login ou suporte. */ }
+    if (clientSession?.client && !selectorMode) { showSession(clientSession,false); return; }
+  } catch { /* Sem sessão de cliente: oferecer login ou seleção administrativa. */ }
   try {
     const platform=await requestPlatform('/session');
     adminPortalAvailable=Boolean(platform.user?.active && platform.user.role==='admin' && platform.csrfToken);
@@ -1016,16 +1072,7 @@ async function restoreSession() {
         adminNavigating=false;
         session=null;
         show('admin',{focus:false});
-        $('clientAdminReload').hidden=true;
-        feedback('clientAdminStatus','Carregando empresas disponíveis…');
-        try {
-          const {clients}=await requestPlatform('/clients/app');
-          adminCompanies=(Array.isArray(clients)?clients:[]).filter(company=>company.active===true);
-          renderAdminCompanies();
-        } catch(error) {
-          feedback('clientAdminStatus',error.message||'Não foi possível consultar as empresas.');
-          $('clientAdminReload').hidden=false;
-        }
+        await loadAdminCompanies();
         return;
       }
     }
@@ -1037,7 +1084,7 @@ function present(error) {
   if (error.status === 401 && error.code === 'UNAUTHORIZED') {
     session = null;
     change.reset();
-    show(assistMode ? 'assistEnd' : 'login', { error: error.message });
+    show(adminMode ? 'adminEnd' : assistMode ? 'assistEnd' : 'login', { error: error.message });
   } else {
     feedback(view === 'account' ? 'clientAccountError' : 'clientError', error.message || 'Não foi possível concluir. Tente novamente.');
   }
@@ -1093,6 +1140,7 @@ change.addEventListener('submit', async event => {
 });
 
 $('clientEditPassword').addEventListener('click', () => {
+  if (session?.administrative || session?.assisted) return;
   change.reset();
   show('change');
   current.focus();
@@ -1109,17 +1157,19 @@ window.addEventListener('hashchange', () => showAccountRoute(true));
 $('clientRetry').addEventListener('click', restoreSession);
 $('clientAdminReload').addEventListener('click', () => {
   $('clientAdminReload').hidden = true;
-  void restoreSession();
+  if (view === 'admin') void loadAdminCompanies();
+  else void restoreSession();
 });
 $('clientHomeRefresh').addEventListener('click', () => {
   if (view === 'account') showAccountRoute(false);
 });
-async function leave() {
+async function leave(destination = '/painel') {
   closeHeaderPopovers();
   if ($('clientMoreDialog').open) $('clientMoreDialog').close();
   logout.disabled = accountLogout.disabled = true;
   try {
     await request('logout', {});
+    if (adminMode) { window.location.assign(destination); return; }
     session = null;
     change.reset();
     window.history.replaceState(null, '', window.location.pathname);
@@ -1130,8 +1180,12 @@ async function leave() {
     logout.disabled = accountLogout.disabled = false;
   }
 }
-logout.addEventListener('click', leave);
-accountLogout.addEventListener('click', leave);
+logout.addEventListener('click', () => void leave());
+accountLogout.addEventListener('click', () => void leave());
+$('clientAdminSwitchCompany').addEventListener('click', () => void leave('/cliente?selecionar=1'));
+$('clientAdminBackToPlatform').addEventListener('click', () => void leave('/painel'));
+$('clientAdminEditProfile').addEventListener('click', () => void adminTools.openProfile());
+$('clientAdminEditModules').addEventListener('click', () => adminTools.openModules());
 
 document.documentElement.dataset.clientPortalBooted = 'true';
 void restoreSession();

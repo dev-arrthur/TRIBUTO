@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { bottomNavigationModules, clientProfileInitials, dockIndicatorGeometry } from '../web/client-navigation.js';
+import { clientSessionHeaders } from '../web/client-session-context.js';
 
 const modules = ['cadastro', 'fiscal', 'guias', 'financeiro', 'documentos', 'nfse', 'societario']
   .map(id => ({ id, label: id, icon: 'file-earmark' }));
@@ -38,7 +39,7 @@ test('página integra foto à direita, menu de conta e navbar inferior responsiv
   assert.match(html, /id="clientMoreDialog"/);
   assert.match(js, /bottomNavigationModules\(modules\)/);
   assert.match(js, /clientMoreModules'\)\.classList\.toggle\('active'/);
-  assert.match(js, /'x-client-assist': '1'/);
+  assert.deepEqual(clientSessionHeaders({ assistMode:true }), { 'x-client-assist':'1' });
   assert.match(css, /@media\(max-width: 900px\)/);
   assert.match(css, /\.client-bottom-nav\s*\{[\s\S]*?position: fixed/);
   assert.match(css, /safe-area-inset-bottom/);

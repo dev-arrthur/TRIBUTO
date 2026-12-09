@@ -20,7 +20,7 @@ export function normalizeStoryUrl(value) {
 }
 
 export class ClientNewsLikesStore {
-  constructor(platformStore) { this.pool = platformStore.pool; }
+  constructor(platformStore) { this.platformStore = platformStore; this.pool = platformStore.pool; }
 
   async initialize() {
     await this.pool.query([
@@ -41,22 +41,31 @@ export class ClientNewsLikesStore {
     return rows.map(row => row.article_url);
   }
 
-  async set(clientId, rawUrl, liked) {
+  async set(clientId, rawUrl, liked, administrative = null) {
     if (typeof liked !== 'boolean') throw new ApiError(400, 'STORY_LIKE_INVALID', 'Informe se deseja curtir a notícia.');
     const url = normalizeStoryUrl(rawUrl);
     const hash = createHash('sha256').update(url).digest('hex');
-    if (liked) {
-      await this.pool.execute(
-        'INSERT INTO platform_client_news_likes (client_id,article_hash,article_url,created_at)'
-          + ' VALUES (?,?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE created_at=created_at',
-        [clientId, hash, url],
-      );
-    } else {
-      await this.pool.execute(
-        'DELETE FROM platform_client_news_likes WHERE client_id=? AND article_hash=?',
-        [clientId, hash],
-      );
-    }
-    return { url, liked };
+    const write = async connection => {
+      if (liked) {
+        await connection.execute(
+          'INSERT INTO platform_client_news_likes (client_id,article_hash,article_url,created_at)'
+            + ' VALUES (?,?,?,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE created_at=created_at',
+          [clientId, hash, url],
+        );
+      } else {
+        await connection.execute(
+          'DELETE FROM platform_client_news_likes WHERE client_id=? AND article_hash=?',
+          [clientId, hash],
+        );
+      }
+      return { url, liked };
+    };
+    if (!administrative) return write(this.pool);
+    return this.platformStore.transaction(async connection => {
+      await administrative.verifyScope(connection);
+      const result = await write(connection);
+      await this.platformStore.insertAudit(connection, 'client.admin.news.like', administrative.actorId, clientId, { url, liked });
+      return result;
+    });
   }
 }

@@ -1,3 +1,4 @@
+import { clientResourceUrl } from './client-session-context.js';
 import { prepareClientDocument, CLIENT_DOCUMENT_MAX_BYTES } from './client-document-compression.js';
 const departments={sucesso:'Sucesso do Cliente',fiscal:'Fiscal',contabil:'Contábil',dp:'Departamento Pessoal'};
 const purposes={abertura:'Abertura',continuidade:'Continuidade',regularizacao:'Regularização'};
@@ -23,10 +24,9 @@ function icon(name){const e=el('i','','bi bi-'+name);e.setAttribute('aria-hidden
 function humanSize(bytes){return bytes >= 1024*1024 ?
   (bytes/(1024*1024)).toFixed(2).replace('.',',')+' MB' :
   Math.max(1,Math.round(bytes/1024))+' KB';}
-function clientRequestFileUrl(requestId,assistMode=false,versionId=null){
+function clientRequestFileUrl(requestId,assistMode=false,versionId=null,adminCompanyId=null){
   const base='/v1/client/document-requests/'+encodeURIComponent(requestId);
-  return base+(versionId?'/versions/'+encodeURIComponent(versionId)+'/arquivo':'/arquivo')
-    +(assistMode?'?assist=1':'');
+  return clientResourceUrl(base+(versionId?'/versions/'+encodeURIComponent(versionId)+'/arquivo':'/arquivo'),{assistMode,adminCompanyId});
 }
 const canUpload=status=>['pendente','correcao-solicitada'].includes(status);
 export function clientDocumentRequestBucket(status) {
@@ -43,7 +43,7 @@ export function clientDocumentRequestCounts(items=[]) {
   return result;
 }
 export function renderDocumentRequests(data,{
-  request,assistMode=false,onUpdated,expanded=false
+  request,assistMode=false,adminCompanyId=null,renderAdminActions,onUpdated,expanded=false
 }={}){
   const wrap=el('section','','client-requests-section');
   if(!expanded)wrap.append(
@@ -85,7 +85,7 @@ export function renderDocumentRequests(data,{
       const text=el('span','Versão '+file.version+' · '+file.name
         +(file.size?' · '+humanSize(file.size):''));
       const anchor=el('a','Baixar','client-file-download');
-      anchor.href=clientRequestFileUrl(detail.item.id,assistMode,file.id);
+      anchor.href=clientRequestFileUrl(detail.item.id,assistMode,file.id,adminCompanyId);
       li.append(text,anchor);ul.append(li);
     }
     section.append(ul);
@@ -119,7 +119,7 @@ export function renderDocumentRequests(data,{
     if(item.dueDate)details.append(el('span','Prazo: '+item.dueDate.split('-').reverse().join('/')));
     if(item.responseFilename){
       const file=el('a','Baixar arquivo enviado','client-file-download');
-      file.href=clientRequestFileUrl(item.id,assistMode);
+      file.href=clientRequestFileUrl(item.id,assistMode,null,adminCompanyId);
       details.append(file);
     }
     card.append(details);
@@ -199,6 +199,8 @@ export function renderDocumentRequests(data,{
         card.append(assist);
       }
       if(detail?.versions)card.append(renderHistory(detail));
+      const adminActions=renderAdminActions?.(item);
+      if(adminActions)card.append(adminActions);
     }
     return card;
   }
@@ -302,10 +304,10 @@ export function renderDocumentRequests(data,{
 
 // O alerta utiliza somente pedidos publicados e visíveis na sessão autenticada.
 export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,description,
-  openButton,closeButton,request,onUploaded}={}) {
-  let company=null,assisted=false,pending=[],inactive=false;
+  openButton,closeButton,request,renderAdminActions,onUploaded}={}) {
+  let company=null,assisted=false,adminCompanyId=null,pending=[],inactive=false;
   const sessionSeen=new Map();
-  const key=()=> 'maximum:client:requests:notice:v1:'+company;
+  const key=()=> 'maximum:client:requests:notice:v1:'+(adminCompanyId?'admin:':'')+company;
   function seen(){
     let stored=[];
     try {const records=JSON.parse(localStorage.getItem(key())||'[]');
@@ -342,7 +344,7 @@ export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,des
     subtitle.textContent=(departments[item.department]||'Maximum Contábil')
       +(item.dueDate?' · Prazo '+item.dueDate.split('-').reverse().join('/'):'');
     const detailView=renderDocumentRequests({items:[item],versions:info?.versions || []},{
-      request,assistMode:assisted,expanded:true,onUpdated:async()=>{
+      request,assistMode:assisted,adminCompanyId,renderAdminActions,expanded:true,onUpdated:async()=>{
         pending=pending.filter(row=>row.id!==item.id);
         render();close();await onUploaded?.();
       }
@@ -373,13 +375,13 @@ export function mountClientDocumentAlerts({banner,dialog,body,title,subtitle,des
   return {
     open:(item,clientId,options={})=>{
       if(clientId&&company!==clientId)company=clientId;
-      assisted=Boolean(options.assistMode);
+      assisted=Boolean(options.assistMode);adminCompanyId=options.adminCompanyId??null;
       void openRequest(item);
     },
     update(data,id,options={}){
       if(inactive)return;
       const changed=company!==id;
-      company=id;assisted=Boolean(options.assistMode);
+      company=id;assisted=Boolean(options.assistMode);adminCompanyId=options.adminCompanyId??null;
       pending=Array.isArray(data?.items)?data.items.filter(item=>
         ['pendente','correcao-solicitada'].includes(item?.status)&&typeof item.id==='string'):[];
       if(changed&&dialog.open)close();

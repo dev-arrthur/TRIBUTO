@@ -31,6 +31,7 @@ for (const file of ['../web/index.html', '../web/brand.css', '../web/styles.css'
   await access(new URL(file, import.meta.url));
 }
 const web = new URL('../web/', import.meta.url);
+for (const file of ['client-admin-access.js', 'client-admin-access.css', 'client-admin-tools.js', 'client-admin-tools.css', 'client-session-context.js']) await access(new URL(file, web));
 for (const name of await readdir(web)) {
   if (name.endsWith('.js')) execFileSync(process.execPath, ['--check', fileURLToPath(new URL(name, web))], { stdio: 'inherit' });
 }

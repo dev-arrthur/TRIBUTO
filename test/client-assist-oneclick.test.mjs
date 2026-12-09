@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { openClientAssistance, ASSISTED_PORTAL_URL } from '../web/client-assist.js';
+import { openClientAdminAccess } from '../web/client-admin-access.js';
 
 const id = '11111111-2222-3333-4444-555555555555';
 
@@ -31,7 +32,7 @@ test('erro, acesso sem permissão ou resposta inválida nunca abrem o portal', a
   assert.equal(navigations, 0);
 });
 
-test('o portal diferencia suporte em leitura e login real de cliente, sem misturar suas sessões', async () => {
+test('o portal oferece administração separada do suporte em leitura e do login pessoal do cliente', async () => {
   const html = await readFile(new URL('../web/client-portal.html', import.meta.url), 'utf8');
   const client = await readFile(new URL('../web/client-portal.js', import.meta.url), 'utf8');
   const app = await readFile(new URL('../web/tech-client.js', import.meta.url), 'utf8');
@@ -43,11 +44,18 @@ test('o portal diferencia suporte em leitura e login real de cliente, sem mistur
   assert.match(html, /id="clientLoginBackToAdmin"/);
   assert.ok(client.indexOf("clientSession=await request('session')") <
     client.indexOf("platform=await requestPlatform('/session')"),
-    'A sessão autenticada do cliente deve ser considerada antes do painel de suporte.');
+    'O portal comum preserva a sessão autenticada do cliente antes de oferecer a seleção administrativa.');
   assert.match(client, /clientLoginMode/);
   assert.match(client, /show\('login', \{ notice:/);
-  assert.match(client, /requestPlatform\('\/clients\/app'\)/);
-  assert.match(client, /openClientAssistance\(requestPlatform, company\.id\)/);
+  const calls = [];
+  const visited = [];
+  await openClientAdminAccess(async (path, options) => {
+    calls.push({ path, options });
+    return { portalUrl:'/cliente?admin=1&empresa='+id, administrative:true, readOnly:false };
+  }, id, url => visited.push(url));
+  assert.deepEqual(calls, [{path:'/clients/'+id+'/access/admin',options:{method:'POST',body:{}}}]);
+  assert.deepEqual(visited, ['/cliente?admin=1&empresa='+id]);
+  assert.notEqual(visited[0], ASSISTED_PORTAL_URL);
   assert.match(app, /openClientAssistance\(lookup, detail\.id\)/);
   assert.match(wizard, /openClientAssistance\(request, client\.id\)/);
   assert.doesNotMatch(wizard, /window\.prompt\('Qual é o motivo do suporte/);

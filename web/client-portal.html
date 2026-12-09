@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/client-desktop.css">
   <link rel="stylesheet" href="/client-theme.css">
   <link rel="stylesheet" href="/client-navbar.css">
+  <link rel="stylesheet" href="/client-admin-tools.css">
   <script defer src="/client-boot-guard.js"></script>
   <script type="module" src="/client-theme.js"></script>
   <script type="module" src="/client-portal.js"></script>
@@ -41,15 +42,15 @@
           <button id="clientRetry" class="button button-quiet" type="button" hidden>Tentar novamente</button>
           <button id="clientBootReload" class="button button-primary" type="button" hidden>Atualizar página</button>
           <section id="clientAdminAccess" class="client-admin-access" aria-label="Acesso direto do administrador" hidden>
-            <p class="client-admin-description"><i class="bi bi-shield-check" aria-hidden="true"></i> Visualize a empresa em modo de suporte, somente leitura. Para testar o acesso real, use o login próprio do cliente.</p>
-            <button id="clientAdminLoginAsClient" type="button" class="button button-primary button-full"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Entrar como cliente (login normal)</button>
+            <p class="client-admin-description"><i class="bi bi-shield-check" aria-hidden="true"></i> Abra o aplicativo da empresa com suas permissões de administrador para consultar, enviar e editar os dados.</p>
             <div class="field">
-              <label for="clientAdminSearch">Buscar empresa</label>
-              <input id="clientAdminSearch" type="search" autocomplete="off" placeholder="Nome, código, CNPJ ou CPF" aria-controls="clientAdminCompanies">
+              <label for="clientAdminSearch">Código ou nome da empresa</label>
+              <input id="clientAdminSearch" type="search" autocomplete="off" placeholder="Digite o código ou nome da empresa" maxlength="120" aria-controls="clientAdminCompanies">
             </div>
             <p id="clientAdminStatus" class="client-admin-status" role="status"></p>
             <button id="clientAdminReload" class="button button-quiet" type="button" hidden>Tentar novamente</button>
             <div id="clientAdminCompanies" class="client-admin-companies" aria-label="Empresas disponíveis"></div>
+            <button id="clientAdminLoginAsClient" type="button" class="button button-quiet button-full"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Entrar como cliente (login normal)</button>
             <a class="client-assist-return" href="/painel">Voltar à Central Maximum</a>
           </section>
           <form id="clientLogin" method="post" action="/v1/client/login" hidden>
@@ -64,7 +65,7 @@
             </div>
             <button class="button button-primary button-full" type="submit">Acessar meu painel <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
           </form>
-          <button id="clientLoginBackToAdmin" type="button" class="button button-quiet button-full" hidden>Voltar às empresas do suporte</button>
+          <button id="clientLoginBackToAdmin" type="button" class="button button-quiet button-full" hidden>Voltar à busca de empresas</button>
           <form id="clientChange" method="post" action="/v1/client/change-password" hidden>
             <div id="clientCurrentField" class="field">
               <label for="clientCurrentPassword">Senha atual</label>
@@ -261,6 +262,17 @@
             </div>
           </div>
         </header>
+        <section id="clientAdministrativeNotice" class="client-admin-toolbar" aria-label="Administração do aplicativo" hidden>
+          <div class="client-admin-toolbar-identity"><i class="bi bi-shield-check" aria-hidden="true"></i><div>
+            <strong>Acesso administrativo</strong><small id="clientAdminActor"></small><small id="clientAdministrativeStatus" role="status" hidden></small>
+          </div></div>
+          <div class="client-admin-toolbar-actions">
+            <button id="clientAdminEditProfile" type="button">Editar empresa</button>
+            <button id="clientAdminEditModules" type="button">Serviços do cliente</button>
+            <button id="clientAdminSwitchCompany" type="button">Trocar empresa</button>
+            <button id="clientAdminBackToPlatform" type="button">Voltar ao painel</button>
+          </div>
+        </section>
         <aside id="clientDocumentAlert" class="client-document-banner" role="status" aria-live="polite" hidden>
           <div class="client-document-banner-icon"><i class="bi bi-file-earmark-check" aria-hidden="true"></i></div>
           <div class="client-document-banner-copy">

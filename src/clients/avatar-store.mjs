@@ -8,9 +8,7 @@ const CREATE_TABLE = [
   'client_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,',
   'mime_type VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,',
   'image_data MEDIUMBLOB NOT NULL,',
-  'updated_at DATETIME(3) NOT NULL,',
-  'CONSTRAINT fk_portal_avatar_account FOREIGN KEY (client_id) REFERENCES platform_client_accounts (client_id)',
-  'ON DELETE CASCADE)',
+  'updated_at DATETIME(3) NOT NULL)',
   'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4',
 ].join(' ');
 
@@ -48,11 +46,17 @@ export function validateClientAvatar(payload) {
 
 export class ClientAvatarStore {
   constructor(platformStore) {
+    this.platformStore = platformStore;
     this.pool = platformStore.pool;
   }
 
   async initialize() {
     await this.pool.query(CREATE_TABLE);
+    // A company avatar belongs to its registered company, including companies
+    // whose external login has not been activated. Never create an account or
+    // replace credentials as a side effect of an administrator changing a photo.
+    const [[legacy]] = await this.pool.execute("SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='platform_client_portal_avatars' AND CONSTRAINT_NAME='fk_portal_avatar_account' AND CONSTRAINT_TYPE='FOREIGN KEY'");
+    if (legacy) await this.pool.query('ALTER TABLE platform_client_portal_avatars DROP FOREIGN KEY fk_portal_avatar_account');
   }
 
   async get(clientId) {
@@ -63,16 +67,26 @@ export class ClientAvatarStore {
     return row ? { mimeType: row.mime_type, bytes: Buffer.from(row.image_data) } : null;
   }
 
-  async save(clientId, { mimeType, bytes }) {
-    await this.pool.execute([
+  async write(clientId, administrative, action, callback) {
+    if (!administrative) return callback(this.pool);
+    return this.platformStore.transaction(async connection => {
+      await administrative.verifyScope(connection);
+      await callback(connection);
+      await this.platformStore.insertAudit(connection, action, administrative.actorId, clientId);
+    });
+  }
+
+  async save(clientId, { mimeType, bytes }, administrative = null) {
+    await this.write(clientId, administrative, 'client.admin.avatar.save', connection => connection.execute([
       'INSERT INTO platform_client_portal_avatars (client_id, mime_type, image_data, updated_at)',
       'VALUES (?, ?, ?, UTC_TIMESTAMP(3))',
       'ON DUPLICATE KEY UPDATE mime_type = VALUES(mime_type), image_data = VALUES(image_data),',
       'updated_at = UTC_TIMESTAMP(3)',
-    ].join(' '), [clientId, mimeType, bytes]);
+    ].join(' '), [clientId, mimeType, bytes]));
   }
 
-  async remove(clientId) {
-    await this.pool.execute('DELETE FROM platform_client_portal_avatars WHERE client_id = ?', [clientId]);
+  async remove(clientId, administrative = null) {
+    await this.write(clientId, administrative, 'client.admin.avatar.remove', connection =>
+      connection.execute('DELETE FROM platform_client_portal_avatars WHERE client_id = ?', [clientId]));
   }
 }

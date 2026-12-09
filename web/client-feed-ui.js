@@ -37,7 +37,7 @@ export function closeClientStories() { storyController?.close(); }
 
 // Widgets independentes: o erro ou a lentidão de um endpoint jamais bloqueia os demais.
 // Todos os acessos ao servidor são limitados em tempo pelo client-network.js.
-export async function hydrateClientFeed({ modules, request, isCurrent, clientId, assisted = false, onRequestOpen } = {}) {
+export async function hydrateClientFeed({ modules, request, isCurrent, clientId, assisted = false, adminCompanyId = null, onRequestOpen } = {}) {
   const allowed = new Set((modules || []).map(module => module.id));
   const grants = [...allowed];
   const loaded = {};
@@ -196,7 +196,7 @@ export async function hydrateClientFeed({ modules, request, isCurrent, clientId,
       if (!storyController) storyController = createClientStories({ request });
       const list = Array.isArray(data.items) ? data.items : [];
       stories.hidden = !list.length;
-      await storyController.setStories(list,{clientId,assisted});
+      await storyController.setStories(list,{clientId,assisted,adminCompanyId});
     } catch {
       if (!current()) return;
       stories.hidden = false;

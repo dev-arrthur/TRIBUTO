@@ -1,3 +1,4 @@
+import { clientResourceUrl } from './client-session-context.js';
 const money = new Intl.NumberFormat('pt-BR', { style:'currency', currency:'BRL' });
 function el(tag,text='',klass='') { const node=document.createElement(tag);node.textContent=text;node.className=klass;return node; }
 function icon(name){const i=el('i','','bi bi-'+name);i.setAttribute('aria-hidden','true');return i;}
@@ -20,7 +21,7 @@ function safePaymentUrl(value){
   try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password?url.href:null;}
   catch{return null;}
 }
-export function renderClientBilling(data,{assistMode=false}={}){
+export function renderClientBilling(data,{assistMode=false,adminCompanyId=null,renderAdminActions}={}){
   const section=el('div','','client-billing-experience');
   section.append(el('p','Consulte as faturas publicadas pela Maximum. Os pagamentos são feitos pelo boleto ou link disponibilizado, e a confirmação da situação é realizada pelo escritório.','client-billing-explainer'));
   const toolbar=el('div','','client-billing-tabs');
@@ -68,7 +69,7 @@ export function renderClientBilling(data,{assistMode=false}={}){
       }
       if(item.filename){
         const link=el('a','','client-bill-action');
-        link.href='/v1/client/modules/financeiro/'+encodeURIComponent(item.id)+'/arquivo'+(assistMode?'?assist=1':'');
+        link.href=clientResourceUrl('/v1/client/modules/financeiro/'+encodeURIComponent(item.id)+'/arquivo',{assistMode,adminCompanyId});
         link.download=item.filename;
         link.append(icon('download'),el('span',canPay?'Baixar boleto':'Ver arquivo'));actions.append(link);
       }
@@ -83,7 +84,10 @@ export function renderClientBilling(data,{assistMode=false}={}){
         actions.append(button,digits);
       }
       if(!actions.children.length)actions.append(el('small',state.value==='pago'?'Pagamento confirmado pela Maximum.':'Nenhum meio de pagamento foi anexado a esta fatura.','client-feed-message'));
-      card.append(actions);grid.append(card);
+      card.append(actions);
+      const adminActions=renderAdminActions?.(item);
+      if(adminActions)card.append(adminActions);
+      grid.append(card);
     }
   }
   for(const [id,label] of filters){
