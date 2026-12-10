@@ -104,7 +104,7 @@ export function mountMarketingCalendar(root, {
         <footer class="mp-board-footer"><div class="mp-legend" aria-label="Situações dos posts"><span data-state="planned">Em produção</span><span data-state="ready">Pronto</span><span data-state="published">Publicado</span><span data-state="overdue">Atrasado</span></div><span data-mp="syncStatus">Atualização automática</span></footer>
       </div>
     </section>
-    <dialog class="mp-preview-dialog" data-mp="dialog" aria-label="Detalhes da publicação"><div class="mp-drawer-bar"><span><i class="bi bi-layout-sidebar-inset-reverse" aria-hidden="true"></i> Conteúdo em foco</span><button class="mp-icon" type="button" data-mp="closePreview" aria-label="Fechar prévia"><i class="bi bi-x-lg" aria-hidden="true"></i></button></div><div class="mp-preview" data-mp="preview"></div></dialog>`;
+    <dialog class="mp-preview-dialog" data-mp="dialog" aria-label="Detalhes da publicação"><div class="mp-drawer-bar"><span><i class="bi bi-layout-sidebar-inset-reverse" aria-hidden="true"></i> Conteúdo em foco</span><button class="mp-icon" type="button" data-mp="closePreview" aria-label="Fechar prévia"><i class="bi bi-x-lg" aria-hidden="true"></i></button></div><div class="mp-preview" data-mp="preview"></div><div class="mp-preview-footer" data-mp="previewFooter"></div></dialog>`;
   const ui = Object.fromEntries([...root.querySelectorAll('[data-mp]')].map(el => [el.dataset.mp, el]));
   ui.date.min = '1000-01-01'; ui.date.max = '9998-12-31';
   ui.channel.replaceChildren(new Option('Todos os canais', ''), ...Object.entries(MARKETING_CHANNELS).map(([key, item]) => new Option(item.title, key)));
@@ -332,16 +332,22 @@ export function mountMarketingCalendar(root, {
     if (focusedPost) ui.list.querySelector('[data-post-id="' + CSS.escape(focusedPost) + '"]')?.focus({ preventScroll: true });
   }
   function renderPreview({ focus = false } = {}) {
-    if (!active) { ui.preview.replaceChildren(); return; }
+    if (!active) { ui.preview.replaceChildren(); ui.previewFooter.replaceChildren(); return; }
     const scroll = ui.preview.scrollTop;
-    const focusedButton = ui.preview.contains(document.activeElement) && document.activeElement.tagName === 'BUTTON'
+    const focusedButton = ui.dialog.contains(document.activeElement) && document.activeElement.tagName === 'BUTTON'
       ? { text: document.activeElement.textContent, label: document.activeElement.getAttribute('aria-label') } : null;
     const item = active, state = publicationState(item, now()), schedule = publicationDateParts(item.scheduledAt);
     ui.preview.replaceChildren();
+    ui.previewFooter.replaceChildren();
     const header = node('header', 'mp-preview-heading');
     const label = node('div'); label.append(node('p', 'mp-eyebrow', 'PRÉVIA DO CONTEÚDO'), node('h3', '', 'Detalhes da publicação'));
     header.append(label, node('span', 'mp-format', FORMATS[item.postFormat] || 'Imagem'));
     ui.preview.append(header);
+    const layout = node('div', 'mp-preview-layout');
+    const visual = node('div', 'mp-preview-visual');
+    const content = node('div', 'mp-preview-content');
+    layout.append(visual, content);
+    ui.preview.append(layout);
     const social = node('div', 'mp-social-preview');
     social.dataset.format = item.postFormat || 'image';
     const identity = node('div', 'mp-social-identity');
@@ -350,6 +356,7 @@ export function mountMarketingCalendar(root, {
     const pictures = (item.attachments || []).filter(file => publicationFileUrl(item, file, true));
     gallery = Math.max(0, Math.min(gallery, pictures.length - 1));
     const media = node('div', 'mp-preview-media');
+    media.classList.toggle('is-empty', !pictures.length);
     if (pictures.length) media.append(imageFor(item, pictures[gallery], 'mp-art'));
     else {
       const placeholder = node('div', 'mp-art-placeholder');
@@ -378,27 +385,27 @@ export function mountMarketingCalendar(root, {
       : 'A legenda desta publicação ainda não foi preenchida.'));
     if (captionText.trim()) caption.append(button('Copiar legenda', 'mp-copy-caption', () => copyCaption(captionText, item.id)));
     social.append(caption);
-    ui.preview.append(social);
+    visual.append(social);
     const hint = node('p', 'mp-preview-hint', ['reel', 'video'].includes(item.postFormat)
       ? 'Prévia da capa e da legenda. O vídeo pode ser acessado pelo link do post.'
       : 'Prévia dos anexos e da legenda. A aparência final varia conforme o canal.');
-    ui.preview.append(hint);
+    visual.append(hint);
     const title = node('h4', 'mp-preview-title', item.title); title.tabIndex = -1;
     const badges = node('div', 'mp-preview-badges');
     const badge = node('span', 'mp-badge', state.label); badge.dataset.state = state.key;
     badges.append(badge);
     if (item.campaign) badges.append(node('span', 'mp-campaign', item.campaign));
-    ui.preview.append(title, badges);
+    content.append(title, badges);
     const metadata = node('dl', 'mp-details');
     const add = (name, value) => { metadata.append(node('dt', '', name), node('dd', '', value)); };
     add('Publicação', schedule.date ? publicationDayLabel(schedule.date, { short: true }) + ' às ' + schedule.time + ' · Brasília' : 'Data e hora a definir');
     add('Responsáveis', (item.responsiblePeople || []).map(person => person.name).join(', ') || 'Não definidos');
     if (item.dueAt) add('Prazo da tarefa', publicationDayLabel(item.dueAt, { short: true }));
-    ui.preview.append(metadata);
+    content.append(metadata);
     if (showDescription) {
       const details = node('section', 'mp-description');
       details.append(node('h4', '', 'Descrição da tarefa'), node('p', '', description));
-      ui.preview.append(details);
+      content.append(details);
     }
     const checklist = progressOf(item);
     if (checklist.total) {
@@ -409,7 +416,7 @@ export function mountMarketingCalendar(root, {
       review.append(bar);
       const list = node('ul');
       for (const entry of item.checklist) { const row = node('li'); row.append(icon(entry.done ? 'check2-circle' : 'circle'), node('span', '', entry.title)); row.classList.toggle('is-done', entry.done); list.append(row); }
-      review.append(list); ui.preview.append(review);
+      review.append(list); content.append(review);
     }
     if (item.attachments?.length) {
       const files = node('details', 'mp-files'); files.append(node('summary', '', 'Arquivos do post · ' + item.attachments.length));
@@ -419,13 +426,13 @@ export function mountMarketingCalendar(root, {
         const link = node('a', '', file.name); link.href = href; link.setAttribute('download', file.name);
         link.append(icon('download')); files.append(link);
       }
-      ui.preview.append(files);
+      content.append(files);
     }
     const postUrl = externalUrl(item.referenceUrl);
-    if (postUrl) { const link = node('a', 'mp-post-link', 'Abrir link do post ↗'); link.href = postUrl; link.target = '_blank'; link.rel = 'noopener noreferrer'; ui.preview.append(link); }
+    if (postUrl) { const link = node('a', 'mp-post-link', 'Abrir link do post ↗'); link.href = postUrl; link.target = '_blank'; link.rel = 'noopener noreferrer'; content.append(link); }
     const feedback = node('p', 'mp-feedback'); feedback.dataset.previewFeedback = ''; feedback.setAttribute('role', 'status'); feedback.hidden = true;
     const error = node('p', 'mp-error'); error.dataset.previewError = ''; error.setAttribute('role', 'alert'); error.hidden = true;
-    ui.preview.append(feedback, error);
+    ui.previewFooter.append(feedback, error);
     const actions = node('div', 'mp-preview-actions');
     const task = button(canUpdate ? 'Editar / abrir tarefa' : 'Abrir tarefa', 'mp-secondary', () => { closePreview(); onOpenTask?.(item.id); });
     actions.append(task);
@@ -436,19 +443,19 @@ export function mountMarketingCalendar(root, {
       action.disabled = saving;
       actions.append(action);
     }
-    ui.preview.append(actions, node('p', 'mp-manual-note', 'O agendamento organiza a equipe. A publicação no canal é feita por você.'));
+    ui.previewFooter.append(actions, node('p', 'mp-manual-note', 'O agendamento organiza a equipe. A publicação no canal é feita por você.'));
     ui.preview.scrollTop = scroll;
     if (focus) title.focus({ preventScroll: true });
-    else if (focusedButton) [...ui.preview.querySelectorAll('button')].find(el =>
+    else if (focusedButton) [...ui.dialog.querySelectorAll('button')].find(el =>
       el.textContent === focusedButton.text && el.getAttribute('aria-label') === focusedButton.label)?.focus({ preventScroll: true });
   }
   async function copyCaption(text, itemId) {
-    try { await navigator.clipboard.writeText(text); if (!disposed && activeId === itemId) note(ui.preview.querySelector('[data-preview-feedback]'), 'Legenda copiada.'); }
+    try { await navigator.clipboard.writeText(text); if (!disposed && activeId === itemId) note(ui.previewFooter.querySelector('[data-preview-feedback]'), 'Legenda copiada.'); }
     catch {
       if (disposed || activeId !== itemId) return;
       const fallback = node('textarea', 'mp-copy-fallback', text); fallback.readOnly = true; fallback.setAttribute('aria-label', 'Legenda para copiar');
       ui.preview.append(fallback); fallback.focus(); fallback.select();
-      note(ui.preview.querySelector('[data-preview-feedback]'), 'Selecione e copie a legenda acima.');
+      note(ui.previewFooter.querySelector('[data-preview-feedback]'), 'Selecione e copie a legenda acima.');
     }
   }
   function showPreview({ focus = false } = {}) {
@@ -489,12 +496,12 @@ export function mountMarketingCalendar(root, {
     } catch (error) {
       if (disposed) return;
       if (error.status === 401 || error.status === 403) { closePreview(); onAuthError?.(error); }
-      note(activeId === item.id ? ui.preview.querySelector('[data-preview-error]') : ui.feedback, error.message || 'Não foi possível atualizar a publicação.');
+      note(activeId === item.id ? ui.previewFooter.querySelector('[data-preview-error]') : ui.feedback, error.message || 'Não foi possível atualizar a publicação.');
       if (error.status === 409) {
         note(ui.feedback, 'Este conteúdo foi alterado por outra pessoa. A programação foi atualizada; confira antes de tentar novamente.');
         void refresh({ quiet: true });
       }
-    } finally { saving = false; if (!disposed) ui.preview.querySelectorAll('button').forEach(el => { el.disabled = false; }); }
+    } finally { saving = false; if (!disposed) ui.dialog.querySelectorAll('button').forEach(el => { el.disabled = false; }); }
   }
   async function loadMonths({ quiet = false } = {}) {
     monthController?.abort();
@@ -610,7 +617,7 @@ export function mountMarketingCalendar(root, {
   listen(document, 'marketing:publication-changed', () => void refresh({ quiet: true }));
   listen(document, 'visibilitychange', () => { if (!document.hidden) void refresh({ quiet: true }); });
   const poll = setInterval(() => {
-    if (document.hidden || loading || saving || ui.preview.contains(document.activeElement)) return;
+    if (document.hidden || loading || saving || ui.dialog.contains(document.activeElement)) return;
     if (page <= 1) void refresh({ quiet: true });
     else { renderList(); void loadMonths({ quiet: true }); }
   }, 60_000);

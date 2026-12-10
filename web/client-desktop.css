@@ -1,17 +1,17 @@
 /* Estrutura do app. O conteúdo e os cartões são definidos em client-portal.css. */
-html[data-client-theme] {min-width:0;}
+html[data-client-theme] {min-width:0;--client-content-max:1480px;--client-card-padding:24px;--client-section-gap:32px;}
 .client-shell {
   --client-header-height:72px;
-  --client-content-gutter:clamp(24px,3.2vw,48px);
+  --client-content-gutter:clamp(24px,2.5vw,40px);
   display:grid;grid-template-columns:232px minmax(0,1fr);align-items:start;
   min-height:100svh;min-width:0;background:var(--cp-page,var(--brand-canvas,#faf8f6));
 }
 .client-shell .client-shell-main {min-width:0;width:100%;}
 .client-shell .client-portal-content {
-  width:100%;max-width:1600px;min-width:0;margin-inline:auto;
-  padding:24px var(--client-content-gutter) 48px;
+  width:100%;max-width:var(--client-content-max);min-width:0;margin-inline:auto;
+  padding:32px var(--client-content-gutter) 48px;
 }
-.client-shell .client-module-page {min-width:0;scroll-margin-top:calc(var(--client-header-height) + env(safe-area-inset-top,0px) + 16px);}
+.client-shell .client-module-page {width:100%;max-width:none;min-width:0;scroll-margin-top:calc(var(--client-header-height) + env(safe-area-inset-top,0px) + 16px);}
 .client-shell .client-module-page-heading {min-width:0;}
 .client-shell .client-portal-return {min-height:44px;}
 .client-panel-retry {
@@ -25,11 +25,15 @@ html[data-client-theme] {min-width:0;}
 .client-rail-list[aria-busy="true"],.client-activity-list[aria-busy="true"] {opacity:.8;min-height:64px;}
 @media (max-width:900px) {
   .client-shell {
-    --client-header-height:68px;--client-content-gutter:16px;
+    --client-header-height:68px;--client-content-gutter:clamp(16px,3vw,24px);
     grid-template-columns:minmax(0,1fr);padding-bottom:0;
   }
   .client-shell .client-portal-content {
     padding:20px var(--client-content-gutter) calc(104px + env(safe-area-inset-bottom,0px));
   }
   .client-shell .client-portal-header {padding-top:env(safe-area-inset-top,0px);}
+}
+@media (max-width:700px) {
+  html[data-client-theme] {--client-card-padding:16px;--client-section-gap:24px;}
+  .client-shell {--client-content-gutter:16px;}
 }

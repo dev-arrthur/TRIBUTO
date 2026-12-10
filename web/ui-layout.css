@@ -1,0 +1,315 @@
+/* Shared sizing for the internal TRIBUTO workspace. Load after feature styles.
+   Dialog families are explicit: media viewers, chat and the Marketing
+   calendar keep their own layouts. No native visibility or focus is changed. */
+:root {
+  --ui-content-max: 1600px;
+  --ui-page-gutter: clamp(16px, 2.5vw, 40px);
+  --ui-section-gap: clamp(20px, 2.5vw, 32px);
+  --ui-card-gap: 20px;
+  --ui-panel-pad: clamp(20px, 2.5vw, 32px);
+  --ui-dialog-inset: 24px;
+  --ui-dialog-available: calc(100dvh - var(--ui-dialog-inset) * 2);
+  --ui-dialog-compact: 520px;
+  --ui-dialog-form: 800px;
+  --ui-dialog-wide: 1040px;
+  --ui-dialog-workspace: 1200px;
+}
+
+/* Keep useful width while preserving the full-height communication workspace. */
+.app-shell:not([data-sector-area="whatsapp"]) .main-content {
+  width: 100%;
+  max-width: var(--ui-content-max);
+  min-width: 0;
+  padding-inline: var(--ui-page-gutter);
+  padding-block: var(--ui-section-gap) 64px;
+}
+.app-shell .content-wrap { min-width: 0; }
+#view-companies { max-width: 1440px; margin-inline: auto; }
+.app-shell :is(.page-heading, .section-title-row) { gap: 16px; flex-wrap: wrap; }
+.app-shell :is(.page-heading, .section-title-row) > div { min-width: 0; }
+.app-shell .page-heading p { font-size: 14px; line-height: 1.6; }
+.app-shell :is(.modules-grid, .stats-grid, .dashboard-bottom) { gap: var(--ui-card-gap); }
+.app-shell :is(.module-card, .feature-card, .fi-card, .company-query, .fiscal-company-card, .people-card, .ta-card) {
+  min-width: 0;
+  padding: var(--ui-panel-pad);
+  border-radius: 18px;
+}
+.app-shell :is(.module-card, .feature-card, .company-query, .fiscal-company-card, .people-card, .ta-card) p {
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.app-shell .module-card h3 { font-size: 17px; line-height: 1.4; }
+.app-shell .module-open-button { min-height: 44px; font-size: 13px; }
+.app-shell .portal-popover-panel { width: min(340px, calc(100vw - 24px)); padding: 12px; }
+.app-shell .portal-popover-panel :is(button, a) { min-height: 44px; font-size: 13px; }
+.app-shell .portal-popover-panel small { font-size: 12px; line-height: 1.5; }
+
+/* The default fits forms; confirmations stay compact and detailed workspaces
+   opt into wider caps. Values are maxima, never a minimum viewport width. */
+html body dialog:modal:is(
+  .form-dialog:not(.client-wizard),
+  .people-dialog:not(.maxpeople-feedback-sent),
+  .fi-dialog, .support-dialog, .dossier-dialog, .hub-profile-dialog,
+  .cs-drawer, .cs-v4-dialog, .ta-dialog, .team-profile-card,
+  .club-dialog, .club-rh-dialog, .club-checkin-dialog, .mx-shop-dialog, .mm-dialog
+) {
+  box-sizing: border-box;
+  width: min(var(--ui-dialog-size, var(--ui-dialog-form)), calc(100vw - var(--ui-dialog-inset) * 2));
+  max-width: calc(100vw - var(--ui-dialog-inset) * 2);
+  max-height: var(--ui-dialog-available);
+  min-width: 0;
+  border-radius: 20px;
+  overscroll-behavior: contain;
+}
+:is(#passwordDialog, #companyDeactivateDialog, .team-profile-card, .club-checkin-dialog) {
+  --ui-dialog-size: var(--ui-dialog-compact);
+}
+#tokenDialog { --ui-dialog-size: 640px; }
+#companyPeopleDialog { --ui-dialog-size: 720px; }
+.client-admin-access { --ui-dialog-size: 720px; }
+#companyFiscalSyncDialog { --ui-dialog-size: 840px; }
+#userDialog { --ui-dialog-size: 960px; }
+.user-wizard { --ui-dialog-size: 960px; }
+.nfse-detail-dialog, .fiscal-company-dialog { --ui-dialog-size: 960px; }
+.visibility-dialog { --ui-dialog-size: var(--ui-dialog-form); }
+.cs-v4-dialog, .support-dialog, .mm-dialog[data-mm="detail"] { --ui-dialog-size: var(--ui-dialog-wide); }
+.support-dialog[data-mode="delete"] { --ui-dialog-size: var(--ui-dialog-compact); }
+.people-dialog:is(.objective-dialog-wide, .maxpeople-feedback-detail, .maxpeople-feedback-drawer) { --ui-dialog-size: var(--ui-dialog-wide); }
+.people-dialog:has(.people-confirmation) { --ui-dialog-size: var(--ui-dialog-compact); }
+.people-dialog.maxpeople-plan-drawer, .dossier-dialog, .ta-dialog.ta-full { --ui-dialog-size: var(--ui-dialog-workspace); }
+.hub-profile-dialog { --ui-dialog-size: 640px; }
+.hub-profile-education-drawer { --ui-dialog-size: 960px; }
+.club-rh-dialog, .club-place-dialog, .mx-shop-dialog { --ui-dialog-size: var(--ui-dialog-wide); }
+
+/* Remove forced full-height drawers for short forms. Long editors with a
+   dedicated scroll body keep an explicit, bounded frame and pinned actions. */
+html body dialog:modal.cs-drawer { height: fit-content; padding: var(--ui-panel-pad); }
+html body dialog:modal.hub-profile-education-drawer { height: min(780px, var(--ui-dialog-available)); }
+html body dialog:modal.maxpeople-feedback-drawer:not(.maxpeople-feedback-sent) { height: min(840px, var(--ui-dialog-available)); }
+html body dialog:modal.maxpeople-plan-drawer { height: min(900px, var(--ui-dialog-available)); }
+html body dialog:modal.dossier-dialog { height: min(900px, var(--ui-dialog-available)); }
+html body dialog:modal.dossier-dialog-preview { height: min(960px, var(--ui-dialog-available)); }
+html body dialog:modal.ta-full { height: min(900px, var(--ui-dialog-available)); }
+
+/* Legacy administration forms: readable fields, consistent rhythm and a
+   bounded scroll region; never force display on hidden sections. */
+.form-dialog:not(.user-wizard):not(.client-wizard) {
+  padding: var(--ui-panel-pad);
+  overflow: auto;
+  scrollbar-width: thin;
+  scroll-padding-block: 20px 84px;
+}
+.form-dialog:not(.client-wizard) :is(.dialog-header, .dialog-actions) { gap: 12px; }
+.form-dialog:not(.client-wizard) .dialog-header { align-items: flex-start; }
+.form-dialog:not(.client-wizard) .dialog-header > :first-child { min-width: 0; }
+.form-dialog:not(.client-wizard) .dialog-header h2 { font-size: clamp(22px, 2.2vw, 28px); line-height: 1.25; overflow-wrap: anywhere; }
+.form-dialog:not(.client-wizard) :is(.dialog-description, .small-muted) { font-size: 13px; line-height: 1.65; }
+.form-dialog:not(.client-wizard) .field { min-width: 0; margin-block: 18px; }
+.form-dialog:not(.client-wizard) :is(.field label, .grant-grid label, .checkbox-grid label, .check-row) { font-size: 13px; line-height: 1.5; }
+.form-dialog:not(.client-wizard) :is(.field input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="color"], [type="image"]), .field select, .field textarea, .grant-grid select) {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.form-dialog:not(.client-wizard) .field textarea { min-height: 112px; resize: vertical; }
+.form-dialog:not(.client-wizard) .field small:not([hidden]) { display: block; margin-top: 6px; font-size: 12px; line-height: 1.5; }
+.form-dialog:not(.client-wizard) .access-fieldset { min-width: 0; padding: 20px; margin-top: 20px; }
+.form-dialog:not(.client-wizard) .access-fieldset legend { font-size: 14px; }
+.form-dialog:not(.client-wizard) .grant-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
+.form-dialog:not(.client-wizard) .checkbox-grid { gap: 12px; max-height: min(35dvh, 280px); padding: 4px; }
+.form-dialog:not(.client-wizard) .dialog-actions { flex-wrap: wrap; align-items: center; margin-top: 24px; }
+.form-dialog:not(.client-wizard) :is(.button, .icon-button, .directory-icon) { min-height: 44px; font-size: 14px; }
+.form-dialog:not(.client-wizard) :is(.icon-button, .directory-icon) { min-width: 44px; flex-shrink: 0; }
+.form-dialog:not(.user-wizard):not(.client-wizard) .dialog-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-block: 16px;
+  background: var(--portal-surface, var(--brand-surface, #fff));
+  border-top: 1px solid var(--portal-edge, var(--brand-border));
+}
+#userForm:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 24px; }
+#userForm > :not(.field) { grid-column: 1 / -1; }
+#userForm > .field { margin: 0; }
+#userForm > .access-fieldset, #userForm > .dialog-actions { margin-top: 0; }
+.nfse-detail-fields { margin-block: 20px; }
+.nfse-detail-field { grid-template-columns: minmax(140px, .65fr) minmax(0, 2fr); gap: 20px; padding-block: 14px; font-size: 14px; line-height: 1.6; }
+.directory-dialog .directory-person { min-height: 60px; gap: 12px; padding-block: 12px; }
+.directory-dialog .directory-person-info { font-size: 14px; line-height: 1.5; }
+.directory-dialog .directory-people-list { max-height: min(48dvh, 440px); }
+.form-dialog.client-admin-access .field { margin: 0; }
+.client-admin-access :is(.client-admin-description, .client-admin-status, .client-admin-company-text strong) { font-size: 14px; line-height: 1.6; }
+.client-admin-access :is(.client-admin-company-text small, .client-admin-company-action, .client-admin-footer) { font-size: 12px; line-height: 1.5; }
+.client-admin-access .client-admin-results { gap: 12px; max-height: min(46dvh, 440px); }
+.client-admin-access .client-admin-company { padding: 16px; gap: 16px; }
+.user-wizard { --wizard-gutter: var(--ui-panel-pad); }
+.user-wizard > form { min-height: min(660px, var(--ui-dialog-available)); max-height: var(--ui-dialog-available); }
+.user-wizard .user-wizard-fields { gap: 20px; }
+.form-dialog.user-wizard .field { margin: 0; }
+.user-wizard .user-wizard-content { min-height: 0; padding-block: 24px; }
+
+/* Framed forms and details have real header/body/footer regions. Keep close
+   and save actions reachable without adding nested scrolling to simple forms. */
+:is(.people-dialog:not(.maxpeople-feedback-sent), .hub-profile-dialog, .club-dialog, .ta-dialog, .cs-v4-dialog) {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+:is(.people-dialog:not(.maxpeople-feedback-sent), .hub-profile-dialog) > form { min-width: 0; }
+:is(.people-dialog:not(.maxpeople-feedback-sent), .hub-profile-dialog) :is(.people-dialog-header, .hub-profile-dialog-header) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 20px var(--ui-panel-pad);
+  gap: 16px;
+  background: var(--portal-surface, var(--brand-surface, #fff));
+}
+:is(.people-dialog:not(.maxpeople-feedback-sent), .hub-profile-dialog) :is(.people-dialog-actions, .hub-profile-dialog-footer) {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 16px var(--ui-panel-pad);
+  gap: 12px;
+  background: var(--portal-surface, var(--brand-surface, #fff));
+}
+:is(.people-dialog:not(.maxpeople-feedback-sent), .hub-profile-dialog) :is(.people-fields, .hub-profile-dialog-body, .meet-dialog-content, .asmt-dialog-body) {
+  padding: var(--ui-panel-pad);
+  gap: 20px;
+  min-width: 0;
+}
+.people-dialog:not(.maxpeople-feedback-sent) .people-dialog-header h2 { font-size: clamp(22px, 2.2vw, 28px); line-height: 1.25; }
+.people-dialog:not(.maxpeople-feedback-sent) :is(.people-field, .people-confirmation) { font-size: 14px; line-height: 1.6; }
+:is(.people-dialog:not(.maxpeople-feedback-sent), .hub-profile-dialog) :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="color"], [type="image"]), textarea, select) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+:is(.people-dialog:not(.maxpeople-feedback-sent), .hub-profile-dialog) :is(.people-button, .people-icon-button, .hub-btn) { min-height: 44px; font-size: 14px; }
+.people-dialog:not(.maxpeople-feedback-sent) .people-icon-button { min-width: 44px; }
+.hub-profile-dialog .hub-profile-dialog-header button { flex-basis: 44px; min-width: 44px; }
+.people-dialog.maxpeople-plan-drawer { --plan-gutter: var(--ui-panel-pad); }
+.people-dialog.asmt-dialog .asmt-dialog-body .people-dialog-actions { padding-inline: 0; }
+.people-dialog:is(.maxpeople-plan-drawer, .maxpeople-feedback-drawer):not(.maxpeople-feedback-sent),
+.hub-profile-education-drawer { overflow: hidden; }
+.people-dialog:is(.maxpeople-plan-drawer, .maxpeople-feedback-drawer):not(.maxpeople-feedback-sent) > form,
+.hub-profile-education-drawer > form { max-height: 100%; min-height: 0; }
+
+/* Finance, fiscal documents, client success and support details. */
+.fi-form { padding: var(--ui-panel-pad); gap: 24px; }
+.fi-fields, .fi-service-line { gap: 20px; }
+.fi-field { font-size: 14px; line-height: 1.5; }
+.fi-dialog-actions { position: sticky; bottom: 0; padding-block: 16px; background: var(--brand-surface); z-index: 1; }
+.fi-dialog .button, .fi-record-actions .button { min-height: 44px; font-size: 14px; }
+.fi-record-grid { gap: var(--ui-card-gap); }
+.fi-record-details { gap: 16px; padding-block: 18px; }
+.fi-record-details dt { font-size: 12px; }
+.fi-record-details dd, .fi-description { font-size: 14px; line-height: 1.6; }
+.support-modal-head { padding: 20px var(--ui-panel-pad); }
+.support-modal-body { gap: 24px; padding: var(--ui-panel-pad); }
+.support-field { font-size: 14px; gap: 8px; }
+.support-field small { font-size: 12px; line-height: 1.5; }
+.support-dialog :is(.support-btn, .support-close, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="color"], [type="image"]), select, textarea) { min-height: 44px; font-size: 14px; }
+.support-dialog .support-close { min-width: 44px; }
+.support-form-first { gap: 18px; }
+.support-form { gap: 20px; }
+.dossier-panel-head, .ta-dialog-head, .cs-v4-dialog-header { padding: 20px var(--ui-panel-pad); gap: 16px; }
+.dossier-dialog:not(.dossier-dialog-preview) .dossier-panel-body,
+.ta-dialog-body, .cs-v4-dialog-body { padding: var(--ui-panel-pad); gap: 24px; }
+.dossier-dialog :is(.dossier-button, .button), .ta-dialog :is(.ta-button, .button), .cs-v4-dialog .button, .cs-drawer .button { min-height: 44px; font-size: 14px; }
+.cs-v4-dialog-title p, .cs-v4-instructions p, .cs-v4-metadata strong { font-size: 14px; line-height: 1.6; }
+.cs-v4-metadata { gap: 16px; }
+.cs-v4-metadata small { font-size: 12px; }
+.cs-v4-instructions, .cs-v4-status-form, .cs-v4-timeline, .cs-v4-file { padding: 20px; }
+.cs-drawer :is(label, summary) { font-size: 14px; line-height: 1.5; }
+.cs-drawer :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="color"], [type="image"]), select, textarea) { min-height: 44px; font-size: 14px; }
+.cs-drawer :is(h1, h2, h3) { overflow-wrap: anywhere; }
+
+/* Metrics uses an existing flex frame; let short steps size to their content
+   while its body scrolls when detailed measurements fill the viewport. */
+html body dialog:modal.mm-dialog { height: fit-content; overflow: hidden; }
+.mm-dialog .mm-dialog-body { height: auto; min-height: 0; max-height: calc(var(--ui-dialog-available) - 2px); }
+.mm-dialog :is(.mm-dialog-head, .mm-dialog-footer) { flex-shrink: 0; padding: 20px var(--ui-panel-pad); gap: 16px; }
+.mm-dialog .mm-dialog-content { min-height: 0; padding: var(--ui-panel-pad); }
+.mm-dialog .mm-dialog-head h2 { font-size: clamp(22px, 2.2vw, 28px); line-height: 1.25; }
+.mm-dialog :is(.mm-fields, .mm-reading-fields) { gap: 20px; }
+.mm-dialog :is(.mm-field, .mm-prose, .mm-detail-context) { font-size: 14px; line-height: 1.6; }
+.mm-dialog :is(.mm-helper, .mm-check-row label, .mm-detail-checks label, .mm-steps li) { font-size: 12px; line-height: 1.5; }
+.mm-dialog :is(.mm-button, .mm-field input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="color"], [type="image"]), .mm-field select, .mm-field textarea) { min-height: 44px; font-size: 14px; }
+.mm-dialog .mm-button.mm-icon { width: 44px; min-width: 44px; }
+.mstory :is(.mstory-heading, .mstory-form) { padding: var(--ui-panel-pad); }
+.mstory :is(.mstory-heading p, .mstory-field, .mstory-record-copy strong) { font-size: 14px; line-height: 1.6; }
+.mstory :is(.mstory-field-help, .mstory-form-hint, .mstory-record-copy small) { font-size: 12px; line-height: 1.5; }
+.mstory :is(.mstory-form, .mstory-editor-columns, .mstory-listing) { gap: 20px; }
+.mstory :is(.mstory-button, .mstory-field input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="color"], [type="image"]), .mstory-field textarea, .mstory-field select) { min-height: 44px; font-size: 14px; }
+.mstory .mstory-action-row { gap: 12px; padding: 16px; }
+
+/* Club and item previews retain their own grids and media proportions. */
+.club-dialog form { padding: var(--ui-panel-pad); gap: 20px; }
+.club-dialog-fields { gap: 20px; }
+.club-dialog .club-field { font-size: 14px; gap: 8px; }
+.club-dialog :is(.club-button, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="color"], [type="image"]), textarea, select),
+.club-rh-dialog .club-button { min-height: 44px; font-size: 14px; }
+.club-dialog-actions { gap: 12px; }
+.club-rh-dialog-head, .club-rh-dialog-content { padding: var(--ui-panel-pad); }
+.club-rh-dialog-content { gap: 20px; }
+.mx-shop-dialog .mx-shop-dialog-art { min-height: clamp(280px, 52dvh, 520px); padding: 28px; }
+.mx-shop-dialog .mx-shop-dialog-copy { padding: 36px var(--ui-panel-pad) var(--ui-panel-pad); }
+.mx-shop-dialog .mx-shop-dialog-copy > p { font-size: 14px; line-height: 1.65; }
+.mx-shop-dialog .mx-shop-dialog-close { min-width: 44px; min-height: 44px; }
+.mx-shop-dialog .mx-shop-dialog-action { min-height: 48px; font-size: 14px; }
+
+@media (max-width: 760px) {
+  :root { --ui-dialog-inset: 16px; --ui-panel-pad: 20px; }
+  .app-shell :is(.modules-grid, .stats-grid, .dashboard-bottom) { gap: 16px; }
+  .support-form-first { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .support-form-first > :first-child { grid-column: 1 / -1; }
+  .cs-v4-metadata { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mx-shop-dialog .mx-shop-dialog-art { min-height: 240px; }
+}
+@media (max-width: 560px) {
+  :root { --ui-page-gutter: 16px; --ui-section-gap: 20px; --ui-card-gap: 16px; --ui-panel-pad: 16px; --ui-dialog-inset: 8px; }
+  .app-shell:not([data-sector-area="whatsapp"]) .main-content { padding-bottom: 40px; }
+  .app-shell :is(.module-card, .feature-card, .fi-card, .company-query, .fiscal-company-card, .people-card, .ta-card) { border-radius: 16px; }
+  .app-shell .portal-popover-panel { max-height: calc(100dvh - var(--portal-header-size) - 24px); }
+  html body dialog:modal:is(
+    .form-dialog:not(.client-wizard), .people-dialog:not(.maxpeople-feedback-sent),
+    .fi-dialog, .support-dialog, .dossier-dialog, .hub-profile-dialog,
+    .cs-drawer, .cs-v4-dialog, .ta-dialog, .team-profile-card,
+    .club-dialog, .club-rh-dialog, .club-checkin-dialog, .mx-shop-dialog, .mm-dialog
+  ) { border-radius: 16px; }
+  #userForm:not([hidden]), .form-dialog:not(.client-wizard) .grant-grid, .user-wizard .user-wizard-fields,
+  .objective-grid, .objective-attributes, .hub-profile-education-fields,
+  .fi-fields, .fi-service-line, .club-dialog-fields, .mm-dialog .mm-fields,
+  .mm-dialog .mm-reading-fields, .mstory .mstory-action-row { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .form-dialog:not(.client-wizard) .access-fieldset { padding: 16px; }
+  .form-dialog:not(.client-wizard) .dialog-header h2 { font-size: 22px; }
+  .form-dialog:not(.client-wizard) .dialog-actions { gap: 10px; }
+  .form-dialog:not(.client-wizard) .dialog-actions .button { flex: 1 1 120px; }
+  .form-dialog:not(.client-wizard) :is(.field input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="color"], [type="image"]), .field select, .field textarea, .grant-grid select) { font-size: 16px; }
+  .client-admin-access .client-admin-search { align-items: stretch; flex-direction: column; }
+  .client-admin-access .client-admin-company { gap: 12px; padding: 14px; }
+  .nfse-detail-field { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .people-dialog:not(.maxpeople-feedback-sent) .people-dialog-header h2 { font-size: 22px; }
+  :is(.people-dialog:not(.maxpeople-feedback-sent), .hub-profile-dialog) :is(.people-dialog-header, .people-dialog-actions, .hub-profile-dialog-header, .hub-profile-dialog-footer) { padding: 16px; gap: 12px; }
+  :is(.people-dialog:not(.maxpeople-feedback-sent), .hub-profile-dialog) :is(.people-dialog-actions, .hub-profile-dialog-footer) button { flex: 1 1 120px; }
+  .support-form-first { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .cs-v4-instructions, .cs-v4-status-form, .cs-v4-timeline, .cs-v4-file { padding: 16px; }
+  .fi-dialog-actions > .button, .club-dialog-actions > .club-button { flex: 1 1 120px; }
+  .mx-shop-dialog .mx-shop-dialog-art { height: 220px; min-height: 0; padding: 20px; }
+  .mx-shop-dialog .mx-shop-dialog-art-banner { height: 150px; padding: 0; }
+  .mx-shop-dialog .mx-shop-dialog-copy { padding: 24px 20px 20px; }
+  :is(.form-dialog:not(.client-wizard), .people-dialog:not(.maxpeople-feedback-sent), .fi-dialog,
+    .support-dialog, .hub-profile-dialog, .cs-drawer, .cs-v4-dialog, .ta-dialog, .club-dialog, .mm-dialog, .mstory)
+    :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"], [type="color"], [type="image"]), textarea, select) { font-size: 16px; }
+}
+@media (max-height: 540px) and (min-width: 561px) {
+  :root { --ui-dialog-inset: 12px; --ui-panel-pad: 18px; }
+  .user-wizard > form { min-height: 0; }
+}

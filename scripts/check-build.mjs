@@ -13,6 +13,7 @@ for (const file of ['../web/index.html', '../web/brand.css', '../web/styles.css'
   '../web/support-tickets.js', '../web/support-tickets.css',
   '../web/dossier-form.js', '../web/dossier.js', '../web/dossier.css', '../web/dossier-public.html', '../web/dossier-public.js', '../web/smtp-notifications.js', '../web/smtp-notifications.css',
   '../web/feedback-analytics.js', '../web/feedback-analytics.css',
+  '../web/ui-layout.css',
   '../web/maxhub-meetings.css', '../web/maxhub-meetings.js',
   '../web/maxhub-objectives.css', '../web/maxhub-objectives.js',
   '../web/maxhub-assessments.css', '../web/maxhub-assessments.js',

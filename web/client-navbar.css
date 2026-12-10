@@ -34,7 +34,7 @@ html[data-client-theme] .client-shell .client-portal-header {
 }
 html[data-client-theme] .client-shell .client-portal-header-content {
   position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
-  align-items:center;gap:12px;width:100%;max-width:1600px;min-height:var(--client-header-height);
+  align-items:center;gap:12px;width:100%;max-width:var(--client-content-max,1480px);min-height:var(--client-header-height);
   margin-inline:auto;padding:0 var(--client-content-gutter);
 }
 .client-shell .client-header-identity {grid-column:2;grid-row:1;justify-self:center;display:flex;align-items:center;gap:0;min-width:0;}
@@ -72,14 +72,14 @@ html[data-client-theme] .client-shell .client-profile-avatar {
 .client-shell .client-profile-trigger-copy small {font-size:10px;}
 .client-shell .client-profile-trigger>.bi {display:block;font-size:10px;}
 .client-shell .client-top-popover {left:0;right:auto;max-width:calc(100vw - 32px);}
-.client-shell .client-profile-menu {left:auto;right:0;}
+.client-shell .client-profile-menu {left:auto;right:0;padding:16px;}
 .client-shell .client-top-popover,.client-shell .client-profile-menu {
   top:calc(100% + 10px);max-height:calc(100dvh - var(--client-header-height) - 32px);
   overflow:auto;overscroll-behavior:contain;border-radius:24px;
   box-shadow:0 20px 52px var(--client-nav-shadow),0 3px 10px #211a1606;
 }
 .client-shell .client-profile-menu-heading {padding:10px 8px 18px;}
-.client-shell .client-profile-menu-heading strong {font-size:13px;letter-spacing:-.015em;}
+.client-shell .client-profile-menu-heading strong {font-size:14px;letter-spacing:-.015em;}
 html[data-client-theme] .client-shell .client-profile-menu-avatar {border-radius:16px;background:var(--client-nav-tint);color:var(--client-nav-active-ink);}
 .client-shell .client-quick-menu>a {min-height:46px;border-radius:14px;}
 .client-shell .client-profile-action {min-height:46px;border-radius:14px;}
@@ -111,7 +111,7 @@ html[data-client-theme="dark"] .client-shell .client-sidebar-logo img {filter:br
 }
 .client-sidebar-collapse:hover {background:var(--client-nav-hover);color:var(--client-nav-active-ink);}
 .client-shell .client-sidebar-inner {display:block;flex:1 0 auto;min-width:0;}
-.client-shell .client-sidebar-caption {display:block;padding:0 15px;color:var(--client-nav-muted);font-size:9px;font-weight:650;letter-spacing:.13em;}
+.client-shell .client-sidebar-caption {display:block;padding:0 15px;color:var(--client-nav-muted);font-size:10px;font-weight:650;letter-spacing:.13em;}
 .client-shell .client-sidebar-caption-secondary {margin:27px 0 10px;padding:0 15px;border:0;}
 .client-shell .client-sidebar-nav>.client-side-link {margin-top:10px;}
 .client-shell .client-side-modules {display:grid;gap:6px;}
@@ -123,7 +123,7 @@ html[data-client-theme] .client-shell .client-side-link {
   transition:background .16s,color .16s,border-color .16s;
 }
 .client-shell .client-side-link>.bi {flex:0 0 22px;width:22px;color:var(--client-nav-muted);font-size:19px;text-align:center;}
-.client-shell .client-side-link>span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.client-shell .client-side-link>span {min-width:0;line-height:1.4;white-space:normal;overflow-wrap:anywhere;}
 html[data-client-theme] .client-shell .client-side-link:hover {background:var(--client-nav-hover);color:var(--client-nav-active-ink);transform:none;}
 html[data-client-theme] .client-shell .client-side-link.active {
   background:var(--client-nav-accent);color:#fff;border-color:var(--client-nav-accent);font-weight:650;box-shadow:0 6px 16px var(--client-nav-shadow);

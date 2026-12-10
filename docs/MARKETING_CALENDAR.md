@@ -40,6 +40,10 @@ Para editar um post existente, selecione seu card e use **Editar / abrir tarefa*
 
 Ao selecionar um post, um painel de detalhes abre sobre o calendário com a imagem, o título, a legenda, o canal, o formato, o horário, os responsáveis e o checklist. Feche o painel pelo botão de fechar ou pela tecla **Escape** para continuar na agenda. O botão **Copiar legenda** facilita a publicação manual. Com várias imagens anexadas, as setas permitem conferir cada arte do carrossel. A atualização periódica preserva a publicação escolhida enquanto ela continuar válida para a visualização.
 
+A prévia utiliza até **1.040 px** de largura, com arte e legenda à esquerda e dados da publicação à direita. Em janelas de até **800 px**, o conteúdo passa a uma coluna. O cabeçalho e as ações ficam separados do corpo rolável, mantendo fechar e editar acessíveis mesmo em publicações extensas. A imagem preserva sua proporção, sem recorte dentro da prévia.
+
+Quando a área disponível para o calendário tem até **1.120 px**, a navegação lateral interna se transforma em uma faixa de data, atalhos e resumo. O mês aproveita a largura liberada. Em áreas menores, o mês mostra os indicadores por dia e a lista dos conteúdos selecionados; a semana mantém rolagem horizontal própria. As consultas, os filtros e o agendamento continuam utilizando o mesmo fluxo.
+
 A **Descrição da tarefa** também aparece nos detalhes quando contém informações diferentes da legenda. Isso mantém acessível o conteúdo dos registros antigos, inclusive quando a equipe escreveu a legenda na descrição. O calendário preserva esse texto e suas quebras de linha, sem alterar ou converter automaticamente os dados existentes.
 
 | Conteúdo | Comportamento |
