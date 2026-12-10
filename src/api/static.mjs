@@ -100,6 +100,7 @@ const ALLOWED = new Map([
   ['/marketing-tasks.js', ['marketing-tasks.js', 'text/javascript; charset=utf-8']],
   ['/marketing-publication-time.js', ['marketing-publication-time.js', 'text/javascript; charset=utf-8']],
   ['/marketing-calendar.js', ['marketing-calendar.js', 'text/javascript; charset=utf-8']],
+  ['/marketing-calendar-model.js', ['marketing-calendar-model.js', 'text/javascript; charset=utf-8']],
   ['/marketing-calendar.css', ['marketing-calendar.css', 'text/css; charset=utf-8']],
   ['/marketing-countdown.js', ['marketing-countdown.js', 'text/javascript; charset=utf-8']],
   ['/marketing-countdown.css', ['marketing-countdown.css', 'text/css; charset=utf-8']],

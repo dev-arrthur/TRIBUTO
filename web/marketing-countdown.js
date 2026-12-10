@@ -1,6 +1,6 @@
 import { publicationDateParts } from './marketing-publication-time.js';
 
-const DAY = 86_400_000;
+const ATTENTION_WINDOW = 72 * 60 * 60 * 1000;
 const TIME = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
 const DATE = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' });
 const CHANNELS = {
@@ -37,7 +37,7 @@ export function attentionPosts(result, now = Date.now()) {
   for (const item of [...(Array.isArray(result?.items) ? result.items : []), ...(Array.isArray(result?.overdueItems) ? result.overdueItems : [])]) {
     const scheduled = instant(item?.scheduledAt);
     if (!item?.id || !['open', 'in_progress'].includes(item.status) || item.publicationStatus === 'published'
-      || (item.module && item.module !== 'marketing') || !Number.isFinite(scheduled) || scheduled > now + DAY) continue;
+      || (item.module && item.module !== 'marketing') || !Number.isFinite(scheduled) || scheduled > now + ATTENTION_WINDOW) continue;
     byId.set(item.id, item);
   }
   return [...byId.values()].sort((a, b) => instant(a.scheduledAt) - instant(b.scheduledAt) || String(a.id).localeCompare(String(b.id)));
@@ -163,7 +163,7 @@ export function mountMarketingCountdown(root, { request, onOpen, onAuthError } =
     hint.textContent = primary ? (CHANNELS[primary.socialChannel] || 'Canal a definir') : 'Confira os horários no calendário';
     badge.hidden = pending < 2;
     badge.textContent = pending > 99 ? '99+' : String(pending);
-    counts.textContent = `${positiveCount(data?.upcomingCount)} nas próximas 24h · ${positiveCount(data?.overdueCount)} com horário passado`;
+    counts.textContent = `${positiveCount(data?.upcomingCount)} nas próximas 72h · ${positiveCount(data?.overdueCount)} com horário passado`;
     list.replaceChildren();
     rowTimers = [];
     for (const item of rows) {
@@ -186,7 +186,7 @@ export function mountMarketingCountdown(root, { request, onOpen, onAuthError } =
       list.append(additional);
     }
     const upcoming = positiveCount(data?.upcomingCount), overdue = positiveCount(data?.overdueCount);
-    const message = pending ? `${upcoming} publicação(ões) nas próximas 24 horas${overdue ? ` e ${overdue} com horário passado` : ''}.` : '';
+    const message = pending ? `${upcoming} publicação(ões) nas próximas 72 horas${overdue ? ` e ${overdue} com horário passado` : ''}.` : '';
     if (message !== lastAnnouncement) {
       announcement.textContent = message;
       lastAnnouncement = message;

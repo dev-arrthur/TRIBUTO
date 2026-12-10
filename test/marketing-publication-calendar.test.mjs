@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PlatformMySqlStore } from '../src/platform/mysql-store.mjs';
 import { handleMarketingCalendar } from '../src/marketing/calendar-routes.mjs';
 import { marketingPublicationFields, publicPublicationFields, publicationInstant, publicationDayKey,
-  publicationDayBounds, publicationMonthBounds } from '../src/marketing/publication-fields.mjs';
+  publicationDayBounds, publicationRangeBounds, publicationMonthBounds } from '../src/marketing/publication-fields.mjs';
 
 const NOW = new Date('2026-12-08T15:00:00.000Z');
 const COMPANY = '11222333000181';
@@ -55,6 +55,26 @@ test('dias do calendário respeitam São Paulo, virada de mês, ano bissexto e a
   for (const value of ['2026-13', '2026-00', '2026-1', 'nope']) assert.throws(() => publicationMonthBounds(value), { status: 400 });
 });
 
+test('intervalos incluem a última data e limitam 42 dias de calendário mesmo ao mudar o horário de verão', () => {
+  assert.deepEqual(publicationRangeBounds('2026-12-01', '2027-01-11'), {
+    from: '2026-12-01T03:00:00.000Z', to: '2027-01-12T03:00:00.000Z',
+  });
+  assert.deepEqual(publicationRangeBounds('2028-02-29', '2028-03-01'), {
+    from: '2028-02-29T03:00:00.000Z', to: '2028-03-02T03:00:00.000Z',
+  });
+  assert.deepEqual(publicationRangeBounds('2018-11-04', '2018-11-04'), {
+    from: '2018-11-04T03:00:00.000Z', to: '2018-11-05T02:00:00.000Z',
+  });
+  assert.deepEqual(publicationRangeBounds('2019-01-07', '2019-02-17'), {
+    from: '2019-01-07T02:00:00.000Z', to: '2019-02-18T03:00:00.000Z',
+  });
+  for (const [from, to] of [['2026-12-01', '2027-01-12'], ['2026-12-09', '2026-12-08'],
+    ['2027-02-29', '2027-03-01'], ['2026-12-01T00:00Z', '2026-12-02'], [null, '2026-12-08'],
+    ['2026-12-08', ''], ['0999-12-31', '1000-01-01'], ['9998-12-31', '9999-01-01']]) {
+    assert.throws(() => publicationRangeBounds(from, to), { status: 400 }, `${from} / ${to}`);
+  }
+});
+
 test('consulta MySQL restringe setor/carteira e filtra todas as páginas antes do LIMIT', async () => {
   const calls = [];
   const store = new PlatformMySqlStore({ async execute(sql, params) { calls.push({ sql, params }); return [[]]; } });
@@ -89,7 +109,7 @@ test('resumo mensal usa intervalos locais parametrizados e totais numéricos sem
   assert.deepEqual(query.params.slice(-4), [NOW.toISOString(), COMPANY, range.from, range.to]);
 });
 
-test('alerta usa janela inclusiva de 24h, mantém atrasos separados e exclui tarefas concluídas', async () => {
+test('alerta inclui os limites de agora e 72h, mantém atrasos separados e exclui tarefas concluídas', async () => {
   const calls = [];
   const store = new PlatformMySqlStore({ async execute(sql, params) {
     calls.push({ sql, params });
@@ -98,15 +118,20 @@ test('alerta usa janela inclusiva de 24h, mantém atrasos separados e exclui tar
   } });
   const data = await store.marketingPublicationAttention({ companyCnpjs: [COMPANY] }, NOW);
   assert.deepEqual(data, { items: [], overdueItems: [], upcomingCount: 9, overdueCount: 20 });
-  assert.deepEqual(calls[0].params.slice(0, 3), [NOW.toISOString(), '2026-12-09T15:00:00.000Z', NOW.toISOString()]);
+  const until = '2026-12-11T15:00:00.000Z';
+  assert.deepEqual(calls[0].params.slice(0, 3), [NOW.toISOString(), until, NOW.toISOString()]);
+  assert.match(calls[0].sql, />= \? AND [^\n]+ <= \? THEN 1 ELSE 0 END\) AS upcoming/);
+  assert.match(calls[0].sql, /< \? THEN 1 ELSE 0 END\) AS overdue/);
   for (const call of calls) {
     assert.match(call.sql, /task.status IN \('open', 'in_progress'\)/);
     assert.match(call.sql, /<> 'published'/);
     assert.ok(call.params.includes(COMPANY));
     assert.doesNotMatch(call.sql, /due_at/);
   }
-  assert.match(calls[1].sql, /<= \?/);
+  assert.match(calls[1].sql, />= \? AND [^\n]+ <= \?/);
+  assert.deepEqual(calls[1].params.slice(-2), [NOW.toISOString(), until]);
   assert.match(calls[2].sql, /< \?/);
+  assert.deepEqual(calls[2].params.slice(-3), [NOW.toISOString(), 6, 0]);
 });
 
 async function queryCalendar(query, store, actor = user) {
@@ -123,12 +148,85 @@ test('rota recusa acesso, filtros ambíguos e datas inválidas antes de consulta
   const store = { listMarketingPublications() { reads++; return []; } };
   await assert.rejects(queryCalendar('date=2026-12-08', store, { ...user, moduleGrants: {} }), { status: 403 });
   await assert.rejects(queryCalendar('date=2026-12-08&companyCnpj=99999999000199', store), { status: 403 });
+  const range = 'view=range&from=2026-12-01&to=2026-12-31';
+  await assert.rejects(queryCalendar(range, store, { ...user, moduleGrants: {} }), { status: 403 });
+  await assert.rejects(queryCalendar(range, store, { ...user, active: false }), { status: 403 });
+  await assert.rejects(queryCalendar(range + '&companyCnpj=99999999000199', store), { status: 403 });
   for (const query of ['', 'date=2027-02-29', 'date=2026-12-08&month=2026-12', 'view=nope',
     'view=unscheduled&page=0', 'view=unscheduled&page=1.5', 'date=2026-12-08&channel=hack',
-    'date=2026-12-08&status=deleted', 'date=2026-12-08&q=' + 'x'.repeat(121)]) {
+    'date=2026-12-08&status=deleted', 'date=2026-12-08&q=' + 'x'.repeat(121),
+    'view=range', 'view=range&from=2026-12-08', 'view=range&to=2026-12-08',
+    'view=range&from=&to=2026-12-08', 'view=range&from=2026-12-08&to=',
+    'view=range&from=2026-12-09&to=2026-12-08', 'view=range&from=2026-12-01&to=2027-01-12',
+    'view=range&from=2027-02-29&to=2027-03-01', 'view=range&from=2026-12-01&to=2026-12-31T23:59Z',
+    'date=2026-12-08&from=2026-12-01', 'month=2026-12&to=2026-12-31',
+    'view=attention&from=2026-12-01', 'view=unscheduled&to=2026-12-31', 'view=overdue&from=2026-12-01',
+    range + '&date=2026-12-08', range + '&month=2026-12', range + '&view=overdue',
+    range + '&from=2026-12-02', range + '&to=2026-12-30', range + '&page=1&page=2',
+    range + '&page=', range + '&page=0', range + '&page=-1', range + '&page=1.5', range + '&page=100001',
+    range + '&status=deleted', range + '&channel=hack', range + '&q=' + 'x'.repeat(121)]) {
     await assert.rejects(queryCalendar(query, store), { status: 400 }, query);
   }
   assert.equal(reads, 0);
+});
+
+test('intervalo pagina 100 posts com escopo e filtros completos, sem truncar silenciosamente a agenda', async () => {
+  const saved = [];
+  let rowCount = 101;
+  const store = { async listMarketingPublications(access, filters) {
+    saved.push({ access, filters });
+    return Array.from({ length: rowCount }, (_, index) => ({ id: String(index), scheduledAt: '2026-12-08T15:30:00.000Z' }));
+  } };
+  const query = 'view=range&from=2026-12-01&to=2027-01-11';
+  const { status, body } = await queryCalendar(query + '&page=2&channel=linkedin&status=ready&q=%20campanha%20&companyCnpj=' + COMPANY + '&pageSize=1&limit=999', store);
+  assert.equal(status, 200);
+  assert.deepEqual(Object.keys(body).sort(), ['view', 'from', 'to', 'items', 'page', 'pageSize', 'hasMore', 'serverNow', 'timeZone'].sort());
+  assert.equal(body.view, 'range');
+  assert.equal(body.from, '2026-12-01');
+  assert.equal(body.to, '2027-01-11');
+  assert.equal(body.items.length, 100);
+  assert.equal(body.items.at(-1).id, '99');
+  assert.equal(body.page, 2);
+  assert.equal(body.pageSize, 100);
+  assert.equal(body.hasMore, true);
+  assert.equal(body.serverNow, NOW.toISOString());
+  assert.equal(body.timeZone, 'America/Sao_Paulo');
+  assert.deepEqual(saved[0], {
+    access: { companyCnpjs: [COMPANY], companyCnpj: COMPANY },
+    filters: { from: '2026-12-01T03:00:00.000Z', to: '2027-01-12T03:00:00.000Z',
+      channel: 'linkedin', status: 'ready', search: 'campanha', now: NOW.toISOString(), limit: 101, offset: 100 },
+  });
+  rowCount = 100;
+  const last = (await queryCalendar(query + '&page=3', store)).body;
+  assert.equal(last.items.length, 100);
+  assert.equal(last.hasMore, false);
+  assert.equal(saved[1].filters.offset, 200);
+  rowCount = 0;
+  const empty = (await queryCalendar('view=range&from=2026-12-08&to=2026-12-08&channel=all&status=all', store,
+    { ...user, role: 'admin' })).body;
+  assert.equal(empty.page, 1);
+  assert.equal(empty.hasMore, false);
+  assert.deepEqual(empty.items, []);
+  assert.deepEqual(saved[2].access, { companyCnpjs: null, companyCnpj: null });
+  assert.equal(saved[2].filters.channel, '');
+  assert.equal(saved[2].filters.status, '');
+  assert.equal(saved[2].filters.to, '2026-12-09T03:00:00.000Z');
+});
+
+test('intervalo usa a consulta MySQL com carteira, empresa, filtros e limites de data antes da paginação', async () => {
+  let saved;
+  const store = new PlatformMySqlStore({ async execute(sql, params) { saved = { sql, params }; return [[]]; } });
+  await queryCalendar('view=range&from=2026-12-07&to=2026-12-13&page=2&channel=linkedin&status=ready&q=campanha&companyCnpj=' + COMPANY, store);
+  assert.match(saved.sql, /task.module = 'marketing'/);
+  assert.match(saved.sql, /task.status NOT IN \('archived', 'deleted'\)/);
+  assert.match(saved.sql, /company_cnpj IN \(\?\) OR company_cnpj = ''/);
+  assert.match(saved.sql, /task.company_cnpj = \?/);
+  assert.match(saved.sql, /LOCATE\(LOWER\(\?\), LOWER\(CONCAT_WS/);
+  assert.match(saved.sql, />= \? AND [^\n]+ < \? ORDER BY/);
+  assert.match(saved.sql, /ASC, task.id ASC LIMIT \? OFFSET \?/);
+  assert.doesNotMatch(saved.sql, /due_at|2026-12|campanha/);
+  assert.deepEqual(saved.params, [COMPANY, COMPANY, 'linkedin', 'campanha', 'ready',
+    '2026-12-07T03:00:00.000Z', '2026-12-14T03:00:00.000Z', 101, 100]);
 });
 
 test('rota pagina 30 posts, fornece relógio do servidor e mantém o filtro completo', async () => {

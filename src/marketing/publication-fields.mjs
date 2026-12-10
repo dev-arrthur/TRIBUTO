@@ -96,6 +96,16 @@ export function publicationDayBounds(value) {
   return { date, from: localDayStart(date), to: localDayStart(followingDate(date)) };
 }
 
+export function publicationRangeBounds(from, to) {
+  const first = publicationDate(from);
+  const last = publicationDate(to);
+  // Count calendar dates, not elapsed local hours: a daylight-saving change
+  // can make a valid 42-day interval longer or shorter than 42 * 24 hours.
+  const days = (Date.parse(last + 'T00:00:00Z') - Date.parse(first + 'T00:00:00Z')) / DAY + 1;
+  if (days < 1 || days > 42) invalid('período da publicação (de 1 a 42 dias)');
+  return { from: localDayStart(first), to: localDayStart(followingDate(last)) };
+}
+
 export function publicationMonthBounds(value) {
   if (typeof value !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) invalid('mês da publicação');
   const first = publicationDate(value + '-01');

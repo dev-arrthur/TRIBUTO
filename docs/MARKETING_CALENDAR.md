@@ -2,21 +2,25 @@
 
 O calendário reúne a programação dos conteúdos, as artes, a legenda, os responsáveis e os lembretes de publicação. Cada post utiliza a mesma tarefa do Marketing: alterações feitas no calendário ou no editor ficam vinculadas ao registro existente.
 
-## Abrir e escolher o dia
+## Abrir e escolher a visualização
 
 Acesse **Marketing → Visão geral** para ver o calendário no início do conteúdo, ou **Marketing → Calendário de posts** para abrir a área dedicada.
 
-Na parte superior, clique em um dia da faixa semanal. A lista passa a mostrar os conteúdos daquela data em ordem de horário. Use **Hoje**, as setas de semana, o campo de data ou o botão com o nome do mês para navegar pelo calendário mensal. Os números nos dias representam os posts que correspondem aos filtros selecionados.
+O calendário dedicado abre na visão **Mês**, com os posts distribuídos pelas datas. Alterne entre **Mês**, **Semana** e **Dia** para ajustar o nível de detalhe. A Visão geral começa com a agenda do dia em uma versão compacta. Os links diretos de publicações abrem o post escolhido.
+
+Use **Hoje**, as setas de período, o campo de data ou o mini calendário para navegar. A data e a visualização escolhidas permanecem no endereço da página; ao recarregá-la, o contexto é mantido. A grade mostra os conteúdos em ordem de horário e permite abrir a prévia sem sair do calendário. No celular, os controles se reorganizam e a agenda mantém uma leitura confortável.
 
 O resumo apresenta **Posts no mês**, **Prontos no mês**, **Publicados no mês** e **Atrasados no mês**. Canal, situação e busca também filtram esses indicadores. A busca consulta título, descrição, campanha e legenda, incluindo registros que ainda não foram carregados na tela.
 
 As visualizações complementares são:
 
-- **Por dia:** programação da data selecionada.
+- **Mês:** visão das datas e publicações de até seis semanas, incluindo os dias que completam a grade.
+- **Semana:** programação dos sete dias, de segunda a domingo.
+- **Dia:** programação da data selecionada.
 - **Sem horário:** tarefas pendentes que ainda não possuem data e hora de publicação. Tarefas antigas não recebem um horário automaticamente.
 - **Atrasados:** publicações pendentes cujo horário passou, inclusive de meses anteriores. Nesta visualização, o filtro de situação fica desabilitado porque a própria lista já seleciona os atrasados.
 
-As listas carregam **30 conteúdos por página**. Quando houver mais registros, use **Carregar mais posts**. O resumo mensal e os totais do relógio consideram todos os registros autorizados, não apenas os cards carregados.
+As listas de dia, sem horário e atrasados carregam **30 conteúdos por página**. As grades de semana e mês consultam um único intervalo de datas, com **100 conteúdos por página**. Quando houver mais registros, a tela informa que existem outros posts e oferece o botão de carregamento. O resumo mensal e os totais do relógio consideram todos os registros autorizados, não apenas os cards carregados.
 
 ## Criar ou editar uma publicação
 
@@ -34,7 +38,7 @@ Para editar um post existente, selecione seu card e use **Editar / abrir tarefa*
 
 ## Prévia, artes e legenda
 
-Ao selecionar um post, a prévia mostra a imagem, o título, a legenda, o canal, o formato, o horário, os responsáveis e o checklist. O botão **Copiar legenda** facilita a publicação manual. Com várias imagens anexadas, as setas permitem conferir cada arte do carrossel.
+Ao selecionar um post, um painel de detalhes abre sobre o calendário com a imagem, o título, a legenda, o canal, o formato, o horário, os responsáveis e o checklist. Feche o painel pelo botão de fechar ou pela tecla **Escape** para continuar na agenda. O botão **Copiar legenda** facilita a publicação manual. Com várias imagens anexadas, as setas permitem conferir cada arte do carrossel. A atualização periódica preserva a publicação escolhida enquanto ela continuar válida para a visualização.
 
 | Conteúdo | Comportamento |
 | --- | --- |
@@ -64,7 +68,7 @@ O total de pendentes inclui os conteúdos prontos. O total de publicados exige c
 
 ## Relógio em todo o Marketing
 
-Quando há uma publicação pendente agendada para as próximas **24 horas**, o relógio aparece no canto direito e mostra **horas, minutos e segundos** restantes para a próxima publicação. Ele permanece disponível durante a navegação entre Visão geral, Calendário, Tarefas, Métricas, CRM, Stories, editor do CRM e **WhatsApp do Marketing**.
+Quando há uma publicação pendente agendada para as próximas **72 horas**, o relógio aparece no canto direito e mostra **horas, minutos e segundos** restantes para a próxima publicação. O limite inclui exatamente 72 horas. Ele permanece disponível durante a navegação entre Visão geral, Calendário, Tarefas, Métricas, CRM, Stories, editor do CRM e **WhatsApp do Marketing**.
 
 Expanda o relógio para consultar a fila de conteúdos próximos e atrasados. Clique em uma publicação para abrir sua data e sua prévia no calendário. Ao atingir o horário, o aviso passa a **Publicar agora**. Conteúdos atrasados permanecem sinalizados até serem publicados, concluídos, arquivados, excluídos ou reagendados. Havendo um próximo post e atrasos anteriores, a contagem regressiva prioriza o próximo horário e a fila continua mostrando os atrasos.
 
@@ -89,12 +93,15 @@ Base autenticada: `/v1/platform`. Os exemplos abaixo utilizam caminhos relativos
 | --- | --- |
 | `GET /marketing/calendar?month=2026-12` | `month`, `days[{date,total,pending,ready,published,overdue}]`, `stats`, `unscheduledCount`. |
 | `GET /marketing/calendar?date=2026-12-08&page=1` | `date`, `items`, `page`, `pageSize:30`, `hasMore`. |
+| `GET /marketing/calendar?view=range&from=2026-12-07&to=2026-12-13&page=1` | `view:'range'`, `from`, `to`, `items`, `page`, `pageSize:100`, `hasMore`. As duas datas são inclusivas no fuso de Brasília; o intervalo máximo é de 42 dias. |
 | `GET /marketing/calendar?view=unscheduled&page=1` | Tarefas pendentes sem agendamento, no mesmo formato paginado. |
 | `GET /marketing/calendar?view=overdue&page=1` | Pendências atrasadas, sem limite por mês, no mesmo formato paginado. |
 | `GET /marketing/calendar?view=attention` | `items` com até 6 próximos posts, `overdueItems` com até 6 atrasados, `upcomingCount`, `overdueCount` e `nextAt`. |
 | `GET /work-items/:id/attachments/:fileId?preview=1` | Imagem raster autenticada, com MIME validado e cache desabilitado. Aceita também `HEAD`. |
 
 Todas as respostas de calendário incluem `serverNow` e `timeZone:'America/Sao_Paulo'`. As consultas mensais e paginadas aceitam `channel`, `status` e `q`; `status` pode ser `planned`, `ready`, `published`, `pending` ou `overdue`. A busca aceita até 120 caracteres. `companyCnpj`, quando utilizado, deve pertencer ao escopo autorizado. A consulta `attention` mantém os totais independentes dos filtros visuais de canal, situação e busca.
+
+Escolha um único seletor por requisição: `month`, `date` ou `view`. `from` e `to` são obrigatórios somente em `view=range`; intervalos invertidos, datas inválidas, parâmetros de seleção repetidos e combinações ambíguas são rejeitados. O servidor converte as datas locais para limites UTC, sem depender do fuso do navegador nem das tabelas de fuso do MySQL.
 
 Os itens utilizam o formato público de tarefas, com responsáveis resolvidos, metadados de anexos e URLs autenticadas. O calendário nunca devolve os bytes dos arquivos junto à lista.
 

@@ -59,6 +59,7 @@ test('servidor entrega painel e API na mesma origem com headers de proteção', 
       '/maxhub-assessments.css', '/maxhub-assessments.js',
       '/maxhub-rh-insights.css', '/maxhub-rh-insights.js',
       '/maxhub-navigation.js', '/company-groups.js', '/company-import.js',
+      '/marketing-calendar.js', '/marketing-calendar-model.js', '/marketing-calendar.css', '/marketing-countdown.js', '/marketing-countdown.css',
       '/maxhub-people.js', '/maxhub-people.css', '/club-routes.js', '/club-check-in.js', '/club-check-in.css', '/club-rh-mood.js', '/club-rh-mood.css']) {
       assert.equal((await fetch(`${origin}${asset}`)).status, 200);
     }

@@ -25,7 +25,7 @@ for (const file of ['../web/index.html', '../web/brand.css', '../web/styles.css'
   '../web/customer-success-clients.js',
   '../web/sector-tasks.js', '../web/marketing-task-detail.js', '../web/marketing-task-detail.css', '../web/marketing-task-people.css', '../web/marketing-tasks.js', '../web/marketing-tasks-collaboration.js', '../web/marketing-tasks-agenda.js', '../web/marketing-tasks.css', '../web/marketing-metrics.js', '../web/marketing-metrics.css',
   '../web/marketing-crm.js', '../web/marketing-stories.js', '../web/marketing-stories.css', '../web/marketing-crm.css', '../web/crm-page-builder.js', '../web/crm-page-builder.css',
-  '../web/marketing-publication-time.js', '../web/marketing-calendar.js', '../web/marketing-calendar.css', '../web/marketing-countdown.js', '../web/marketing-countdown.css',
+  '../web/marketing-publication-time.js', '../web/marketing-calendar-model.js', '../web/marketing-calendar.js', '../web/marketing-calendar.css', '../web/marketing-countdown.js', '../web/marketing-countdown.css',
   '../web/marketing-instagram.js', '../web/marketing-instagram.css',
   '../web/financeiro.js', '../web/financeiro.css', '../web/finance-permissions.js', '../web/client-billing-omie.css', '../web/client-company-menu.js',
   '../web/person-name.js', '../web/user-badges.js', '../web/crm-page-tracking.js', '../web/marketing.css', '../src/api/main.mjs']) {

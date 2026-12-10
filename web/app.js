@@ -1323,7 +1323,7 @@ function openMarketingPostTask(id, date) {
 function rememberMarketingCalendar({ date, view, post }) {
   const url = new URL(location.href);
   url.searchParams.set('data', date);
-  if (view && view !== 'day') url.searchParams.set('agenda', view); else url.searchParams.delete('agenda');
+  url.searchParams.set('agenda', view || 'day');
   if (post) url.searchParams.set('post', post); else url.searchParams.delete('post');
   history.replaceState(null, '', url);
   marketingLinkedItem = 'calendar:' + [date, post || '', view || 'day'].join(':');
@@ -1366,9 +1366,10 @@ function showMarketingPanel(panel) {
   const taskId = screen === 'tasks' ? query.get('atividade') : null;
   const newPostDate = screen === 'tasks' && validPublicationDate(query.get('novoPost')) ? query.get('novoPost') : null;
   const calendarScreen = ['overview', 'calendar'].includes(screen);
+  const calendarView = query.get('agenda') || (screen === 'calendar' && !query.get('post') ? 'month' : 'day');
   const linkedItemId = screen === 'editor' ? `editor:${pageId}${kind === 'unsubscribe' ? ':unsubscribe' : ''}`
     : screen === 'tasks' ? (newPostDate ? 'new:' + newPostDate : taskId)
-      : calendarScreen ? 'calendar:' + [query.get('data') || publicationToday(), query.get('post') || '', query.get('agenda') || 'day'].join(':') : null;
+      : calendarScreen ? 'calendar:' + [query.get('data') || publicationToday(), query.get('post') || '', calendarView].join(':') : null;
   if (screen === 'editor') document.title = 'Editor de páginas | Central Maximum';
   else if (screen === 'calendar') document.title = 'Calendário de postagens | Central Maximum';
   else if (screen === 'crm') document.title = 'CRM de Marketing | Central Maximum';
@@ -1393,7 +1394,7 @@ function showMarketingPanel(panel) {
     root.hidden = false;
     marketingPlanner = mountMarketingCalendar(root, {
       request, canCreate, canUpdate, onAuthError: displayError,
-      initialDate: query.get('data'), initialView: query.get('agenda') || 'day', initialPostId: query.get('post'),
+      initialDate: query.get('data'), initialView: calendarView, initialPostId: query.get('post'), compact: screen === 'overview',
       onLocationChange: rememberMarketingCalendar,
       onCreate: date => openMarketingPostTask(null, date),
       onOpenTask: id => openMarketingPostTask(id),

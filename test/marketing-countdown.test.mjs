@@ -6,6 +6,7 @@ const now = Date.parse('2026-12-08T14:30:00.000Z');
 const item = (id, scheduledAt, more = {}) => ({ id, module: 'marketing', status: 'open', publicationStatus: 'planned', scheduledAt, ...more });
 
 test('publication countdown preserves the exact 24-hour boundary and never displays negatives', () => {
+  assert.deepEqual(publicationCountdown('2026-12-11T14:30:00Z', now), { text: '72:00:00', remaining: 259200, state: 'scheduled' });
   assert.deepEqual(publicationCountdown('2026-12-09T14:30:00Z', now), { text: '24:00:00', remaining: 86400, state: 'scheduled' });
   assert.deepEqual(publicationCountdown('2026-12-08T15:30:00Z', now), { text: '01:00:00', remaining: 3600, state: 'soon' });
   assert.deepEqual(publicationCountdown('2026-12-08T14:30:00.001Z', now), { text: '00:00:01', remaining: 1, state: 'soon' });
@@ -19,11 +20,13 @@ test('publication countdown does not reinterpret a date-only task deadline as a 
   assert.equal(publicationCountdown('2026-12-08T11:31:00-03:00', NaN), null);
 });
 
-test('attention list excludes published, completed, archived, future and unauthorized module records', () => {
+test('attention list includes 72 hours exactly, keeps overdue posts and excludes records outside its scope', () => {
   const result = {
     items: [
-      item('exact', '2026-12-09T14:30:00Z'),
-      item('too-far', '2026-12-09T14:30:00.001Z'),
+      item('exact', '2026-12-11T14:30:00Z'),
+      item('too-far', '2026-12-11T14:30:00.001Z'),
+      item('tomorrow', '2026-12-09T14:30:00.001Z'),
+      item('two-days', '2026-12-10T14:30:00Z'),
       item('soon', '2026-12-08T14:31:00Z'),
       item('done', '2026-12-08T14:31:00Z', { status: 'done' }),
       item('published', '2026-12-08T14:31:00Z', { publicationStatus: 'published' }),
@@ -34,7 +37,7 @@ test('attention list excludes published, completed, archived, future and unautho
     ],
     overdueItems: [item('late', '2026-12-07T14:30:00Z'), item('soon', '2026-12-08T14:31:00Z')],
   };
-  assert.deepEqual(attentionPosts(result, now).map(item => item.id), ['late', 'soon', 'exact']);
+  assert.deepEqual(attentionPosts(result, now).map(item => item.id), ['late', 'soon', 'tomorrow', 'two-days', 'exact']);
   assert.deepEqual(attentionPosts(null, now), []);
   assert.deepEqual(attentionPosts(result, NaN), []);
 });

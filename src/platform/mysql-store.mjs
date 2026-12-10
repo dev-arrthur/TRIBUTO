@@ -643,7 +643,7 @@ export class PlatformMySqlStore {
 
   async marketingPublicationAttention(access, now = new Date()) {
     const current = now.toISOString();
-    const until = new Date(now.getTime() + 86_400_000).toISOString();
+    const until = new Date(now.getTime() + 72 * 3_600_000).toISOString();
     const params = [];
     const filter = publicationScope(access, { status: 'pending' }, params);
     const totals = await this.one(`SELECT

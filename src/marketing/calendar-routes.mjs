@@ -1,9 +1,10 @@
 import { ApiError } from '../api/validation.mjs';
 import { canPerform, canAccessCompany, companyScope } from '../platform/policy.mjs';
 import { socialMetricsFields } from './metrics-routes.mjs';
-import { PUBLICATION_TIME_ZONE, publicationDayBounds, publicationMonthBounds } from './publication-fields.mjs';
+import { PUBLICATION_TIME_ZONE, publicationDayBounds, publicationRangeBounds, publicationMonthBounds } from './publication-fields.mjs';
 
 const PAGE_SIZE = 30;
+const RANGE_PAGE_SIZE = 100;
 const FILTER_STATUSES = new Set(['planned', 'ready', 'published', 'pending', 'overdue']);
 function invalid(field) { throw new ApiError(400, 'INVALID_INPUT', `Campo inválido: ${field}`); }
 
@@ -26,7 +27,11 @@ export async function handleMarketingCalendar({ req, res, user, store, send, pub
   const filters = { channel: channel === 'all' ? '' : channel, status: status === 'all' ? '' : status, search, now: now.toISOString() };
   const meta = { serverNow: now.toISOString(), timeZone: PUBLICATION_TIME_ZONE };
   const view = query.get('view');
+  for (const field of ['date', 'month', 'view', 'from', 'to', 'page']) {
+    if (query.getAll(field).length > 1) invalid(field === 'page' ? 'página' : 'mês, dia ou visualização');
+  }
   if ([query.has('date'), query.has('month'), query.has('view')].filter(Boolean).length !== 1) invalid('mês, dia ou visualização');
+  if (view !== 'range' && (query.has('from') || query.has('to'))) invalid('período exclusivo da visualização por intervalo');
 
   if (view === 'attention') {
     // Alert totals are sector-wide, independent of the calendar's display filters.
@@ -46,17 +51,22 @@ export async function handleMarketingCalendar({ req, res, user, store, send, pub
     for (const day of days) for (const key of Object.keys(stats)) stats[key] += day[key];
     return send(res, 200, { month: range.month, days, stats, unscheduledCount, ...meta });
   }
-  if (view !== null && !['unscheduled', 'overdue'].includes(view)) invalid('visualização do calendário');
-  const rawPage = query.get('page') || '1';
+  if (view !== null && !['unscheduled', 'overdue', 'range'].includes(view)) invalid('visualização do calendário');
+  const rawPage = query.get('page') ?? '1';
   if (!/^[1-9]\d*$/.test(rawPage) || Number(rawPage) > 100_000) invalid('página');
   const page = Number(rawPage);
-  const range = view ? { view } : publicationDayBounds(query.get('date'));
+  const range = view === 'range'
+    ? publicationRangeBounds(query.get('from'), query.get('to'))
+    : view ? { view } : publicationDayBounds(query.get('date'));
+  const selection = view === 'range'
+    ? { view, from: query.get('from'), to: query.get('to') }
+    : view ? { view } : { date: range.date };
+  const pageSize = view === 'range' ? RANGE_PAGE_SIZE : PAGE_SIZE;
   const rows = await store.listMarketingPublications(access, {
-    ...range, ...filters, limit: PAGE_SIZE + 1, offset: (page - 1) * PAGE_SIZE,
+    ...range, ...filters, limit: pageSize + 1, offset: (page - 1) * pageSize,
   });
-  const items = await publicItems(rows.slice(0, PAGE_SIZE));
+  const items = await publicItems(rows.slice(0, pageSize));
   return send(res, 200, {
-    ...(view ? { view } : { date: range.date }), items, page, pageSize: PAGE_SIZE,
-    hasMore: rows.length > PAGE_SIZE, ...meta,
+    ...selection, items, page, pageSize, hasMore: rows.length > pageSize, ...meta,
   });
 }
