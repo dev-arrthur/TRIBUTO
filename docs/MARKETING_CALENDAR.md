@@ -40,6 +40,8 @@ Para editar um post existente, selecione seu card e use **Editar / abrir tarefa*
 
 Ao selecionar um post, um painel de detalhes abre sobre o calendário com a imagem, o título, a legenda, o canal, o formato, o horário, os responsáveis e o checklist. Feche o painel pelo botão de fechar ou pela tecla **Escape** para continuar na agenda. O botão **Copiar legenda** facilita a publicação manual. Com várias imagens anexadas, as setas permitem conferir cada arte do carrossel. A atualização periódica preserva a publicação escolhida enquanto ela continuar válida para a visualização.
 
+A **Descrição da tarefa** também aparece nos detalhes quando contém informações diferentes da legenda. Isso mantém acessível o conteúdo dos registros antigos, inclusive quando a equipe escreveu a legenda na descrição. O calendário preserva esse texto e suas quebras de linha, sem alterar ou converter automaticamente os dados existentes.
+
 | Conteúdo | Comportamento |
 | --- | --- |
 | PNG, JPG/JPEG, GIF e WebP | Prévia da imagem autenticada dentro do calendário. |

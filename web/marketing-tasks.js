@@ -352,7 +352,7 @@ function buildShell(root) {
                   </div>
                   <label class="mt-field">Data da publicação<input type="date" name="publicationDate" min="1000-01-01" max="9998-12-31" aria-describedby="marketingPublicationScheduleHelp"></label>
                   <label class="mt-field">Horário de Brasília<input type="time" name="publicationTime" step="60" aria-describedby="marketingPublicationScheduleHelp"></label>
-                  <div class="mt-publication-help mt-wide"><small id="marketingPublicationScheduleHelp">Preencha data e horário para ativar o lembrete nas 24 horas anteriores. O prazo da tarefa é informado separadamente.</small><button type="button" class="mt-secondary" data-mt="clearSchedule">Remover horário</button></div>
+                  <div class="mt-publication-help mt-wide"><small id="marketingPublicationScheduleHelp">Preencha data e horário para ativar o lembrete nas 72 horas anteriores. O prazo da tarefa é informado separadamente.</small><button type="button" class="mt-secondary" data-mt="clearSchedule">Remover horário</button></div>
                   <label class="mt-field">Formato<select name="postFormat"></select></label>
                   <label class="mt-field">Situação da publicação<select name="publicationStatus"></select></label>
                   <label class="mt-field mt-wide">Legenda do post<textarea name="postCaption" rows="4" maxlength="5000" placeholder="Escreva a legenda, os links e as hashtags do conteúdo…" aria-describedby="marketingPostCaptionHelp"></textarea><small id="marketingPostCaptionHelp" data-mt="captionCount">0 / 5.000 caracteres</small></label>

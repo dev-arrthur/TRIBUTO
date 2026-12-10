@@ -368,9 +368,15 @@ export function mountMarketingCalendar(root, {
       media.append(galleryControls);
     }
     social.append(media);
+    const description = typeof item.description === 'string' ? item.description : '';
+    const captionText = typeof item.postCaption === 'string' ? item.postCaption : '';
+    const normalizedText = text => text.trim().replace(/\r\n?/g, '\n');
+    const showDescription = Boolean(description.trim()) && normalizedText(description) !== normalizedText(captionText);
     const caption = node('div', 'mp-caption');
-    caption.append(node('strong', '', item.title), node('p', '', item.postCaption || 'A legenda desta publicação ainda não foi preenchida.'));
-    if (item.postCaption) caption.append(button('Copiar legenda', 'mp-copy-caption', () => copyCaption(item.postCaption, item.id)));
+    caption.append(node('strong', '', item.title), node('p', '', captionText.trim() ? captionText : showDescription
+      ? 'A legenda específica do post ainda não foi preenchida. Consulte o conteúdo na descrição da tarefa abaixo.'
+      : 'A legenda desta publicação ainda não foi preenchida.'));
+    if (captionText.trim()) caption.append(button('Copiar legenda', 'mp-copy-caption', () => copyCaption(captionText, item.id)));
     social.append(caption);
     ui.preview.append(social);
     const hint = node('p', 'mp-preview-hint', ['reel', 'video'].includes(item.postFormat)
@@ -389,6 +395,11 @@ export function mountMarketingCalendar(root, {
     add('Responsáveis', (item.responsiblePeople || []).map(person => person.name).join(', ') || 'Não definidos');
     if (item.dueAt) add('Prazo da tarefa', publicationDayLabel(item.dueAt, { short: true }));
     ui.preview.append(metadata);
+    if (showDescription) {
+      const details = node('section', 'mp-description');
+      details.append(node('h4', '', 'Descrição da tarefa'), node('p', '', description));
+      ui.preview.append(details);
+    }
     const checklist = progressOf(item);
     if (checklist.total) {
       const review = node('section', 'mp-checklist');

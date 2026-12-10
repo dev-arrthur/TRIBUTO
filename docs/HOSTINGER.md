@@ -5,7 +5,7 @@ O TRIBUTO usa um Web App Node.js para o painel, a API e a coleta de NFS-e das 22
 ## Pré-requisitos
 
 - Web App Node.js e domínio/subdomínio com HTTPS no plano contratado.
-- Acesso do GitHub ao repositório privado `devarrthurferreira/TRIBUTO`.
+- Acesso do GitHub ao repositório privado `dev-arrthur/TRIBUTO`.
 - Banco MySQL criado em **Websites → Gerenciar → Bancos de dados → MySQL** (o nome da seção pode variar no hPanel), com usuário e senha exclusivos para TRIBUTO. Confirme host, porta, cota e acesso do Web App ao banco no próprio hPanel.
 - Segredo de configuração inicial gerado fora do repositório.
 
@@ -60,7 +60,7 @@ Procedimento para esse diagnóstico:
    PassengerAppRoot /home/USUARIO/domains/DOMINIO/public_html
    ```
 
-2. Mantenha `PassengerStartupFile src/api/main.mjs` e preserve as demais diretivas geradas da Hostinger, incluindo Node, preload e diretório de restart. Confira que existe somente uma diretiva `PassengerAppRoot`. Faça a correção pelo acesso já disponível ao arquivo; este procedimento não requer editar a pasta protegida `hbuilds`.
+2. Mantenha `PassengerStartupFile src/api/main.mjs` e preserve as demais diretivas geradas da Hostinger, incluindo Node e preload. Confira que existe somente uma diretiva `PassengerAppRoot` e que `PassengerRestartDir` corresponde ao aplicativo ativo; a ocorrência de 10/12/2026 abaixo documenta a correção necessária quando esse diretório permaneceu apontando para outra localização. Faça a correção pelo acesso já disponível ao arquivo; este procedimento não requer editar a pasta protegida `hbuilds`.
 3. Proteja os arquivos internos quando o projeto estiver dentro de `public_html`. Nesta ocorrência, `/package.json` respondeu HTTP 200 antes da proteção. Foram adicionados bloqueios HTTP para `src/`, `config/`, `docs/`, `scripts/`, `test/`, `node_modules/`, `.github/`, arquivos ocultos, logs e arquivos de pacote. Valide o bloqueio usando arquivos inofensivos conhecidos, como `/package.json` e `/src/api/main.mjs`, que devem responder 403 ou 404; preserve os recursos públicos necessários ao painel. Nunca use segredos como arquivos de teste.
 4. Se o log indicar formato inválido de `BOOTSTRAP_ADMIN_TOKEN_SHA256` e o primeiro administrador já existir, remova somente essa variável no hPanel, conforme a etapa de configuração inicial acima, preservando as demais. Reinicie/reimplante e confira os logs novos. Um hash inválido continua interrompendo o startup mesmo após o primeiro cadastro.
 5. Conclua a recuperação somente após `/healthz` responder HTTP 200, o painel carregar seus recursos e a autenticação funcionar. Confira também a versão publicada e os bloqueios HTTP do item 3.
@@ -80,6 +80,31 @@ O `.htaccess` preservou uma única diretiva `PassengerAppRoot` apontando para `p
 Depois da recuperação, a atualização do App Cliente do commit `10ffc9e50a5768fb8cdfcb7251a36f7fcc2263e0` foi aplicada pelo gerenciador de arquivos: um pacote com os 31 arquivos adicionados ou alterados em relação a `53b258586658d22991d31008315d1898e6ebfb2f`, seguido do reinício do processo. O pacote não continha `.htaccess`, `.env`, dependências ou credenciais. O fluxo autenticado foi conferido no navegador: perfil, busca por código/nome, acesso administrativo à empresa Maximum, abertura do formulário de edição e retorno ao painel.
 
 O provedor Git permanecia desconectado nessa publicação. Por isso, o histórico de builds da Hostinger pode continuar exibindo o commit antigo, embora os arquivos em execução tenham sido atualizados. Uma nova compilação pela opção de reutilizar a fonte anterior pode restaurar o código antigo. Na próxima publicação, use a versão atual de `dev-arrthur/TRIBUTO`, confira os arquivos publicados e repita a validação da raiz, da API e do acesso administrativo.
+
+## Recuperar painel preso na verificação de acesso — ocorrência de 10/12/2026
+
+Após a publicação do calendário de Marketing do commit `9486474be6fd939f2f1d308a5ff1ad11711e7aae`, o build da Hostinger havia concluído e `/healthz` respondia HTTP 200. Os arquivos públicos `app.js`, `marketing-calendar.js` e `marketing-calendar.css` correspondiam à versão nova, mas `/marketing-calendar-model.js` retornava o JSON 404 do roteador. O painel permanecia em **“Verificando seu acesso…”**: a falha no novo import impedia a execução de `app.js`, antes mesmo de iniciar a consulta de sessão.
+
+O processo Node ainda mantinha o mapa de rotas estáticas da versão anterior. Em `src/api/static.mjs`, esse mapa é carregado na inicialização, enquanto os arquivos de `web/` são lidos do disco a cada requisição. Assim, arquivos novos em URLs já conhecidas podiam ser entregues pelo processo antigo, e a URL recém-adicionada continuava indisponível. O aviso de sucesso do botão **Reiniciar** do hPanel, isoladamente, não resolveu essa ocorrência.
+
+O `.htaccess` ativo já usava `PassengerAppRoot` em `public_html`, mas `PassengerRestartDir` ainda apontava para `hbuilds/current/nodejs/tmp`. A correção foi feita pelo gerenciador de arquivos, somente no diretório autorizado da aplicação:
+
+1. Confirmar que o projeto ativo está em `public_html`, incluindo `src/api/main.mjs`, `src/api/static.mjs` com a rota nova e `web/marketing-calendar-model.js`.
+2. Substituir **somente** a diretiva `PassengerRestartDir` por um diretório de reinício pertencente a esse aplicativo. O exemplo usa marcadores; os caminhos devem corresponder à conta e ao domínio reais:
+
+   ```apache
+   PassengerRestartDir /home/USUARIO/domains/DOMINIO/public_html/tmp
+   ```
+
+   Manter `PassengerAppRoot`, `PassengerStartupFile`, `PassengerNodejs`, preload, variáveis e todas as regras de proteção já existentes. Não criar diretivas duplicadas nem acessar a pasta protegida `hbuilds` para esse procedimento.
+3. Criar `public_html/tmp`, se necessário, e salvar `public_html/tmp/restart.txt`. Na operação registrada, o conteúdo foi `TRIBUTO release 9486474`. Em novos reinícios, salvar o arquivo novamente para alterar sua data de modificação. Manter o diretório legível pelo Passenger/Apache e com escrita restrita à conta administrativa. A [referência oficial de PassengerRestartDir](https://www.phusionpassenger.com/library/config/apache/reference/#passengerrestartdir) aceita caminhos absolutos ou relativos à raiz da aplicação e documenta essas permissões.
+4. Solicitar uma rota dinâmica, como `/healthz`, e permitir o intervalo de verificação antes de conferir o resultado. O [mecanismo oficial de restart.txt](https://www.phusionpassenger.com/library/admin/apache/restart_app.html) detecta mudanças no timestamp durante requisições, sujeito ao [PassengerStatThrottleRate](https://www.phusionpassenger.com/library/config/apache/reference/#passengerstatthrottlerate), cujo padrão documentado nas versões 5+ é 10 segundos. O conteúdo do marcador não executa comandos.
+
+**Resultado confirmado nessa implantação:** após salvar a diretiva e o marcador, a nova ação **Implantar** concluiu no hPanel; ao recarregar, o modelo novo carregou, o acesso ao painel funcionou e o calendário abriu nas visões mensal e semanal com dados reais.
+
+**Verificar após cada implantação:** `/healthz` deve responder 200; `/marketing-calendar-model.js` deve responder 200 com JavaScript da versão publicada; o acesso ao painel e o calendário mensal/semanal devem funcionar; `/package.json` e `/src/api/main.mjs` devem continuar bloqueados com 403 ou 404. Reabrir o `.htaccess` e conferir a raiz, o diretório de reinício e as proteções, além da existência de `tmp/restart.txt`.
+
+Essa configuração alinhou o reinício ao aplicativo ativo **nesta instalação verificada**. A Hostinger pode regenerar arquivos ou diretivas em builds futuros; o resultado não garante que todas as implantações preservarão o ajuste nem que o botão Reiniciar acionará sempre o processo correto. Se o roteador antigo continuar respondendo, consultar os logs novos e confirmar com a hospedagem o reinício do grupo Passenger correspondente a `public_html`. A documentação oficial também oferece `passenger-config restart-app` quando existe terminal autorizado da conta; sua disponibilidade não é presumida pelo procedimento acima.
 
 ## Envio e acompanhamento do CRM
 
