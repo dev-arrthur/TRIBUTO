@@ -12,14 +12,16 @@ const BLOCKS = {
   links: { name: 'Grupo de links', icon: 'arrow-up-right', defaults: { title: 'Mais conteúdos' } },
   divider: { name: 'Divisor', icon: 'dash-lg', defaults: {} },
   spacer: { name: 'Espaçador', icon: 'sliders', defaults: { padding: 14 } },
+  rating: { name: 'Avaliação de 0 a 5', icon: 'star-half', defaults: { title: 'Como você avalia nossa comunicação?', text: 'Selecione uma nota de 0 a 5.' } },
+  poll: { name: 'Pergunta de múltipla escolha', icon: 'ui-checks', defaults: { title: 'Qual assunto mais interessa?', text: 'Reforma tributária\nFinanças\nGestão' } },
   form: { name: 'Formulário', icon: 'card-text', defaults: { title: 'Receba nossas novidades', text: 'Quero me inscrever' } },
   unsubscribe: { name: 'Descadastro', icon: 'envelope', defaults: { title: 'Prefere deixar de receber nossos e-mails?', text: 'Confirmar descadastro' } },
 };
 const NUMBER = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
-const KINDS = { landing: 'Página de campanha', unsubscribe: 'Página de descadastro' };
-const BUILTIN_TEMPLATES = [
+const KINDS = { email: 'Modelo HTML para e-mail', landing: 'Página de inscrição', unsubscribe: 'Página de descadastro' };
+export const BUILTIN_TEMPLATES = [
   {
-    name: 'Informativo', kind: 'landing', description: 'Capa, destaques e chamada para leitura.', title: 'Maximum Informa',
+    id: 'maximum-informa', name: 'Maximum Informa', kind: 'email', description: 'Capa, destaques e chamada para leitura.', title: 'Maximum Informa',
     blocks: [
       { type: 'hero', title: 'Maximum Informa', text: 'Novidades, orientações e lembretes da Maximum Contábil.', color: '#ffffff', background: '#770004', padding: 32, borderRadius: 12, fontSize: 34 },
       { type: 'heading', title: 'Nesta edição', color: '#770004' },
@@ -29,11 +31,11 @@ const BUILTIN_TEMPLATES = [
       { type: 'text', text: 'Use esta seção para explicar a principal novidade da edição, quem é afetado e o que precisa ser feito.' },
       { type: 'quote', title: 'Fique de olho', text: 'Reserve este espaço para um aviso importante ou um prazo que mereça destaque.' },
       { type: 'heading', title: 'Acompanhe os próximos informativos', color: '#770004' },
-      { type: 'form', title: 'Receba o Maximum Informa', text: 'Quero receber o informativo' },
+      { type: 'button', title: 'Conheça nossas novidades', url: 'https://maximumcontabil.com.br/' },
     ],
   },
   {
-    name: 'Página de inscrição', kind: 'landing', description: 'Apresentação, detalhes e formulário de inscrição.', title: 'Inscrições Maximum',
+    id: 'maximum-inscricao', name: 'Maximum Inscrição', kind: 'landing', description: 'Apresentação, detalhes e formulário de inscrição.', title: 'Inscrições Maximum',
     blocks: [
       { type: 'hero', title: 'Inscrições abertas', text: 'Conte o que a pessoa vai receber ao se inscrever.', align: 'center' },
       { type: 'heading', title: 'O que você vai receber' },
@@ -42,10 +44,67 @@ const BUILTIN_TEMPLATES = [
     ],
   },
   {
-    name: 'Descadastro de e-mails', kind: 'unsubscribe', description: 'Confirmação de saída da lista de envios.', title: 'Descadastro de e-mails',
+    id: 'maximum-descadastro', name: 'Maximum Descadastro', kind: 'unsubscribe', description: 'Confirmação de saída da lista de envios.', title: 'Descadastro de e-mails',
     blocks: [
       { type: 'hero', title: 'Preferências de e-mail', text: 'Você pode escolher se quer continuar recebendo nossas comunicações.', align: 'center' },
       { type: 'unsubscribe', title: 'Cancelar inscrição', text: 'Confirmar descadastro', align: 'center' },
+    ],
+  },
+  {
+    id: 'maximum-alerta', name: 'Maximum Alerta', kind: 'email', description: 'Comunicado urgente com orientação objetiva.', title: 'Maximum Alerta',
+    blocks: [
+      { type: 'hero', title: 'MAXIMUM ALERTA', text: 'Comunicado importante para sua empresa.', color: '#ffffff', background: '#770004', padding: 30 },
+      { type: 'heading', title: 'O que mudou?', color: '#770004' },
+      { type: 'text', text: 'Descreva a mudança, a data de vigência e os impactos para os clientes.' },
+      { type: 'quote', title: 'Atenção', text: 'Acompanhe o prazo e as providências necessárias.', background: '#fff5ea' },
+      { type: 'button', title: 'Ler orientações completas', url: 'https://maximumcontabil.com.br/' },
+    ],
+  },
+  {
+    id: 'maximum-convite', name: 'Convite & Evento', kind: 'email', description: 'Convites para webinar, treinamento e encontros.', title: 'Convite Maximum',
+    blocks: [
+      { type: 'hero', title: 'Você é nosso convidado!', text: 'Um encontro especial preparado pela Maximum.', color: '#ffffff', background: '#770004', padding: 32 },
+      { type: 'heading', title: 'Data, horário e programação' },
+      { type: 'list', title: 'Programação', text: 'Boas-vindas\nPalestra\nPerguntas e respostas' },
+      { type: 'button', title: 'Confirmar presença', url: 'https://maximumcontabil.com.br/' },
+    ],
+  },
+  {
+    id: 'maximum-avaliacao', name: 'Pesquisa & Avaliação', kind: 'email', description: 'Perguntas e nota de 0 a 5, com respostas identificadas no CRM.', title: 'Maximum Avalia',
+    blocks: [
+      { type: 'hero', title: 'Sua opinião é importante', text: 'Ajude-nos a aprimorar a experiência Maximum.', color: '#ffffff', background: '#770004', padding: 30 },
+      { type: 'rating', title: 'De 0 a 5, o quanto você indicaria a Maximum Contábil a um amigo?', text: 'Escolha uma nota para responder.' },
+      { type: 'poll', title: 'Sobre qual assunto você quer receber mais conteúdos?', text: 'Reforma tributária\nGestão financeira\nPrazos e obrigações' },
+      { type: 'text', text: 'Obrigado por fazer parte da comunidade Maximum.' },
+    ],
+  },
+  {
+    id: 'maximum-boas-vindas', name: 'Boas-vindas', kind: 'email', description: 'Primeiro contato e apresentação dos canais.', title: 'Bem-vindo à Maximum',
+    blocks: [
+      { type: 'hero', title: 'Boas-vindas à Maximum', text: 'Estamos felizes em começar esta parceria.', color: '#ffffff', background: '#770004' },
+      { type: 'heading', title: 'Estamos com você' },
+      { type: 'text', text: 'Conheça os canais de contato, o funcionamento da Central e as novidades para sua empresa.' },
+      { type: 'button', title: 'Conhecer a Maximum', url: 'https://maximumcontabil.com.br/' },
+    ],
+  },
+  {
+    id: 'maximum-comunicado', name: 'Comunicado Oficial', kind: 'email', description: 'Avisos institucionais e mudanças operacionais.', title: 'Comunicado Maximum',
+    blocks: [
+      { type: 'heading', title: 'Comunicado Maximum', color: '#770004' },
+      { type: 'text', text: 'Prezados clientes, informamos a seguinte atualização:' },
+      { type: 'divider' },
+      { type: 'text', text: 'Inclua as orientações e o prazo de aplicação.' },
+      { type: 'quote', title: 'Em caso de dúvida', text: 'Entre em contato com a equipe Maximum.' },
+    ],
+  },
+  {
+    id: 'maximum-novidade', name: 'Novidade & Lançamento', kind: 'email', description: 'Apresentação de novos serviços e conteúdos.', title: 'Novidade Maximum',
+    blocks: [
+      { type: 'hero', title: 'Tem novidade na Maximum!', text: 'Apresente a novidade e os benefícios para os clientes.', color: '#ffffff', background: '#770004' },
+      { type: 'image', alt: 'Imagem de destaque da novidade' },
+      { type: 'heading', title: 'Como funciona' },
+      { type: 'list', title: 'Benefícios', text: 'Mais praticidade\nAcompanhamento simples\nAtendimento dedicado' },
+      { type: 'button', title: 'Saiba mais', url: 'https://maximumcontabil.com.br/' },
     ],
   },
 ];
@@ -188,6 +247,18 @@ function blockBody(block, submitLabel, kind) {
   if (block.type === 'heading') body.append(el('h2', 'cpe-preview-heading', block.title || 'Título'));
   if (block.type === 'text') body.append(el('p', 'cpe-preview-text', block.text || 'Texto da seção'));
   if (block.type === 'divider') body.append(el('hr', 'cpe-preview-divider'));
+  if (block.type === 'rating') {
+    body.append(el('h3', 'cpe-preview-heading', block.title || 'Avalie de 0 a 5'));
+    const rates = el('div', 'cpe-preview-rating');
+    for (let n = 0; n <= 5; n++) rates.append(previewCta(String(n)));
+    body.append(rates, el('p', 'cpe-note', 'Respostas vinculadas ao destinatário do e-mail, após confirmação.'));
+  }
+  if (block.type === 'poll') {
+    body.append(el('h3', 'cpe-preview-heading', block.title || 'Escolha uma opção'));
+    const rates = el('div', 'cpe-preview-rating');
+    for (const option of (block.text || '').split(/\r?\n/).filter(Boolean).slice(0, 8)) rates.append(previewCta(option));
+    body.append(rates, el('p', 'cpe-note', 'A escolha abre uma confirmação segura.'));
+  }
   if (block.type === 'spacer') body.append(el('div', 'cpe-preview-space'));
   if (block.type === 'button' || block.type === 'video') body.append(previewCta(block.title || (block.type === 'video' ? 'Assistir ao vídeo' : 'Botão'), block.type === 'video' ? 'play-fill' : undefined));
   if (block.type === 'hero') {
@@ -283,9 +354,10 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
 
   function renderHeader() {
     targets.pageName.textContent = page.title || 'Nova página';
-    const state = page.published || page.status === 'published' ? 'Publicada' : 'Rascunho';
+    const state = page.published || page.status === 'published' ? (page.kind === 'email' ? 'Pronto para envio' : 'Publicada') : 'Rascunho';
     targets.badge.textContent = state;
-    targets.badge.dataset.published = String(state === 'Publicada');
+    targets.badge.dataset.published = String(state === 'Publicada' || state === 'Pronto para envio');
+    if (targets.publish) targets.publish.textContent = page.kind === 'email' ? 'Disponibilizar HTML' : 'Publicar';
     targets.unsaved.hidden = !dirty && !page.hasUnpublishedChanges;
     targets.unsaved.textContent = dirty ? 'Alterações locais' : 'Rascunho com alterações';
     for (const item of [targets.draft, targets.publish]) item.disabled = !ready || busy || !canEdit;
@@ -412,7 +484,7 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
     targets.canvas.replaceChildren();
     for (const paletteButton of targets.library.querySelectorAll('[data-type]')) {
       const type = paletteButton.dataset.type;
-      paletteButton.hidden = type === 'form' && page.kind === 'unsubscribe' || type === 'unsubscribe' && page.kind === 'landing';
+      paletteButton.hidden = type === 'form' && page.kind !== 'landing' || type === 'unsubscribe' && page.kind !== 'unsubscribe';
       paletteButton.disabled = !canEdit || !ready || page.blocks.length >= BLOCK_LIMIT || !canInsert(type);
     }
     if (!ready) return;
@@ -470,6 +542,41 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
   }
 
   function renderMetrics(parent, summary) {
+    if (page.kind === 'email') {
+      if (!currentId || !analytics) {
+        parent.append(el('p', 'cpe-note', currentId
+          ? 'As métricas do modelo HTML estão sendo consultadas.' : 'Salve o HTML para acompanhar suas campanhas.'));
+        return;
+      }
+      const metrics = analytics.totals || {};
+      const responses = (analytics.answers || []).filter(item => !selectedId || item.block_id === selectedId);
+      const values = [
+        ['Aceitos pelo SMTP', metrics.accepted],
+        ['Aberturas estimadas', metrics.opensEstimated],
+        ['Cliques únicos', metrics.clicksUnique],
+        ['Respostas confirmadas', selectedId ? responses.length : metrics.answers],
+      ];
+      const panel = el('dl', 'cpe-metrics');
+      for (const [label,value] of values) {
+        const entry = el('div');
+        entry.append(el('dt', '', label), el('dd', '', Number.isFinite(value) ? NUMBER.format(value) : '—'));
+        panel.append(entry);
+      }
+      parent.append(panel, el('p', 'cpe-note',
+        'Os dados são associados aos envios deste modelo HTML. Sem medição de tempo dentro da caixa de entrada.'));
+      if (responses.length) {
+        parent.append(el('h3', 'cpe-side-heading', 'Respostas identificadas'));
+        const entries = el('div', 'cpe-feedback-answers');
+        responses.slice(0, 20).forEach(item => {
+          const row = el('div', 'cpe-feedback-answer');
+          row.append(el('strong', '', item.email || 'Contato'),
+            el('span', '', (item.question || 'Pergunta') + ': ' + (item.answer || '—')));
+          entries.append(row);
+        });
+        parent.append(entries);
+      }
+      return;
+    }
     if (!currentId || !analytics) {
       parent.append(el('p', 'cpe-note', currentId ? 'Os dados de desempenho ainda estão indisponíveis.' : 'Salve a página para consultar suas métricas.'));
       return;
@@ -494,8 +601,8 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
     const content = el('div', 'cpe-inspector-content');
     const title = field('Título da página', 'title', page.title, { maxLength: 160, placeholder: 'Ex.: Newsletter Maximum' });
     const unsubscribe = page.kind === 'unsubscribe';
-    const slug = field('Endereço da página', 'slug', page.slug, { maxLength: 80, placeholder: unsubscribe ? 'cancelar-inscricao' : 'newsletter-maximum',
-      hint: unsubscribe ? 'Prévia pública em /crm/descadastro/. O link de descadastro é individual, enviado por e-mail.' : 'Endereço público em /inscricao/.' });
+    const slug = field(page.kind === 'email' ? 'Identificador interno do HTML' : 'Endereço da página', 'slug', page.slug, { maxLength: 80, placeholder: unsubscribe ? 'cancelar-inscricao' : 'newsletter-maximum',
+      hint: page.kind === 'email' ? 'HTML exclusivo para campanhas por e-mail. Não cria página pública.' : unsubscribe ? 'Prévia pública em /crm/descadastro/. O link de descadastro é individual, enviado por e-mail.' : 'Endereço público em /inscricao/.' });
     const purpose = field('Tipo de página', 'kind', page.kind, { options: KINDS });
     title.input.disabled = !canEdit;
     slug.input.disabled = !canEdit;
@@ -547,12 +654,14 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
     const content = el('div', 'cpe-inspector-content');
     const edit = (label, name, settings) => inputFor(content, label, name, block[name], settings, value => updateBlock(block, name, value));
     const type = block.type;
-    if (['hero', 'heading', 'form', 'unsubscribe', 'button', 'quote', 'list', 'video', 'links'].includes(type)) {
+    if (['hero', 'heading', 'form', 'unsubscribe', 'button', 'quote', 'list', 'video', 'links', 'rating', 'poll'].includes(type)) {
       edit(type === 'button' || type === 'video' ? 'Texto do botão' : type === 'quote' ? 'Fonte ou autor' : 'Título', 'title', { maxLength: 200 });
     }
-    if (['hero', 'text', 'quote', 'list', 'links'].includes(type)) {
+    if (['hero', 'text', 'quote', 'list', 'links', 'poll', 'rating'].includes(type)) {
       const settings = { multiline: 5, maxLength: 4000 };
       if (type === 'list') settings.hint = 'Escreva um item em cada linha.';
+      if (type === 'poll') settings.hint = 'Uma alternativa por linha (2 a 8 opções). O clique no e-mail abre a confirmação da resposta.';
+      if (type === 'rating') settings.hint = 'Peça uma nota de 0 a 5. A resposta será identificada no CRM após confirmação.';
       if (type === 'links') settings.hint = 'Em cada linha, escreva o nome e a URL separados por |. Ex.: Instagram | https://instagram.com/…';
       edit(type === 'list' ? 'Itens' : type === 'links' ? 'Links' : 'Texto', 'text', settings);
     }
@@ -656,7 +765,15 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
         use.setAttribute('aria-label', `Usar ${template.name}`);
         use.disabled = !canEdit || !ready || Boolean(currentId && templateKind(template) !== page.kind);
         if (use.disabled && templateKind(template) !== page.kind) use.title = `Disponível para ${KINDS[templateKind(template)].toLocaleLowerCase('pt-BR')}.`;
-        tile.append(use);
+        const thumb = el('div', 'cpe-template-thumbnail');
+        thumb.append(el('strong', '', template.title || template.name));
+        for (const block of (template.blocks || []).slice(0, 4)) {
+          if (block.type === 'hero') thumb.append(el('span', 'cpe-template-hero', block.title));
+          else if (block.type === 'heading') thumb.append(el('span', 'cpe-template-line', block.title));
+          else if (block.type === 'rating') thumb.append(el('span', 'cpe-template-line', '0   1   2   3   4   5'));
+          else thumb.append(el('span', 'cpe-template-placeholder', ''));
+        }
+        tile.append(thumb, use);
         if (template.description) tile.append(el('p', '', template.description));
         targets.templateList.append(tile);
       }
@@ -681,7 +798,8 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
       page.blocks = templateBlocks(template);
       if (!page.title && template.title) {
         page.title = template.title;
-        if (!slugCustom && !page.slug) page.slug = cleanSlug(template.title);
+        if (!slugCustom && !page.slug) page.slug = page.kind === 'email'
+          ? `${cleanSlug(template.title).slice(0, 69)}-${crypto.randomUUID().slice(0, 8)}` : cleanSlug(template.title);
       }
       selectedId = '';
       section = 'settings';
@@ -766,7 +884,7 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
       renderCanvas();
       renderTemplates();
       renderInspector();
-      announce(status === 'published' ? 'Página publicada.' : 'Rascunho salvo.');
+      announce(status === 'published' ? page.kind === 'email' ? 'HTML disponível para campanhas de e-mail.' : 'Página publicada.' : 'Rascunho salvo.');
       onSaved?.(page);
       void loadAnalytics(when);
     } catch (error) { if (when === generation) await reportError(error); }
@@ -795,7 +913,8 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
   async function loadAnalytics(when) {
     if (!currentId) return;
     try {
-      const report = await request(`${PATH}/landings/${encodeURIComponent(currentId)}/analytics`);
+      const report = await request(page.kind === 'email' ? `${PATH}/feedback/pages/${encodeURIComponent(currentId)}`
+        : `${PATH}/landings/${encodeURIComponent(currentId)}/analytics`);
       if (when !== generation) return;
       analytics = report;
       if (propertiesMode === 'metrics') renderInspector();
@@ -819,7 +938,7 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
           <section class="cpe-library-templates"><div class="cpe-template-heading"><h2>Templates</h2><span data-cpe="templateSave"></span></div><div class="cpe-template-list" data-cpe="templateList"></div></section>
         </aside>
         <section class="cpe-center" aria-label="Prévia da página">
-          <div class="cpe-toolbar" data-cpe="toolbar"><p><i class="bi bi-eye" aria-hidden="true"></i> Prévia da página</p><span class="cpe-toggle" data-cpe="viewport"></span></div>
+          <div class="cpe-toolbar" data-cpe="toolbar"><p><i class="bi bi-eye" aria-hidden="true"></i> Prévia do HTML</p><span class="cpe-toggle" data-cpe="viewport"></span></div>
           <div class="cpe-surface"><div class="cpe-device" data-cpe="canvas"></div></div>
         </section>
         <aside class="cpe-inspector" aria-label="Propriedades e métricas" data-cpe="inspector"></aside>
@@ -895,19 +1014,29 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
   }
 
   return {
-    async open({ id = null, canEdit: writable = true, kind = 'landing' } = {}) {
+    async open({ id = null, canEdit: writable = true, kind = 'landing', template = '' } = {}) {
       if (active && currentId === id && writable === canEdit) return;
       close();
       active = true;
       canEdit = writable;
       const when = generation;
       currentId = id;
-      page = blankPage(!id && kind === 'unsubscribe' ? kind : 'landing');
+      page = blankPage(!id && ['email','landing','unsubscribe'].includes(kind) ? kind : 'email');
       if (page.kind === 'unsubscribe') {
         const template = BUILTIN_TEMPLATES.find(item => item.kind === 'unsubscribe');
         page.title = template.title;
         page.slug = cleanSlug(template.title);
         page.blocks = templateBlocks(template);
+      }
+      if (!id && template) {
+        const selected = BUILTIN_TEMPLATES.find(item => item.id === template);
+        if (selected) {
+          page.kind = templateKind(selected);
+          page.title = selected.title;
+          page.slug = page.kind === 'email'
+            ? `${cleanSlug(selected.title).slice(0, 69)}-${crypto.randomUUID().slice(0, 8)}` : cleanSlug(selected.title);
+          page.blocks = templateBlocks(selected);
+        }
       }
       selectedId = '';
       section = 'settings';

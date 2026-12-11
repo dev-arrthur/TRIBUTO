@@ -142,6 +142,7 @@ export class CrmGrowthStore {
     this.platformStore = platformStore;
     this.deliveryConfigured = deliveryConfigured;
     this.analyticsConfigured = analyticsConfigured;
+    this.deliveryReceiptsConfigured = analyticsConfigured;
     this.pages = new CrmPages(platformStore);
     this.pageAnalytics = new CrmPageAnalytics(platformStore);
   }
@@ -168,7 +169,7 @@ export class CrmGrowthStore {
       const [[landing]] = await connection.execute(`SELECT page.id FROM platform_crm_landings page
         LEFT JOIN platform_crm_page_designs design ON page.id = design.landing_id
         LEFT JOIN platform_crm_page_kinds page_type ON page_type.landing_id = page.id
-        WHERE page.id = ? AND design.archived_at IS NULL AND COALESCE(page_type.page_kind,'landing') = 'landing'`, [item.landingId]);
+        WHERE page.id = ? AND design.archived_at IS NULL AND COALESCE(page_type.page_kind,'landing') IN ('landing','email')`, [item.landingId]);
       if (!landing) missing('Página');
     }
     if (item.unsubscribePageId && item.unsubscribePageId !== current?.unsubscribePageId
@@ -218,7 +219,7 @@ export class CrmGrowthStore {
         queuedCount: Number(job?.queued || 0), failedCount: Number(job?.failed || 0),
         conversionCount: job ? (conversionStats.get(row.id) ?? 0) : row.conversions ?? null,
         unsubscribeCount: job ? Number(job.unsubscribed) : row.unsubscribes ?? null,
-        ...(job ? { sentCount: Number(job.sent), deliveredCount: measured(job.delivered), openCount: measured(job.opened),
+        ...(job ? { sentCount: Number(job.sent), deliveredCount: this.deliveryReceiptsConfigured ? measured(job.delivered) : null, openCount: measured(job.opened),
           clickCount: measured(job.clicked), sentAt: iso(job.first_sent) } : {}) }];
     }));
     return { tagsFor, campaignDetails, segments: segments.map(segmentRecord), landings, automations: automations.map(automationRecord) };
@@ -377,7 +378,7 @@ export class CrmGrowthStore {
         WHERE audience.campaign_id = ? AND contact.status = 'subscribed' ORDER BY contact.id`, [id]);
       if (!recipients.length) conflict('A campanha ficou sem destinatários com consentimento.');
       const now = new Date();
-      const destinationPath = landing && `/inscricao/${landing.slug}`;
+      const destinationPath = landing?.kind === 'landing' ? `/inscricao/${landing.slug}` : null;
       await connection.execute(`INSERT INTO platform_crm_campaign_attributes (id,type) VALUES (?,'promotion')
         ON DUPLICATE KEY UPDATE id = id`, [id]);
       if (landing) {

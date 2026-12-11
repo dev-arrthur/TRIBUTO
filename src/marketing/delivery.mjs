@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { buildCrmEmailMarkup, emailBody, escapeHtml } from './crm-email-template.mjs';
+import { sendWorkspaceEmail } from './workspace-mail.mjs';
+import { instrumentCrmEmail } from './crm-email-tracking.mjs';
 
 export { escapeHtml } from './crm-email-template.mjs';
 
@@ -35,9 +37,13 @@ function messageFor(config, job) {
     .filter(block => copyTypes.includes(block.type))
     .flatMap(block => legacy ? [block.type === 'heading' ? block.title || block.text : block.text || block.title] : [block.title, block.text]) : [];
   const text = [job.content, ...blockCopy, action && `${actionLabel}: ${action}`, unsubscribe && `Cancelar inscrição: ${unsubscribe}`].filter(Boolean).join('\n\n');
-  const html = job.emailPublication ? buildCrmEmailMarkup({ subject: job.subject, content: job.content, blocks: job.emailPublication.blocks,
-    action, unsubscribe, origin: config.origin, legacy }) : [`<p>${emailBody(job.content)}</p>`, action && `<p><a href="${escapeHtml(action)}">${actionLabel}</a></p>`,
+  const rawHtml = job.emailPublication ? buildCrmEmailMarkup({ subject: job.subject, content: job.content, blocks: job.emailPublication.blocks,
+    action, unsubscribe, origin: config.origin, legacy,
+    feedback: (blockId, answer) => config.feedbackStore?.surveyUrl(config.origin, job.trackingToken, blockId, answer),
+  }) : [`<p>${emailBody(job.content)}</p>`, action && `<p><a href="${escapeHtml(action)}">${actionLabel}</a></p>`,
     unsubscribe && `<p><a href="${escapeHtml(unsubscribe)}">Cancelar inscrição</a></p>`].filter(Boolean).join('');
+  const html = instrumentCrmEmail(rawHtml, { origin: config.origin,
+    feedbackStore: config.feedbackStore, trackingToken: job.trackingToken });
   return { from: config.from, to: [job.email], subject: job.subject, text, html,
     ...(config.replyTo && { reply_to: config.replyTo }),
     ...(unsubscribe && { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }) };
@@ -48,6 +54,13 @@ class DeliveryError extends Error {
 }
 
 export async function sendCrmEmail(config, job, fetchEmail = fetch) {
+  if (config?.provider === 'workspace') {
+    try { return await sendWorkspaceEmail(config, messageFor(config, job)); }
+    catch (error) {
+      const delivery = new DeliveryError(error?.retryable !== false);
+      throw delivery;
+    }
+  }
   const response = await fetchEmail(RESEND_EMAILS, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000),
     headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `maximum-crm/${job.id}` },
@@ -67,25 +80,27 @@ export function startCrmDelivery(store, config, logger = console) {
   let running;
   async function deliverNext() {
     const currentConfig = await resolveConfig();
-    if (!currentConfig) return;
+    if (!currentConfig) return null;
     const job = await store.claimDelivery();
-    if (!job || job.skipped) return;
-    if (!await store.validateDeliveryClaim(job.id, job.claim)) return;
+    if (!job || job.skipped) return currentConfig.provider || 'resend';
+    if (!await store.validateDeliveryClaim(job.id, job.claim)) return currentConfig.provider || 'resend';
     let providerId;
     try {
       providerId = await sendCrmEmail(currentConfig, job);
     } catch (error) {
       const delay = error.retryable === false ? null : DELAYS[job.attempts - 1];
       await store.failDelivery(job.id, job.claim, { retryAt: delay ? new Date(Date.now() + delay) : null });
-      return;
+      return currentConfig.provider || 'resend';
     }
     await store.completeDelivery(job.id, job.claim, providerId);
+    return currentConfig.provider || 'resend';
   }
-  function schedule() {
+  function schedule(delay = 1_400) {
     if (stopped) return;
     timer = setTimeout(() => {
-      running = deliverNext().catch(() => logger.error('Falha ao processar a fila de e-mail do CRM.')).finally(schedule);
-    }, 1_400);
+      running = deliverNext().then(provider => schedule(provider === 'workspace' ? 60_000 : 1_400))
+        .catch(() => { logger.error('Falha ao processar a fila de e-mail do CRM.'); schedule(); });
+    }, delay);
     timer.unref();
   }
   schedule();

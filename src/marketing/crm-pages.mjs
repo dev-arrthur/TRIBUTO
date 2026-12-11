@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { growthText, invalidGrowth, landingFields, pageKind } from './crm-growth-fields.mjs';
 
-const BLOCK_TYPES = new Set(['heading', 'text', 'image', 'button', 'divider', 'form', 'hero', 'quote', 'list', 'spacer', 'video', 'links', 'unsubscribe']);
+const BLOCK_TYPES = new Set(['heading', 'text', 'image', 'button', 'divider', 'form', 'hero', 'quote', 'list', 'spacer', 'video', 'links', 'unsubscribe', 'rating', 'poll']);
 const BLOCK_ALIGNMENTS = new Set(['left', 'center', 'right']);
 const BLOCK_WEIGHTS = new Set(['normal', 'medium', 'bold']);
 const BLOCK_SIZES = { fontSize: [12, 64], padding: [0, 64], margin: [0, 64], maxWidth: [200, 1200], borderRadius: [0, 48] };
@@ -89,6 +89,14 @@ function blockStyles(block) {
 }
 
 function blockContent(block) {
+  if (block.type === 'rating' && !growthText(block.title, 'a pergunta de avaliação', 200, true))
+    invalidGrowth('Informe a pergunta de avaliação.');
+  if (block.type === 'poll') {
+    growthText(block.title, 'a pergunta', 200, true);
+    const options = String(block.text || '').split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+    if (options.length < 2 || options.length > 8 || new Set(options).size !== options.length
+      || options.some(value => value.length > 120)) invalidGrowth('Inclua de 2 a 8 opções distintas, com até 120 caracteres.');
+  }
   const isForm = block.type === 'form' || block.type === 'unsubscribe';
   const text = growthText(block.text, 'o texto do bloco', isForm ? 80 : 4000);
   if (block.type !== 'links' || !text) return text;
@@ -116,11 +124,11 @@ export function pageBlocks(value, { kind } = {}) {
     if (typeof block.id !== 'string' || !SAFE_BLOCK_ID.test(block.id) || ids.has(block.id)) invalidGrowth('Cada bloco precisa ter um identificador único.');
     ids.add(block.id);
     if (block.type === 'form') {
-      if (kind === 'unsubscribe') invalidGrowth('Use o bloco Descadastro nas páginas de descadastro.');
+      if (kind && kind !== 'landing') invalidGrowth('Formulários de inscrição são exclusivos das páginas de captura.');
       if (++forms > 1) invalidGrowth('Uma página pode ter um formulário de inscrição.');
     }
     if (block.type === 'unsubscribe') {
-      if (kind === 'landing') invalidGrowth('O bloco Descadastro pertence a uma página de descadastro.');
+      if (kind && kind !== 'unsubscribe') invalidGrowth('O bloco Descadastro pertence a uma página de descadastro.');
       if (++unsubscribes > 1) invalidGrowth('Uma página pode ter um formulário de descadastro.');
     }
     const align = block.align || 'left';
@@ -161,7 +169,7 @@ function publicationOf(row) {
 }
 
 function pagePath(slug, kind) {
-  return kind === 'unsubscribe' ? `/crm/descadastro/${slug}` : `/inscricao/${slug}`;
+  return kind === 'email' ? null : kind === 'unsubscribe' ? `/crm/descadastro/${slug}` : `/inscricao/${slug}`;
 }
 
 export function crmPageRecord(row, { includeBlocks = true } = {}) {
@@ -273,7 +281,7 @@ export class CrmPages {
 
   async publishedById(id, connection) {
     const query = `${LANDING_SELECT} WHERE page.id = ? AND page.status = 'published' AND design.archived_at IS NULL
-      AND COALESCE(page_type.page_kind,'landing') = 'landing'${connection ? ' FOR UPDATE' : ''}`;
+      AND COALESCE(page_type.page_kind,'landing') IN ('landing','email')${connection ? ' FOR UPDATE' : ''}`;
     const row = connection ? (await connection.execute(query, [id]))[0][0] : await this.store.one(query, [id]);
     return row ? publicationOf(row) : null;
   }

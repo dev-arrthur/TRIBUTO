@@ -1,4 +1,5 @@
 import { createCrmCentralPanels } from './marketing-crm-central.js';
+import { BUILTIN_TEMPLATES } from './crm-page-builder.js';
 
 const API_PATH = '/marketing/crm';
 const NUMBER = new Intl.NumberFormat('pt-BR');
@@ -19,7 +20,7 @@ const CAMPAIGN_STATUS = {
 };
 const CAMPAIGN_TYPES = { promotion: 'Promocional', newsletter: 'Newsletter', welcome: 'Boas-vindas', announcement: 'Lançamento ou comunicado' };
 const LANDING_STATUS = { draft: 'Rascunho', published: 'Publicada' };
-const PAGE_KINDS = { landing: 'Inscrição', unsubscribe: 'Descadastro' };
+const PAGE_KINDS = { email: 'E-mail HTML', landing: 'Inscrição', unsubscribe: 'Descadastro' };
 const SECTIONS = {
   overview: { label: 'Visão Geral', singular: '' },
   subscribers: { label: 'Contatos', singular: 'contato', create: 'Novo contato', statuses: CONTACT_STATUS },
@@ -27,6 +28,7 @@ const SECTIONS = {
   landings: { label: 'Páginas', singular: 'página', create: 'Criar página', statuses: LANDING_STATUS },
   segments: { label: 'Segmentos', singular: '' },
   automations: { label: 'Automações', singular: '' },
+  feedback: { label: 'Avaliações', singular: '' },
   analytics: { label: 'Google Analytics', singular: '' },
   integrations: { label: 'Integrações', singular: '' },
 };
@@ -73,7 +75,7 @@ function statusPill(key, labels) {
   return pill;
 }
 
-function pageKind(page) { return page.kind === 'unsubscribe' ? 'unsubscribe' : 'landing'; }
+function pageKind(page) { return page.kind === 'unsubscribe' ? 'unsubscribe' : page.kind === 'email' ? 'email' : 'landing'; }
 
 function publishedPath(page) {
   const pattern = pageKind(page) === 'unsubscribe' ? /^\/crm\/descadastro\/[a-z0-9]+(?:-[a-z0-9]+)*$/ : /^\/inscricao\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -228,7 +230,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
             <label class="mcrm-search"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Buscar no CRM</span><input type="search" data-crm="search"></label>
             <label class="mcrm-filter" data-crm="statusFilter"><span class="sr-only">Filtrar por situação</span><select data-crm="status"></select></label>
             <label class="mcrm-filter" data-crm="interestFilter" hidden><span class="sr-only">Filtrar por interesse</span><select data-crm="interest"></select></label>
-            <label class="mcrm-filter" data-crm="pageKindFilter" hidden><span class="sr-only">Filtrar por tipo de página</span><select data-crm="pageKind"><option value="">Todos os tipos de página</option><option value="landing">Inscrição</option><option value="unsubscribe">Descadastro</option></select></label>
+            <label class="mcrm-filter" data-crm="pageKindFilter" hidden><span class="sr-only">Filtrar por tipo de página</span><select data-crm="pageKind"><option value="">Todos os tipos de página</option><option value="email">E-mail HTML</option><option value="landing">Inscrição</option><option value="unsubscribe">Descadastro</option></select></label>
           </div>
         </div>
         <p class="mcrm-message" data-crm="message" role="status" hidden></p>
@@ -242,6 +244,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
       </div>
       <button class="mcrm-speed-toggle" type="button" data-crm="speedToggle" aria-expanded="false" aria-controls="mcrm-speed-list" aria-label="Ações rápidas do CRM"><span aria-hidden="true">⋮</span></button>
     </div>
+    <dialog class="mcrm-template-gallery" aria-label="Escolher template para nova página" data-crm="templateGallery"></dialog>
     <dialog class="mcrm-dialog" aria-labelledby="mcrm-dialog-title" data-crm="dialog">
       <form data-crm="form">
         <header class="mcrm-dialog-head">
@@ -351,7 +354,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
 
   function render() {
     renderSummary();
-    const isCentralView = ['overview', 'analytics', 'integrations', 'segments', 'automations'].includes(view);
+    const isCentralView = ['overview', 'analytics', 'integrations', 'segments', 'automations', 'feedback'].includes(view);
     ui.metrics.hidden = isCentralView;
     ui.provider.hidden = isCentralView;
     ui.providerTitle.textContent = data ? data.deliveryConfigured ? 'Envio de e-mail disponível' : 'Provedor de e-mail pendente' : 'Serviço de e-mail';
@@ -366,7 +369,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
     ui.create.hidden = !canCreate || !data || !section.create;
     const createLabel = section.create || '';
     if (ui.create.textContent !== createLabel) ui.create.textContent = createLabel;
-    ui.tools.hidden = !data || ['overview', 'analytics', 'integrations', 'segments', 'automations'].includes(view);
+    ui.tools.hidden = !data || ['overview', 'analytics', 'integrations', 'segments', 'automations', 'feedback'].includes(view);
     ui.campaignViews.hidden = view !== 'campaigns';
     ui.working.setAttribute('aria-pressed', String(campaignView === 'working'));
     ui.history.setAttribute('aria-pressed', String(campaignView === 'history'));
@@ -409,7 +412,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
       ui.panel.replaceChildren(renderEmpty(error ? 'Não foi possível carregar o CRM' : 'Carregando…', '', error ? 'arrow-clockwise' : 'clock-history', error));
       return;
     }
-    if (['overview', 'analytics', 'integrations', 'segments', 'automations'].includes(view)) {
+    if (['overview', 'analytics', 'integrations', 'segments', 'automations', 'feedback'].includes(view)) {
       ui.panel.replaceChildren(centralPanels.render(view, data));
       return;
     }
@@ -547,7 +550,8 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
       if (item.hasUnpublishedChanges) card.append(node('p', 'mcrm-resource-meta', 'Alterações em rascunho'));
       if (item.publishedAt) card.append(node('p', 'mcrm-resource-meta', `Publicada em ${date(item.publishedAt)}`));
       if (unsubscribe) card.append(node('p', 'mcrm-resource-meta', 'A confirmação usa o link individual de descadastro enviado por e-mail.'));
-      else card.append(metricList([['Leads confirmados', item.leadCount], ['Aguardando confirmação', item.pendingCount]]));
+      if (kind === 'email') card.append(node('p', 'mcrm-resource-meta', 'Modelo HTML exclusivo para e-mail, sem URL pública.'));
+      else if (kind === 'landing') card.append(metricList([['Leads confirmados', item.leadCount], ['Aguardando confirmação', item.pendingCount]]));
       if (publicPath) {
         const link = node('a', 'mcrm-action');
         link.href = publicPath;
@@ -557,7 +561,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
         options.append(link);
         if (!unsubscribe) options.append(action('Copiar link', () => void copyLandingLink(publicPath), { symbol: 'link-45deg' }));
       }
-      if (!unsubscribe) options.append(action('Ver dados', (event) => showPageAnalysis(item, event.currentTarget), { symbol: 'graph-up' }));
+      if (kind === 'landing') options.append(action('Ver dados', (event) => showPageAnalysis(item, event.currentTarget), { symbol: 'graph-up' }));
       if (canUpdate) {
         options.append(action('Editar página', () => onOpenPage?.(item.id), { primary: true }));
         if (item.status === 'published') options.append(action('Retirar do ar', (event) => confirmPageAction(item, event.currentTarget, false)));
@@ -688,7 +692,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
 
   function openCampaign(campaign, trigger) {
     if (campaign ? !canUpdate : !canCreate) return;
-    const published = data.landings.filter((item) => pageKind(item) === 'landing' && (item.status === 'published' || item.id === campaign?.landingId));
+    const published = data.landings.filter((item) => ['email','landing'].includes(pageKind(item)) && (item.status === 'published' || item.id === campaign?.landingId));
     if (!campaign && !published.length) {
       const panel = node('div', 'mcrm-form-explanation');
       panel.append(node('p', '', 'Publique uma página para usar seus blocos na campanha.'),
@@ -923,6 +927,60 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
     });
   }
 
+
+  function showTemplateGallery(preferredKind = '') {
+    if (!canCreate) return;
+    const dialog = ui.templateGallery;
+    const header = node('header', 'mcrm-gallery-head');
+    const words = node('div');
+    words.append(node('span', 'mcrm-eyebrow', 'BIBLIOTECA DE E-MAIL'), node('h2', '', 'Escolha um modelo'),
+      node('p', '', 'Templates com prévia de estrutura, adaptados para e-mail e personalizáveis no editor.'));
+    const close = action('Fechar', () => dialog.close(), { symbol: 'x-lg' });
+    header.append(words, close);
+    const cards = node('div', 'mcrm-gallery-cards');
+    const templates = [...BUILTIN_TEMPLATES].sort((a,b) =>
+      Number(b.kind === preferredKind) - Number(a.kind === preferredKind));
+    const items = [{ id: '', name: 'Começar em branco', kind: 'email',
+      title: 'Sua criação', description: 'Crie um e-mail totalmente personalizado a partir do zero.', blocks: [] }, ...templates];
+    for (const template of items) {
+      const tile = node('button', 'mcrm-gallery-card');
+      tile.type = 'button';
+      const thumb = node('div', 'mcrm-gallery-thumbnail');
+      const top = node('div', 'mcrm-gallery-thumbnail-head');
+      top.append(node('span', '', 'MAXIMUM CONTÁBIL'), node('span', '', '● ● ●'));
+      thumb.append(top);
+      const hero = template.blocks?.find(block => block.type === 'hero');
+      if (hero) thumb.append(node('strong', 'mcrm-gallery-hero', hero.title || template.title));
+      else thumb.append(node('strong', 'mcrm-gallery-title', template.title));
+      let shown = 0;
+      for (const block of template.blocks || []) {
+        if (shown > 3) break;
+        if (block.type === 'heading') thumb.append(node('b', 'mcrm-gallery-mini-heading', block.title));
+        else if (block.type === 'rating') thumb.append(node('span', 'mcrm-gallery-rating', '0  1  2  3  4  5'));
+        else if (block.type === 'poll') thumb.append(node('span', 'mcrm-gallery-mini-copy', '○ Sim  ○ Não  ○ Outro'));
+        else if (block.type === 'text' || block.type === 'list') thumb.append(node('span', 'mcrm-gallery-mini-copy',
+          (block.text || '').slice(0, 80)));
+        else if (block.type === 'button' || block.type === 'form' || block.type === 'unsubscribe') thumb.append(node('span', 'mcrm-gallery-mini-cta', block.title || 'Saiba mais'));
+        else continue;
+        shown++;
+      }
+      if (!template.blocks?.length) thumb.append(node('span', 'mcrm-gallery-mini-copy', 'Personalize conteúdos, links, avaliações e elementos.'));
+      const copy = node('div', 'mcrm-gallery-copy');
+      copy.append(node('strong', '', template.name), node('p', '', template.description));
+      const meta = node('span', 'mcrm-gallery-select', 'Usar template');
+      tile.append(thumb, copy, meta);
+      tile.addEventListener('click', () => {
+        dialog.close();
+        onOpenPage?.(null, { kind: template.kind, template: template.id });
+      });
+      cards.append(tile);
+    }
+    const note = node('p', 'mcrm-central-footnote',
+      'Conteúdos são renderizados em HTML compatível com e-mail. Formulários e avaliações usam links para páginas seguras — JavaScript não é executado na caixa de entrada.');
+    dialog.replaceChildren(header, cards, note);
+    dialog.showModal();
+  }
+
   ui.search.addEventListener('input', renderResults);
   ui.status.addEventListener('change', renderResults);
   ui.interest.addEventListener('change', renderResults);
@@ -933,11 +991,11 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
   ui.importContacts.addEventListener('click', () => importContacts(ui.importContacts));
   ui.exportContacts.addEventListener('click', () => void exportContacts());
   ui.createUnsubscribe.addEventListener('click', () => {
-    if (canCreate && data && view === 'landings') onOpenPage?.(null, { kind: 'unsubscribe' });
+    if (canCreate && data && view === 'landings') showTemplateGallery('unsubscribe');
   });
   ui.create.addEventListener('click', () => {
     if (!canCreate || !data) return;
-    if (view === 'landings') onOpenPage?.(null);
+    if (view === 'landings') showTemplateGallery();
     else if (view === 'campaigns') openCampaign(null, ui.create);
     else openContact(null, ui.create);
   });

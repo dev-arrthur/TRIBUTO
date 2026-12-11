@@ -1,4 +1,4 @@
-import { mountVirtualAssistant } from './virtual-assistant.js';
+import { mountTalkQuickMenu } from './talk-quick-menu.js';
 import { profileTrigger, appendPersonName } from './person-name.js';
 
 const API = '/v1/platform/chat';
@@ -88,7 +88,7 @@ function remember(state, open = state.dialog.open) {
 }
 
 function open(state, roomId) {
-  state.assistant?.close();
+  state.quickMenu?.close();
   if (!state.dialog.open) state.dialog.showModal();
   state.launcher.setAttribute('aria-expanded', 'true');
   if (roomId && roomId !== state.room?.id) {
@@ -1112,7 +1112,7 @@ export function initChat(session, { notify } = {}) {
     collapsedGroups: new Set(), searchCollapsed: new Set()
   };
   currentChat = state;
-  state.assistant = mountVirtualAssistant(state.launcher, session, { openTalk: () => open(state) });
+  state.quickMenu = mountTalkQuickMenu(state.launcher, { openTalk: () => open(state) });
   bindChat(state);
   if (typeof window.io === 'function') connectSocket(state);
   else {
@@ -1156,7 +1156,7 @@ export function destroyChat() {
   clearTimeout(state.lookupTimer);
   clearTimeout(state.summaryTimer);
   remember(state, false);
-  state.assistant.destroy();
+  state.quickMenu?.destroy();
   state.dialog.remove();
   state.launcher.remove();
 }

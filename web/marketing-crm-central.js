@@ -105,6 +105,9 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
   let integrations = null;
   let options = null;
   let report = null;
+  let feedbackReport = null;
+  let feedbackLoading = false;
+  let feedbackFailed = false;
   let selectedRange = dateRange();
   let statusLoading = false;
   let optionsLoading = false;
@@ -179,6 +182,93 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
     } catch (error) { notify(error); return null; }
   }
 
+  async function loadFeedback(force = false) {
+    if (feedbackLoading || (!force && feedbackReport)) return;
+    const version = epoch;
+    feedbackLoading = true;
+    feedbackFailed = false;
+    try {
+      const result = await request(BASE + '/feedback/report');
+      if (version === epoch && alive) feedbackReport = result;
+    } catch (error) {
+      if (version === epoch && alive) { feedbackFailed = true; notify(error); }
+    } finally {
+      if (version === epoch && alive) { feedbackLoading = false; rerender(); }
+    }
+  }
+  function feedbackView() {
+    const panel = el('div', 'mcrm-central-stack');
+    panel.append(sectionHeading('RELACIONAMENTO', 'Respostas & Avaliações',
+      'Veja as notas, as respostas às perguntas e os cliques associados a cada campanha e destinatário.'));
+    if (!feedbackReport && !feedbackLoading && !feedbackFailed) void loadFeedback();
+    if (!feedbackReport) {
+      panel.append(empty(feedbackFailed ? 'Falha ao carregar avaliações' : 'Carregando respostas...',
+        feedbackFailed ? 'Revise as permissões do CRM e tente novamente.' : 'As respostas confirmadas aparecem aqui, identificadas por e-mail.', 'star-half'));
+      if (feedbackFailed) panel.append(button('Tentar novamente', () => void loadFeedback(true), false, 'arrow-clockwise'));
+      return panel;
+    }
+    const { answers = [], topLinks = [], totals = {} } = feedbackReport;
+    const stats = el('div', 'mcrm-central-stats');
+    stats.append(metric('Respostas', MONEYLESS(totals.answers), 'chat-square-heart', 'Perguntas respondidas'),
+      metric('Pessoas', MONEYLESS(totals.respondents), 'people', 'Destinatários únicos'),
+      metric('Campanhas', MONEYLESS(totals.campaigns), 'envelope-paper', 'Campanhas com respostas'),
+      metric('Links clicados', MONEYLESS(topLinks.reduce((n, r) => n + r.clicks, 0)), 'cursor',
+        'Cliques nas URLs mais acessadas'));
+    panel.append(stats);
+    if (answers.length) {
+      const rating = answers.filter(row => row.kind === 'rating');
+      if (rating.length) {
+        const dist = [0,1,2,3,4,5].map(n => ({ label: String(n), count: rating.filter(row => row.answer === String(n)).length }));
+        const max = Math.max(1, ...dist.map(row => row.count));
+        const diagram = el('div', 'mcrm-feedback-chart');
+        for (const item of dist) {
+          const bar = el('div', 'mcrm-feedback-bar');
+          bar.append(el('span', '', 'Nota ' + item.label));
+          const track = el('div');
+          const fill = el('span');
+          fill.style.width = Math.max(2, 100 * item.count / max) + '%';
+          track.append(fill);
+          bar.append(track, el('strong', '', String(item.count)));
+          diagram.append(bar);
+        }
+        panel.append(card('Distribuição das avaliações', diagram, 'bar-chart'));
+      }
+      const list = card('Histórico de respostas', table(
+        ['Data', 'Contato', 'E-mail', 'Campanha', 'Pergunta', 'Resposta'],
+        answers.map(row => [humanDate(row.answered_at), row.name || '—', row.email,
+          row.campaign, row.question, row.answer])), 'chat-square-text');
+      const csv = button('Exportar respostas CSV', () => {
+        const safe = value => {
+          let s = String(value ?? '');
+          if (/^[\s\u0000-\u001f]*[=+\-@]/.test(s)) s = "'" + s;
+          return '"' + s.replace(/"/g, '""') + '"';
+        };
+        const rows = [['Data','Contato','Email','Campanha','Pergunta','Resposta'],
+          ...answers.map(row => [humanDate(row.answered_at),row.name,row.email,row.campaign,row.question,row.answer])];
+        const content = '\ufeff' + rows.map(row => row.map(safe).join(';')).join('\r\n');
+        const blob = URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));
+        const anchor = document.createElement('a');
+        anchor.href = blob;
+        anchor.download = 'maximum-crm-avaliacoes.csv';
+        document.body.append(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(blob), 1000);
+      }, false, 'download');
+      list.append(csv);
+      panel.append(list);
+    } else {
+      panel.append(empty('Nenhuma resposta confirmada',
+        'Crie uma página usando o template Maximum Avalia, adicione perguntas e envie o HTML pela campanha para coletar respostas.', 'star'));
+    }
+    if (topLinks.length) {
+      panel.append(card('Links mais clicados', table(['Link', 'Cliques'],
+        topLinks.map(row => [row.targetUrl, MONEYLESS(row.clicks)])), 'cursor'));
+    }
+    panel.append(el('p', 'mcrm-central-footnote', feedbackReport.note || 'Aberturas por pixel são aproximações.'));
+    return panel;
+  }
+
   function overview(data) {
     const panel = el('div', 'mcrm-central-stack');
     const hero = el('section', 'mcrm-central-hero');
@@ -200,6 +290,25 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       metric('Conversões', MONEYLESS(totals.conversions), 'bullseye', 'Conversões rastreadas'),
     );
     panel.append(stats);
+    const contactDays = [];
+    const today = new Date();
+    for (let d = 13; d >= 0; d--) {
+      const day = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - d));
+      const key = day.toISOString().slice(0,10);
+      contactDays.push({ date: key.replaceAll('-', ''), sessions: (data?.subscribers || [])
+        .filter(person => String(person.createdAt || '').slice(0,10) === key).length });
+    }
+    const charts = el('div', 'mcrm-central-grid');
+    charts.append(card('Novos contatos • últimos 14 dias', chart(contactDays, 'contatos'), 'graph-up-arrow'));
+    const engagement = el('div', 'mcrm-central-health');
+    engagement.append(el('p', '', 'Desempenho das campanhas'),
+      el('strong', '', MONEYLESS(totals.clicked) + ' cliques registrados'),
+      el('p', 'mcrm-central-disclaimer', 'Aberturas estimadas: ' + MONEYLESS(totals.opened)
+        + ' · E-mails enviados: ' + MONEYLESS(totals.sent)),
+      el('p', 'mcrm-central-disclaimer', 'Dados capturados nas campanhas; sem simulações.'));
+    charts.append(card('Engajamento por e-mail', engagement, 'cursor'));
+    panel.append(charts);
+
 
     const grid = el('div', 'mcrm-central-grid');
     const recent = el('div', 'mcrm-central-list');
@@ -251,7 +360,7 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
     return panel;
   }
 
-  function chart(daily) {
+  function chart(daily, unit = 'sessões') {
     const wrap = el('div', 'mcrm-central-chart');
     const max = Math.max(1, ...daily.map(item => Number(item.sessions || 0)));
     const step = Math.max(1, Math.ceil(daily.length / 14));
@@ -259,7 +368,7 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       const group = el('div', 'mcrm-central-bar-group');
       const bar = el('div', 'mcrm-central-bar');
       bar.style.height = Math.max(3, Number(item.sessions || 0) / max * 100) + '%';
-      bar.title = item.date + ': ' + MONEYLESS(item.sessions) + ' sessões';
+      bar.title = item.date + ': ' + MONEYLESS(item.sessions) + ' ' + unit;
       const foot = el('small', '', index % step === 0 ? String(item.date || '').slice(6, 8) + '/' + String(item.date || '').slice(4, 6) : '');
       group.append(bar, foot);
       wrap.append(group);
@@ -361,57 +470,66 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
     const grid = el('div', 'mcrm-central-grid');
     const mail = integrations.email;
     const mailContent = el('div', 'mcrm-central-setting');
-    mailContent.append(el('p', '', mail.connected ? 'Remetente ativo: ' + (mail.from || 'Configurado no servidor')
-      : 'Nenhum remetente configurado. Use um domínio verificado no Resend para enviar campanhas.'));
+    mailContent.append(el('p', '', mail.provider === 'workspace'
+      ? 'Google Workspace ativo: no-reply@maximumcontabil.com.br'
+      : 'O remetente padrão será no-reply@maximumcontabil.com.br. Use uma senha de app Google (não a senha normal da conta).'));
     const meta = el('div', 'mcrm-central-metadata');
-    meta.append(el('span', '', mail.connected ? '● Envio configurado' : '○ Aguardando conexão'),
-      el('span', '', mail.webhookReady ? 'Webhook de eventos ativo' : 'Webhook de eventos pendente'));
+    meta.append(el('span', '', mail.provider === 'workspace' ? '● Google Workspace configurado' : '○ Workspace pendente'),
+      el('span', '', mail.provider === 'workspace' ? 'Nodemailer · SMTP TLS' : 'smtp.gmail.com · porta 465'));
     mailContent.append(meta);
     if (canManage()) {
-      if (!mail.readyToConfigure) mailContent.append(el('p', 'mcrm-central-warning', 'Para conectar pelo painel, configure CRM_INTEGRATIONS_KEY e CRM_PUBLIC_URL no servidor.'));
+      if (!mail.readyToConfigure) mailContent.append(el('p', 'mcrm-central-warning',
+        'Para armazenar as credenciais com segurança, configure CRM_INTEGRATIONS_KEY e CRM_PUBLIC_URL no servidor.'));
       const form = el('form', 'mcrm-central-config-form');
-      const name = textField('Nome do remetente', 'Maximum Contábil', 'text', true);
-      const email = textField('E-mail de envio', mail.source === 'painel' ? mail.from : '', 'email', true);
+      const user = textField('Conta Google Workspace de autenticação', mail.user || 'no-reply@maximumcontabil.com.br', 'email', true);
+      const appPassword = textField('Senha de aplicativo (16 letras)', '', 'password', !mail.workspaceConfigured);
+      appPassword.input.placeholder = mail.workspaceConfigured ? 'Deixe vazio para manter a senha atual' : 'Senha de app do Google Workspace';
+      appPassword.input.autocomplete = 'new-password';
+      appPassword.input.maxLength = 30;
       const reply = textField('Responder para (opcional)', mail.replyTo || '', 'email');
-      const api = textField('Chave de API Resend' + (mail.source === 'painel' ? ' (deixe vazio para manter)' : ''), '', 'password', mail.source !== 'painel');
-      name.input.maxLength = 120; email.input.maxLength = 254; reply.input.maxLength = 254; api.input.autocomplete = 'new-password';
-      api.input.placeholder = 're_...';
-      form.append(name.group, email.group, reply.group, api.group);
-      const senders = el('div', 'mcrm-central-form-actions');
-      const save = button('Salvar remetente', () => form.requestSubmit(), true, 'check2');
+      form.append(user.group, appPassword.group, reply.group, el('p', 'mcrm-central-disclaimer',
+        'Remetente obrigatório: no-reply@maximumcontabil.com.br. O endereço autenticado deve ser do domínio da Maximum. Para usar um alias, autorize-o previamente na conta Workspace.'));
+      const save = button('Salvar conexão Workspace', () => form.requestSubmit(), true, 'check2');
       save.disabled = !mail.readyToConfigure;
-      senders.append(save);
-      if (mail.source === 'painel') senders.append(button('Remover remetente', async () => {
-        if (!window.confirm('Remover o remetente configurado no painel? Campanhas pendentes deixarão de ser enviadas se não houver outra configuração.')) return;
-        await mutation('/integrations/email', { method: 'DELETE' });
+      const actions = el('div', 'mcrm-central-form-actions');
+      actions.append(save);
+      if (mail.workspaceConfigured) actions.append(button('Desconectar Workspace', async () => {
+        if (!window.confirm('Remover as credenciais do Google Workspace? Os envios em fila não continuarão sem outro provedor configurado.')) return;
+        await mutation('/integrations/workspace', { method: 'DELETE' });
       }, false, 'trash'));
-      form.append(senders);
+      form.append(actions);
       form.addEventListener('submit', async event => {
         event.preventDefault();
         if (!form.reportValidity()) return;
         save.disabled = true;
-        await mutation('/integrations/email', {
-          method: 'PUT', body: { name: name.input.value.trim(), email: email.input.value.trim(),
-            replyTo: reply.input.value.trim(), apiKey: api.input.value.trim() },
-        });
+        try {
+          await mutation('/integrations/workspace', { method: 'PUT', body: {
+            user: user.input.value.trim(), appPassword: appPassword.input.value.trim(), replyTo: reply.input.value.trim(),
+          } });
+        } finally { if (save.isConnected) save.disabled = !mail.readyToConfigure; }
       });
       mailContent.append(form);
-      if (mail.connected) {
+      if (mail.provider === 'workspace') {
         const testForm = el('form', 'mcrm-central-test-form');
-        const destination = textField('Enviar teste para', '', 'email', true);
-        const send = button('Enviar teste', () => testForm.requestSubmit(), false, 'send');
-        testForm.append(destination.group, send);
+        const recipient = textField('Enviar e-mail de teste para', '', 'email', true);
+        const verify = button('Verificar SMTP', async () => {
+          verify.disabled = true;
+          try { await mutation('/integrations/workspace/verify', { method: 'POST' }); }
+          finally { verify.disabled = false; }
+        }, false, 'shield-check');
+        const send = button('Enviar teste', () => testForm.requestSubmit(), true, 'send');
+        testForm.append(recipient.group, verify, send);
         testForm.addEventListener('submit', async event => {
           event.preventDefault();
           if (!testForm.reportValidity()) return;
           send.disabled = true;
-          await mutation('/integrations/email/test', { method: 'POST', body: { to: destination.input.value.trim() } });
-          send.disabled = false;
+          try { await mutation('/integrations/email/test', { method: 'POST', body: { to: recipient.input.value.trim() } }); }
+          finally { send.disabled = false; }
         });
         mailContent.append(testForm);
       }
     }
-    grid.append(card('E-mail de envio • Resend', mailContent, 'envelope-paper'));
+    grid.append(card('Envio via Google Workspace • Nodemailer', mailContent, 'envelope-paper'));
 
     const google = integrations.google;
     const googleContent = el('div', 'mcrm-central-setting');
@@ -419,8 +537,32 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       ? 'Conta conectada: ' + google.email : 'Conecte uma conta Google com acesso autorizado ao GA4 e ao Search Console.'));
     googleContent.append(el('p', 'mcrm-central-disclaimer', 'Permissões solicitadas: leitura do Analytics, leitura do Search Console e identificação da conta.'));
     if (canManage()) {
+      const setup = el('form', 'mcrm-central-config-form');
+      const clientId = textField('OAuth Client ID (Google Cloud)', google.clientId || '', 'text', true);
+      const clientSecret = textField('OAuth Client Secret', '', 'password', !google.clientConfigured);
+      clientSecret.input.autocomplete = 'new-password';
+      clientSecret.input.placeholder = google.clientConfigured ? 'Deixe vazio para manter o segredo atual' : 'GOCSPX-…';
+      const callback = el('div', 'mcrm-central-callback');
+      callback.append(el('strong', '', 'URI de retorno HTTPS para cadastrar no Google Cloud'),
+        el('code', '', google.redirectUri || 'Configure CRM_PUBLIC_URL para gerar a URI.'));
+      setup.append(clientId.group, clientSecret.group, callback);
+      const saveOAuth = button('Salvar aplicativo OAuth', () => setup.requestSubmit(), false, 'shield-lock');
+      saveOAuth.disabled = !mail.readyToConfigure;
+      setup.append(saveOAuth);
+      setup.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!setup.reportValidity()) return;
+        saveOAuth.disabled = true;
+        try {
+          await mutation('/integrations/google-client', { method: 'PUT',
+            body: { clientId: clientId.input.value.trim(), clientSecret: clientSecret.input.value.trim() } });
+        } finally { if (saveOAuth.isConnected) saveOAuth.disabled = !mail.readyToConfigure; }
+      });
+      googleContent.append(setup);
+      googleContent.append(el('p', 'mcrm-central-disclaimer',
+        'O Google exige uma criação inicial do aplicativo no Google Cloud. Depois disso, a autorização e a seleção das propriedades são feitas inteiramente aqui no CRM.'));
       if (!google.readyToConnect) googleContent.append(el('p', 'mcrm-central-warning',
-        'Configure GOOGLE_MARKETING_CLIENT_ID, GOOGLE_MARKETING_CLIENT_SECRET, GOOGLE_MARKETING_REDIRECT_URI e CRM_INTEGRATIONS_KEY no servidor.'));
+        'Cadastre o cliente OAuth acima e configure CRM_INTEGRATIONS_KEY e CRM_PUBLIC_URL no servidor.'));
       if (!google.connected) {
         const connect = button('Conectar conta Google', async () => {
           connect.disabled = true;
@@ -477,6 +619,7 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       if (view === 'overview') return overview(data);
       if (view === 'analytics') return analytics();
       if (view === 'integrations') return integrationsView();
+      if (view === 'feedback') return feedbackView();
       if (view === 'segments' || view === 'automations') return journeys.render(view, data);
       return el('div');
     },
@@ -486,7 +629,8 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       alive = false;
       current = '';
       lastData = null;
-      integrations = options = report = null;
+      integrations = options = report = feedbackReport = null;
+      feedbackLoading = feedbackFailed = false;
       statusLoading = optionsLoading = reportLoading = statusFailed = reportFailed = false;
     },
   };
