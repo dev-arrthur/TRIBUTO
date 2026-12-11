@@ -29,6 +29,7 @@ import { MarketingCrmStore } from '../marketing/crm-store.mjs';
 import { createMarketingCrmRouter } from '../marketing/crm-routes.mjs';
 import { readCrmMailConfig, startCrmDelivery } from '../marketing/delivery.mjs';
 import { CrmCentralService } from '../marketing/crm-central.mjs';
+import { CrmEmailFeedbackStore } from '../marketing/crm-feedback.mjs';
 import { createPublicCrmRouter } from '../marketing/public-crm.mjs';
 import { PeopleMySqlStore } from '../people/mysql-store.mjs';
 import { AgentPackages } from '../integrations/agent-packages.mjs';
@@ -156,7 +157,11 @@ const marketingCrmStore = new MarketingCrmStore(platformStore, {
   deliveryConfigured: Boolean(initialCrmMail), analyticsConfigured: Boolean(initialCrmMail?.webhookKey?.length),
 });
 await marketingCrmStore.initialize();
+const crmEmailFeedback = new CrmEmailFeedbackStore(platformStore);
+await crmEmailFeedback.initialize();
+marketingCrmStore.feedback = crmEmailFeedback;
 crmCentral.attachCrmStore(marketingCrmStore);
+crmCentral.attachFeedbackStore(crmEmailFeedback);
 const peopleStore = new PeopleMySqlStore(platformStore);
 await peopleStore.initialize();
 const objectives = new ObjectiveStore(platformStore);
