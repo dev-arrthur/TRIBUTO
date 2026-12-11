@@ -290,6 +290,25 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       metric('Conversões', MONEYLESS(totals.conversions), 'bullseye', 'Conversões rastreadas'),
     );
     panel.append(stats);
+    const recent = [];
+    const today = new Date();
+    for (let d = 13; d >= 0; d--) {
+      const day = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - d));
+      const key = day.toISOString().slice(0,10);
+      recent.push({ date: key.replaceAll('-', ''), sessions: (data?.subscribers || [])
+        .filter(person => String(person.createdAt || '').slice(0,10) === key).length });
+    }
+    const charts = el('div', 'mcrm-central-grid');
+    charts.append(card('Novos contatos • últimos 14 dias', chart(recent, 'contatos'), 'graph-up-arrow'));
+    const engagement = el('div', 'mcrm-central-health');
+    engagement.append(el('p', '', 'Desempenho das campanhas'),
+      el('strong', '', MONEYLESS(totals.clicked) + ' cliques registrados'),
+      el('p', 'mcrm-central-disclaimer', 'Aberturas estimadas: ' + MONEYLESS(totals.opened)
+        + ' · E-mails enviados: ' + MONEYLESS(totals.sent)),
+      el('p', 'mcrm-central-disclaimer', 'Dados capturados nas campanhas; sem simulações.'));
+    charts.append(card('Engajamento por e-mail', engagement, 'cursor'));
+    panel.append(charts);
+
 
     const grid = el('div', 'mcrm-central-grid');
     const recent = el('div', 'mcrm-central-list');
@@ -341,7 +360,7 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
     return panel;
   }
 
-  function chart(daily) {
+  function chart(daily, unit = 'sessões') {
     const wrap = el('div', 'mcrm-central-chart');
     const max = Math.max(1, ...daily.map(item => Number(item.sessions || 0)));
     const step = Math.max(1, Math.ceil(daily.length / 14));
@@ -349,7 +368,7 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       const group = el('div', 'mcrm-central-bar-group');
       const bar = el('div', 'mcrm-central-bar');
       bar.style.height = Math.max(3, Number(item.sessions || 0) / max * 100) + '%';
-      bar.title = item.date + ': ' + MONEYLESS(item.sessions) + ' sessões';
+      bar.title = item.date + ': ' + MONEYLESS(item.sessions) + ' ' + unit;
       const foot = el('small', '', index % step === 0 ? String(item.date || '').slice(6, 8) + '/' + String(item.date || '').slice(4, 6) : '');
       group.append(bar, foot);
       wrap.append(group);
