@@ -105,6 +105,9 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
   let integrations = null;
   let options = null;
   let report = null;
+  let feedbackReport = null;
+  let feedbackLoading = false;
+  let feedbackFailed = false;
   let selectedRange = dateRange();
   let statusLoading = false;
   let optionsLoading = false;
@@ -177,6 +180,93 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       done?.(result);
       return result;
     } catch (error) { notify(error); return null; }
+  }
+
+  async function loadFeedback(force = false) {
+    if (feedbackLoading || (!force && feedbackReport)) return;
+    const version = epoch;
+    feedbackLoading = true;
+    feedbackFailed = false;
+    try {
+      const result = await request(BASE + '/feedback/report');
+      if (version === epoch && alive) feedbackReport = result;
+    } catch (error) {
+      if (version === epoch && alive) { feedbackFailed = true; notify(error); }
+    } finally {
+      if (version === epoch && alive) { feedbackLoading = false; rerender(); }
+    }
+  }
+  function feedbackView() {
+    const panel = el('div', 'mcrm-central-stack');
+    panel.append(sectionHeading('RELACIONAMENTO', 'Respostas & Avaliações',
+      'Veja as notas, as respostas às perguntas e os cliques associados a cada campanha e destinatário.'));
+    if (!feedbackReport && !feedbackLoading && !feedbackFailed) void loadFeedback();
+    if (!feedbackReport) {
+      panel.append(empty(feedbackFailed ? 'Falha ao carregar avaliações' : 'Carregando respostas...',
+        feedbackFailed ? 'Revise as permissões do CRM e tente novamente.' : 'As respostas confirmadas aparecem aqui, identificadas por e-mail.', 'star-half'));
+      if (feedbackFailed) panel.append(button('Tentar novamente', () => void loadFeedback(true), false, 'arrow-clockwise'));
+      return panel;
+    }
+    const { answers = [], topLinks = [], totals = {} } = feedbackReport;
+    const stats = el('div', 'mcrm-central-stats');
+    stats.append(metric('Respostas', MONEYLESS(totals.answers), 'chat-square-heart', 'Perguntas respondidas'),
+      metric('Pessoas', MONEYLESS(totals.respondents), 'people', 'Destinatários únicos'),
+      metric('Campanhas', MONEYLESS(totals.campaigns), 'envelope-paper', 'Campanhas com respostas'),
+      metric('Links clicados', MONEYLESS(topLinks.reduce((n, r) => n + r.clicks, 0)), 'cursor',
+        'Cliques nas URLs mais acessadas'));
+    panel.append(stats);
+    if (answers.length) {
+      const rating = answers.filter(row => row.kind === 'rating');
+      if (rating.length) {
+        const dist = [0,1,2,3,4,5].map(n => ({ label: String(n), count: rating.filter(row => row.answer === String(n)).length }));
+        const max = Math.max(1, ...dist.map(row => row.count));
+        const diagram = el('div', 'mcrm-feedback-chart');
+        for (const item of dist) {
+          const bar = el('div', 'mcrm-feedback-bar');
+          bar.append(el('span', '', 'Nota ' + item.label));
+          const track = el('div');
+          const fill = el('span');
+          fill.style.width = Math.max(2, 100 * item.count / max) + '%';
+          track.append(fill);
+          bar.append(track, el('strong', '', String(item.count)));
+          diagram.append(bar);
+        }
+        panel.append(card('Distribuição das avaliações', diagram, 'bar-chart'));
+      }
+      const list = card('Histórico de respostas', table(
+        ['Data', 'Contato', 'E-mail', 'Campanha', 'Pergunta', 'Resposta'],
+        answers.map(row => [humanDate(row.answered_at), row.name || '—', row.email,
+          row.campaign, row.question, row.answer])), 'chat-square-text');
+      const csv = button('Exportar respostas CSV', () => {
+        const safe = value => {
+          let s = String(value ?? '');
+          if (/^[\s\u0000-\u001f]*[=+\-@]/.test(s)) s = "'" + s;
+          return '"' + s.replace(/"/g, '""') + '"';
+        };
+        const rows = [['Data','Contato','Email','Campanha','Pergunta','Resposta'],
+          ...answers.map(row => [humanDate(row.answered_at),row.name,row.email,row.campaign,row.question,row.answer])];
+        const content = '\ufeff' + rows.map(row => row.map(safe).join(';')).join('\r\n');
+        const blob = URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));
+        const anchor = document.createElement('a');
+        anchor.href = blob;
+        anchor.download = 'maximum-crm-avaliacoes.csv';
+        document.body.append(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(blob), 1000);
+      }, false, 'download');
+      list.append(csv);
+      panel.append(list);
+    } else {
+      panel.append(empty('Nenhuma resposta confirmada',
+        'Crie uma página usando o template Maximum Avalia, adicione perguntas e envie o HTML pela campanha para coletar respostas.', 'star'));
+    }
+    if (topLinks.length) {
+      panel.append(card('Links mais clicados', table(['Link', 'Cliques'],
+        topLinks.map(row => [row.targetUrl, MONEYLESS(row.clicks)])), 'cursor'));
+    }
+    panel.append(el('p', 'mcrm-central-footnote', feedbackReport.note || 'Aberturas por pixel são aproximações.'));
+    return panel;
   }
 
   function overview(data) {
@@ -510,6 +600,7 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       if (view === 'overview') return overview(data);
       if (view === 'analytics') return analytics();
       if (view === 'integrations') return integrationsView();
+      if (view === 'feedback') return feedbackView();
       if (view === 'segments' || view === 'automations') return journeys.render(view, data);
       return el('div');
     },
@@ -519,7 +610,8 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       alive = false;
       current = '';
       lastData = null;
-      integrations = options = report = null;
+      integrations = options = report = feedbackReport = null;
+      feedbackLoading = feedbackFailed = false;
       statusLoading = optionsLoading = reportLoading = statusFailed = reportFailed = false;
     },
   };
