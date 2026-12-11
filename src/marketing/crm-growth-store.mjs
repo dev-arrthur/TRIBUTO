@@ -407,7 +407,7 @@ export class CrmGrowthStore {
     const publication = parse(campaign.publication_json) ?? (campaign.landing_id ? await this.pages.publishedById(campaign.landing_id) : null);
     return { subject: campaign.subject, content: campaign.content, blocks: publication?.blocks ?? null,
       legacy: Boolean(campaign.publication_json && !publication?.templateVersion),
-      action: publication ? `/inscricao/${publication.slug}` : null };
+      action: publication?.kind === 'landing' ? `/inscricao/${publication.slug}` : null };
   }
 
   async settleCampaign(connection, id) {
