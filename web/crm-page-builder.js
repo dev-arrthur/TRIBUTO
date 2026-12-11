@@ -762,7 +762,8 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
       page.blocks = templateBlocks(template);
       if (!page.title && template.title) {
         page.title = template.title;
-        if (!slugCustom && !page.slug) page.slug = cleanSlug(template.title);
+        if (!slugCustom && !page.slug) page.slug = page.kind === 'email'
+          ? `${cleanSlug(template.title).slice(0, 69)}-${crypto.randomUUID().slice(0, 8)}` : cleanSlug(template.title);
       }
       selectedId = '';
       section = 'settings';
@@ -995,7 +996,8 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
         if (selected) {
           page.kind = templateKind(selected);
           page.title = selected.title;
-          page.slug = cleanSlug(selected.title);
+          page.slug = page.kind === 'email'
+            ? `${cleanSlug(selected.title).slice(0, 69)}-${crypto.randomUUID().slice(0, 8)}` : cleanSlug(selected.title);
           page.blocks = templateBlocks(selected);
         }
       }
