@@ -74,7 +74,7 @@ function renderLegacyBlock(block, { action, origin }) {
   return contents ? `<tr><td align="${align}" style="padding:12px 24px;background-color:${background};color:${foreground}">${contents}</td></tr>` : '';
 }
 
-function renderBlock(block, { action, unsubscribe, origin }) {
+function renderBlock(block, { action, unsubscribe, origin, feedback }) {
   const text = block.title || block.text || '';
   const align = ['left', 'center', 'right'].includes(block.align) ? block.align : 'left';
   const foreground = color(block.color, '#33212c');
@@ -115,6 +115,22 @@ function renderBlock(block, { action, unsubscribe, origin }) {
     case 'unsubscribe':
       contents = unsubscribe ? `<a style="color:${foreground};font-size:${fontSize}px" href="${escapeHtml(unsubscribe)}">${escapeHtml(text || 'Cancelar inscrição')}</a>` : '';
       break;
+    case 'rating':
+    case 'poll': {
+      const choices = block.type === 'rating' ? ['0', '1', '2', '3', '4', '5']
+        : lines(block.text).slice(0, 8);
+      const question = escapeHtml(block.title || 'Sua opinião');
+      const buttons = choices.map(value => {
+        const url = feedback?.(block.id, value);
+        const label = escapeHtml(value);
+        return url ? linkButton(label, url, '#770004', '#ffffff')
+          : '<span style="display:inline-block;padding:8px 12px;color:#770004;background:#fff1eb">' + label + '</span>';
+      }).join(' ');
+      contents = '<p style="font-weight:bold;font-size:16px;margin:0 0 12px">' + question + '</p>'
+        + '<p style="font-size:12px;color:#6b5564;margin:0 0 10px">Clique em uma opção e confirme sua resposta.</p>'
+        + '<div style="line-height:2.8">' + buttons + '</div>';
+      break;
+    }
     case 'divider':
       contents = `<hr style="margin:0;border:0;border-top:1px solid ${color(block.color, '#e5d5de')}">`;
       break;
@@ -151,12 +167,12 @@ function renderBlock(block, { action, unsubscribe, origin }) {
   return `${gap}<tr><td align="${align}" style="padding:0 12px">${box}</td></tr>`;
 }
 
-export function buildCrmEmailMarkup({ subject, content, blocks, action: rawAction, unsubscribe: rawUnsubscribe, origin, legacy = false } = {}) {
+export function buildCrmEmailMarkup({ subject, content, blocks, action: rawAction, unsubscribe: rawUnsubscribe, origin, legacy = false, feedback = null } = {}) {
   const action = safeUrl(rawAction, origin);
   const unsubscribe = safeUrl(rawUnsubscribe, origin);
   const render = legacy ? renderLegacyBlock : renderBlock;
   const rows = (Array.isArray(blocks) ? blocks : []).slice(0, 60).filter(block => block && typeof block.type === 'string')
-    .map(block => render(block, { action, unsubscribe, origin })).join('');
+    .map(block => render(block, { action, unsubscribe, origin, feedback })).join('');
   const intro = content ? `<tr><td style="padding:20px 24px;font-size:16px;line-height:1.55">${emailBody(content)}</td></tr>` : '';
   const cta = action ? `<tr><td align="center" style="padding:20px 24px 26px">${linkButton('Acessar a página completa', action)}</td></tr>` : '';
   const optOut = unsubscribe ? `<tr><td align="center" style="padding:12px 24px 20px;font-size:12px;color:#6b5564"><a style="color:#6b5564" href="${escapeHtml(unsubscribe)}">Cancelar inscrição</a></td></tr>` : '';
