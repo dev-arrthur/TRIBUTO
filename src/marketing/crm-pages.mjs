@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { growthText, invalidGrowth, landingFields, pageKind } from './crm-growth-fields.mjs';
 
-const BLOCK_TYPES = new Set(['heading', 'text', 'image', 'button', 'divider', 'form', 'hero', 'quote', 'list', 'spacer', 'video', 'links', 'unsubscribe']);
+const BLOCK_TYPES = new Set(['heading', 'text', 'image', 'button', 'divider', 'form', 'hero', 'quote', 'list', 'spacer', 'video', 'links', 'unsubscribe', 'rating', 'poll']);
 const BLOCK_ALIGNMENTS = new Set(['left', 'center', 'right']);
 const BLOCK_WEIGHTS = new Set(['normal', 'medium', 'bold']);
 const BLOCK_SIZES = { fontSize: [12, 64], padding: [0, 64], margin: [0, 64], maxWidth: [200, 1200], borderRadius: [0, 48] };
@@ -89,6 +89,14 @@ function blockStyles(block) {
 }
 
 function blockContent(block) {
+  if (block.type === 'rating' && !growthText(block.title, 'a pergunta de avaliação', 200, true))
+    invalidGrowth('Informe a pergunta de avaliação.');
+  if (block.type === 'poll') {
+    growthText(block.title, 'a pergunta', 200, true);
+    const options = String(block.text || '').split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+    if (options.length < 2 || options.length > 8 || new Set(options).size !== options.length
+      || options.some(value => value.length > 120)) invalidGrowth('Inclua de 2 a 8 opções distintas, com até 120 caracteres.');
+  }
   const isForm = block.type === 'form' || block.type === 'unsubscribe';
   const text = growthText(block.text, 'o texto do bloco', isForm ? 80 : 4000);
   if (block.type !== 'links' || !text) return text;
