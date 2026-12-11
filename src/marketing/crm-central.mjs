@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { ApiError } from '../api/validation.mjs';
 import { sendCrmEmail } from './delivery.mjs';
+import { verifyWorkspace } from './workspace-mail.mjs';
 
 const EMAIL = /^[^\s@<>]+@[a-z0-9.-]+\.[a-z]{2,}$/i;
 const DATE = /^\d{4}-\d\d-\d\d$/;
@@ -18,6 +19,10 @@ const TABLES = [
     'sender_email VARCHAR(254) NOT NULL DEFAULT \'\',',
     'reply_to VARCHAR(254) NOT NULL DEFAULT \'\',',
     'resend_key_cipher TEXT NULL,',
+    'workspace_user VARCHAR(254) NOT NULL DEFAULT \'\',',
+    'workspace_password_cipher TEXT NULL,',
+    'google_client_id VARCHAR(250) NOT NULL DEFAULT \'\',',
+    'google_client_cipher TEXT NULL,',
     'google_email VARCHAR(254) NOT NULL DEFAULT \'\',',
     'google_refresh_cipher TEXT NULL,',
     'ga4_property VARCHAR(32) NOT NULL DEFAULT \'\',',
@@ -166,14 +171,30 @@ export class CrmCentralService {
     return rows[0] || {};
   }
 
+  async googleClientConfig() {
+    const row = await this.settings();
+    if (row.google_client_cipher && row.google_client_id && this.keyReady && this.origin) {
+      return { ready: true, id: row.google_client_id, secret: this.cipher.decrypt(row.google_client_cipher, 'google-oauth-client'),
+        redirect: this.origin + CALLBACK, source: 'painel' };
+    }
+    return { ...this.googleConfig, source: this.googleConfig.ready ? 'servidor' : null };
+  }
+
   async emailConfig() {
     if (this.mailCache && this.mailCache.until > Date.now()) return this.mailCache.value;
     const row = await this.settings();
     let result = this.envMail;
-    if (row.resend_key_cipher && row.sender_email && this.origin && this.keyReady) {
+    if (row.workspace_password_cipher && row.workspace_user && this.origin && this.keyReady) {
+      result = { provider: 'workspace', host: 'smtp.gmail.com', port: 465,
+        user: row.workspace_user,
+        password: this.cipher.decrypt(row.workspace_password_cipher, 'workspace-app-password'),
+        from: 'Maximum Contábil <no-reply@maximumcontabil.com.br>',
+        origin: this.origin, replyTo: row.reply_to || undefined,
+        webhookKey: null };
+    } else if (row.resend_key_cipher && row.sender_email && this.origin && this.keyReady) {
       const apiKey = this.cipher.decrypt(row.resend_key_cipher, 'resend');
       result = {
-        apiKey, from: (row.sender_name ? row.sender_name + ' ' : '') + '<' + row.sender_email + '>',
+        provider: 'resend', apiKey, from: (row.sender_name ? row.sender_name + ' ' : '') + '<' + row.sender_email + '>',
         replyTo: row.reply_to || undefined, origin: this.origin, webhookKey: this.webhookKey,
       };
     }
@@ -194,10 +215,15 @@ export class CrmCentralService {
   async status() {
     const row = await this.settings();
     const mail = await this.emailConfig();
+    const googleClient = await this.googleClientConfig();
     return {
       email: {
-        connected: Boolean(mail), source: row.resend_key_cipher ? 'painel' : mail ? 'servidor' : null,
-        from: row.resend_key_cipher ? row.sender_email : this.envMail?.from || null,
+        connected: Boolean(mail), provider: mail?.provider || (mail ? 'resend' : null),
+        source: row.workspace_password_cipher ? 'painel' : row.resend_key_cipher ? 'painel' : mail ? 'servidor' : null,
+        user: row.workspace_user || null,
+        workspaceConfigured: Boolean(row.workspace_password_cipher),
+        from: row.workspace_password_cipher ? 'no-reply@maximumcontabil.com.br'
+          : row.resend_key_cipher ? row.sender_email : this.envMail?.from || null,
         replyTo: row.resend_key_cipher ? row.reply_to || null : null,
         readyToConfigure: this.keyReady && Boolean(this.origin),
         publicUrlReady: Boolean(this.origin),
@@ -207,9 +233,70 @@ export class CrmCentralService {
         connected: Boolean(row.google_refresh_cipher),
         email: row.google_email || null,
         propertyId: row.ga4_property || null, siteUrl: row.search_site || null,
-        readyToConnect: this.keyReady && this.googleConfig.ready,
+        readyToConnect: this.keyReady && googleClient.ready,
+        clientConfigured: Boolean(googleClient.ready),
+        clientSource: googleClient.source,
+        clientId: googleClient.source === 'painel' ? googleClient.id : null,
+        redirectUri: this.origin ? this.origin + CALLBACK : null,
       },
     };
+  }
+
+  async saveWorkspace(input, actorId) {
+    if (!this.keyReady || !this.origin) unavailable('Configure CRM_INTEGRATIONS_KEY e CRM_PUBLIC_URL no servidor para proteger as credenciais.');
+    const user = address(input?.user).toLowerCase();
+    if (!user.endsWith('@maximumcontabil.com.br')) invalid('Use uma conta Google Workspace do domínio maximumcontabil.com.br.');
+    const replyTo = address(input?.replyTo || '', true);
+    const supplied = typeof input?.appPassword === 'string' ? input.appPassword.replace(/\s/g, '') : '';
+    if (supplied && !/^[a-z]{16}$/i.test(supplied)) invalid('Use somente uma senha de app Google de 16 letras, nunca sua senha normal.');
+    const previous = await this.settings();
+    if (!supplied && (!previous.workspace_password_cipher || previous.workspace_user !== user)) {
+      invalid('Informe uma senha de app da conta Workspace selecionada.');
+    }
+    const ciphertext = supplied ? this.cipher.encrypt(supplied, 'workspace-app-password') : previous.workspace_password_cipher;
+    await this.store.transaction(async connection => {
+      await connection.execute('UPDATE platform_crm_central_settings SET workspace_user=?,workspace_password_cipher=?,reply_to=?,updated_at=? WHERE id=1',
+        [user, ciphertext, replyTo, new Date()]);
+      await this.store.insertAudit(connection, 'marketing.crm.workspace.configure', actorId, 'workspace', { user });
+    });
+    await this.refreshFlags();
+    return this.status();
+  }
+
+  async removeWorkspace(actorId) {
+    await this.store.transaction(async connection => {
+      await connection.execute("UPDATE platform_crm_central_settings SET workspace_user='',workspace_password_cipher=NULL,updated_at=? WHERE id=1", [new Date()]);
+      await this.store.insertAudit(connection, 'marketing.crm.workspace.disconnect', actorId, 'workspace');
+    });
+    await this.refreshFlags();
+    return this.status();
+  }
+
+  async verifyWorkspaceAccount() {
+    const config = await this.emailConfig();
+    if (config?.provider !== 'workspace') unavailable('Configure primeiro a conta Google Workspace.');
+    try { await verifyWorkspace(config); } catch {
+      throw new ApiError(502, 'CRM_WORKSPACE_CONNECT_FAILED',
+        'Não foi possível autenticar no Workspace. Confira a senha de app e a política da conta.');
+    }
+    return { ok: true, message: 'Autenticação SMTP validada no Google Workspace.' };
+  }
+
+  async saveGoogleClient(input, actorId) {
+    if (!this.keyReady || !this.origin) unavailable('Configure CRM_INTEGRATIONS_KEY e CRM_PUBLIC_URL antes de salvar o cliente OAuth.');
+    const id = plain(input?.clientId || '', 250);
+    if (!/^[a-zA-Z0-9._-]{10,200}\.apps\.googleusercontent\.com$/.test(id)) invalid('Informe o Client ID de um aplicativo OAuth Web do Google Cloud.');
+    const secret = typeof input?.clientSecret === 'string' ? input.clientSecret.trim() : '';
+    if (secret && (!/^[A-Za-z0-9_-]{12,250}$/.test(secret))) invalid('Informe um Client Secret válido do Google Cloud.');
+    const current = await this.settings();
+    if (!secret && (!current.google_client_cipher || current.google_client_id !== id)) invalid('Informe o Client Secret do aplicativo Google.');
+    const encrypted = secret ? this.cipher.encrypt(secret, 'google-oauth-client') : current.google_client_cipher;
+    await this.store.transaction(async connection => {
+      await connection.execute('UPDATE platform_crm_central_settings SET google_client_id=?,google_client_cipher=?,updated_at=? WHERE id=1',
+        [id, encrypted, new Date()]);
+      await this.store.insertAudit(connection, 'marketing.crm.google.client.configure', actorId, 'google-oauth');
+    });
+    return this.status();
   }
 
   async saveEmail(input, actorId) {
@@ -263,7 +350,8 @@ export class CrmCentralService {
   }
 
   async connectGoogle(user, session) {
-    if (!this.keyReady || !this.googleConfig.ready) unavailable('Configure a chave de criptografia e o aplicativo OAuth do Google no servidor.');
+    const googleConfig = await this.googleClientConfig();
+    if (!this.keyReady || !googleConfig.ready) unavailable('Configure a chave de criptografia e o aplicativo OAuth do Google no servidor.');
     const owner = accountBinding(user, session);
     const state = randomBytes(32).toString('base64url');
     const now = new Date();
@@ -274,7 +362,7 @@ export class CrmCentralService {
     });
     const url = new URL(ORIGIN);
     url.search = new URLSearchParams({
-      client_id: this.googleConfig.id, redirect_uri: this.googleConfig.redirect,
+      client_id: googleConfig.id, redirect_uri: googleConfig.redirect,
       response_type: 'code', access_type: 'offline', prompt: 'consent',
       include_granted_scopes: 'false', scope: GOOGLE_SCOPES, state,
     }).toString();
@@ -294,11 +382,12 @@ export class CrmCentralService {
     if (!valid) invalid('Esta autorização já foi utilizada ou expirou.');
     if (error || typeof code !== 'string' || code.length > 4000 || !code.length) invalid('Autorização cancelada ou não concluída.');
     if (!this.keyReady || !this.googleConfig.ready) unavailable('A integração do Google não está configurada.');
+    const googleConfig = await this.googleClientConfig();
     const token = await providerJson('https://oauth2.googleapis.com/token', {
       method: 'POST',
       form: {
-        code, client_id: this.googleConfig.id, client_secret: this.googleConfig.secret,
-        redirect_uri: this.googleConfig.redirect, grant_type: 'authorization_code',
+        code, client_id: googleConfig.id, client_secret: googleConfig.secret,
+        redirect_uri: googleConfig.redirect, grant_type: 'authorization_code',
       },
     });
     if (!token.access_token || !token.refresh_token) unavailable('O Google não retornou acesso permanente. Reconecte a conta.');
@@ -325,10 +414,11 @@ export class CrmCentralService {
   async googleToken() {
     const current = await this.settings();
     if (!current.google_refresh_cipher) unavailable('Conecte uma conta Google para acessar os relatórios.');
-    if (!this.keyReady || !this.googleConfig.ready) unavailable('Configuração OAuth indisponível no servidor.');
+    const googleConfig = await this.googleClientConfig();
+    if (!this.keyReady || !googleConfig.ready) unavailable('Configuração OAuth indisponível no painel.');
     const token = await providerJson('https://oauth2.googleapis.com/token', {
       method: 'POST', form: {
-        client_id: this.googleConfig.id, client_secret: this.googleConfig.secret,
+        client_id: googleConfig.id, client_secret: googleConfig.secret,
         refresh_token: this.cipher.decrypt(current.google_refresh_cipher, 'google'), grant_type: 'refresh_token',
       },
     });
@@ -435,6 +525,10 @@ export class CrmCentralService {
       return send(res, 200, await this.analytics({ from: query.get('from'), to: query.get('to') }));
     }
     if (!canManage) throw new ApiError(403, 'CRM_FORBIDDEN', 'Você não tem permissão para conectar ou alterar integrações.');
+    if (path === '/integrations/workspace' && req.method === 'PUT') return send(res, 200, await this.saveWorkspace(await readBody(req), user._id));
+    if (path === '/integrations/workspace' && req.method === 'DELETE') return send(res, 200, await this.removeWorkspace(user._id));
+    if (path === '/integrations/workspace/verify' && req.method === 'POST') return send(res, 200, await this.verifyWorkspaceAccount());
+    if (path === '/integrations/google-client' && req.method === 'PUT') return send(res, 200, await this.saveGoogleClient(await readBody(req), user._id));
     if (path === '/integrations/email' && req.method === 'PUT') return send(res, 200, await this.saveEmail(await readBody(req), user._id));
     if (path === '/integrations/email' && req.method === 'DELETE') return send(res, 200, await this.removeEmail(user._id));
     if (path === '/integrations/email/test' && req.method === 'POST') return send(res, 200, await this.sendTest(await readBody(req), user._id));
