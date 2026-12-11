@@ -210,6 +210,7 @@ function unsubscribeBody(pathname, design, { preview = false } = {}) {
 }
 
 export function createPublicCrmRouter(store, mail, logger = console) {
+  const resolveMail = typeof mail === 'function' ? mail : async () => mail;
   const captures = new Map();
   const measurements = new Map();
   async function handleLanding(req, res, pathname, slug) {
@@ -233,7 +234,7 @@ export function createPublicCrmRouter(store, mail, logger = console) {
         } catch { logger.error('Falha ao registrar conversão da página de captura.'); }
       }
     }
-    return page(res, { title: 'Pedido recebido', description: mail ? 'Se o endereço for elegível, enviaremos um e-mail para confirmar a inscrição.' : 'Seu pedido de inscrição foi registrado.' });
+    return page(res, { title: 'Pedido recebido', description: (await resolveMail()) ? 'Se o endereço for elegível, enviaremos um e-mail para confirmar a inscrição.' : 'Seu pedido de inscrição foi registrado.' });
   }
 
   async function handlePageEvent(req, res) {
@@ -290,9 +291,10 @@ export function createPublicCrmRouter(store, mail, logger = console) {
   }
 
   async function handleWebhook(req, res) {
-    if (req.method !== 'POST' || !mail?.webhookKey?.length) { res.writeHead(404); return res.end(); }
+    const currentMail = await resolveMail();
+    if (req.method !== 'POST' || !currentMail?.webhookKey?.length) { res.writeHead(404); return res.end(); }
     const body = await readBytes(req, 96_000, 'application/json');
-    const event = verifiedDeliveryEvent(mail.webhookKey, req.headers, body);
+    const event = verifiedDeliveryEvent(currentMail.webhookKey, req.headers, body);
     if (!event) { res.writeHead(400); return res.end(); }
     if (event.providerId) await store.trackDelivery(event.providerId, event.type);
     res.writeHead(204);

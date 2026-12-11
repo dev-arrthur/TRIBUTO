@@ -455,6 +455,12 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
       }
 
       const auth = await authenticatePlatformRequest(store, req);
+      if (!auth && crm && req.method === 'GET' && route === '/marketing/crm/google/callback') {
+        res.writeHead(302, { location: '/setor/marketing?painel=crm&crm=integracoes&google=error',
+          'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+        res.end();
+        return true;
+      }
       if (!auth && marketingInstagram && req.method === 'GET' && route === '/marketing/instagram/oauth/callback') {
         res.writeHead(302, { location: '/setor/marketing?painel=instagram&instagram=error&erro=session_expired',
           'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
@@ -542,7 +548,7 @@ export function createPlatformRouter({ store, agentPackages, agentManagement, ag
       }
       if (crm && (route === '/marketing/crm' || route.startsWith('/marketing/crm/'))) {
         const readBody = route === '/marketing/crm/contacts/import' ? request => body(request, 256_000) : body;
-        return await crm.handleHttp({ req, res, route, user, send, readBody });
+        return await crm.handleHttp({ req, res, route, user, session, send, readBody });
       }
       if (req.method === 'POST' && route === '/logout') {
         await store.deleteSession(session._id);

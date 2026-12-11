@@ -39,6 +39,7 @@ function messageFor(config, job) {
     action, unsubscribe, origin: config.origin, legacy }) : [`<p>${emailBody(job.content)}</p>`, action && `<p><a href="${escapeHtml(action)}">${actionLabel}</a></p>`,
     unsubscribe && `<p><a href="${escapeHtml(unsubscribe)}">Cancelar inscrição</a></p>`].filter(Boolean).join('');
   return { from: config.from, to: [job.email], subject: job.subject, text, html,
+    ...(config.replyTo && { reply_to: config.replyTo }),
     ...(unsubscribe && { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }) };
 }
 
@@ -60,17 +61,19 @@ export async function sendCrmEmail(config, job, fetchEmail = fetch) {
 }
 
 export function startCrmDelivery(store, config, logger = console) {
-  if (!config) return async () => {};
+  const resolveConfig = typeof config === 'function' ? config : async () => config;
   let stopped = false;
   let timer;
   let running;
   async function deliverNext() {
+    const currentConfig = await resolveConfig();
+    if (!currentConfig) return;
     const job = await store.claimDelivery();
     if (!job || job.skipped) return;
     if (!await store.validateDeliveryClaim(job.id, job.claim)) return;
     let providerId;
     try {
-      providerId = await sendCrmEmail(config, job);
+      providerId = await sendCrmEmail(currentConfig, job);
     } catch (error) {
       const delay = error.retryable === false ? null : DELAYS[job.attempts - 1];
       await store.failDelivery(job.id, job.claim, { retryAt: delay ? new Date(Date.now() + delay) : null });
