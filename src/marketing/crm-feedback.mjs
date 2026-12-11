@@ -144,6 +144,54 @@ export class CrmEmailFeedbackStore {
       '(id,job_id,kind,block_id,label,target_url,created_at) VALUES (?,?,?,?,?,?,?)',
     ].join(' '), [randomUUID(),job.id,'click','link-'+index,'Link '+(Number(index)+1),url,new Date()]);
   }
+  async pageReport(pageId) {
+    if (typeof pageId !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(pageId)) unavailable();
+    const [totals, replies, links, campaigns] = await Promise.all([
+      this.store.pool.execute([
+        'SELECT COUNT(job.id) AS attempts, COUNT(job.sent_at) AS accepted,',
+        'COUNT(job.opened_at) AS opened,COUNT(job.clicked_at) AS clicked',
+        'FROM platform_crm_campaign_attributes attrs',
+        'JOIN platform_crm_delivery_jobs job ON job.campaign_id=attrs.id',
+        "WHERE attrs.landing_id=? AND job.kind='campaign'",
+      ].join(' '),[pageId]),
+      this.store.pool.execute([
+        'SELECT f.block_id,f.kind,f.question,f.answer,f.updated_at AS answered_at,',
+        'person.name,person.email,campaign.name AS campaign',
+        'FROM platform_crm_email_feedback f',
+        'JOIN platform_crm_campaign_attributes attrs ON attrs.id=f.campaign_id',
+        'JOIN platform_marketing_subscribers person ON person.id=f.subscriber_id',
+        'JOIN platform_marketing_campaigns campaign ON campaign.id=f.campaign_id',
+        'WHERE attrs.landing_id=? ORDER BY f.updated_at DESC LIMIT 100',
+      ].join(' '),[pageId]),
+      this.store.pool.execute([
+        'SELECT event.block_id,event.target_url,COUNT(*) AS clicks',
+        'FROM platform_crm_email_interactions event',
+        'JOIN platform_crm_delivery_jobs job ON job.id=event.job_id',
+        'JOIN platform_crm_campaign_attributes attrs ON attrs.id=job.campaign_id',
+        "WHERE attrs.landing_id=? AND event.kind='click'",
+        'GROUP BY event.block_id,event.target_url ORDER BY clicks DESC LIMIT 20',
+      ].join(' '),[pageId]),
+      this.store.pool.execute([
+        'SELECT campaign.id,campaign.name,campaign.status,campaign.sent_at',
+        'FROM platform_marketing_campaigns campaign',
+        'JOIN platform_crm_campaign_attributes attrs ON attrs.id=campaign.id',
+        'WHERE attrs.landing_id=? ORDER BY campaign.updated_at DESC LIMIT 30',
+      ].join(' '),[pageId]),
+    ]);
+    const vals=totals[0][0]||{};
+    return {
+      pageId, source:'email-html',
+      totals:{ attempts:Number(vals.attempts||0), accepted:Number(vals.accepted||0),
+        opensEstimated:Number(vals.opened||0), clicksUnique:Number(vals.clicked||0),
+        answers:replies[0].length },
+      answers:replies[0].map(row=>({ ...row, answered_at:row.answered_at instanceof Date
+        ? row.answered_at.toISOString() : String(row.answered_at) })),
+      topLinks:links[0].map(row=>({blockId:row.block_id,url:row.target_url,clicks:Number(row.clicks||0)})),
+      campaigns:campaigns[0],
+      note:'O tempo de leitura do HTML na caixa de entrada não é mensurável. Aberturas por pixel e cliques por redirecionamento são aproximações.',
+    };
+  }
+
   async report() {
     const [summary,answers,links] = await Promise.all([
       this.store.pool.execute('SELECT COUNT(*) AS responses,COUNT(DISTINCT subscriber_id) AS respondents,COUNT(DISTINCT campaign_id) AS campaigns FROM platform_crm_email_feedback'),
