@@ -28,6 +28,7 @@ import { createClubRouter } from '../club/routes.mjs';
 import { MarketingCrmStore } from '../marketing/crm-store.mjs';
 import { createMarketingCrmRouter } from '../marketing/crm-routes.mjs';
 import { readCrmMailConfig, startCrmDelivery } from '../marketing/delivery.mjs';
+import { CrmCentralService } from '../marketing/crm-central.mjs';
 import { createPublicCrmRouter } from '../marketing/public-crm.mjs';
 import { PeopleMySqlStore } from '../people/mysql-store.mjs';
 import { AgentPackages } from '../integrations/agent-packages.mjs';
@@ -148,10 +149,14 @@ await maxhubFeed.initialize();
 const clubStore = new ClubMySqlStore(platformStore, { awardMood: awardMaxcoin });
 await clubStore.initialize();
 const crmMail = readCrmMailConfig();
+const crmCentral = new CrmCentralService(platformStore, { envMail: crmMail });
+await crmCentral.initialize();
+const initialCrmMail = await crmCentral.emailConfig();
 const marketingCrmStore = new MarketingCrmStore(platformStore, {
-  deliveryConfigured: Boolean(crmMail), analyticsConfigured: Boolean(crmMail?.webhookKey?.length),
+  deliveryConfigured: Boolean(initialCrmMail), analyticsConfigured: Boolean(initialCrmMail?.webhookKey?.length),
 });
 await marketingCrmStore.initialize();
+crmCentral.attachCrmStore(marketingCrmStore);
 const peopleStore = new PeopleMySqlStore(platformStore);
 await peopleStore.initialize();
 const objectives = new ObjectiveStore(platformStore);
@@ -171,7 +176,7 @@ const bridge = baileysConfig ? createBaileysBridge({ config: baileysConfig, stor
 if (bridge) await bridge.initialize();
 const whatsapp = createWhatsAppService({ config: whatsappConfig, store: whatsappStore, bridge, workspace: whatsappWorkspace });
 const platformRouter = createPlatformRouter({ agentPackages, agentManagement: createAgentManagementRouter(platformStore), agentMonitoring: createAgentMonitorRouter(agentMonitor), store: platformStore, chat, whatsapp, club: createClubRouter(clubStore),
-  crm: createMarketingCrmRouter(marketingCrmStore), marketingStories: createMarketingStoriesRouter(marketingStoriesStore),
+  crm: createMarketingCrmRouter(marketingCrmStore, crmCentral), marketingStories: createMarketingStoriesRouter(marketingStoriesStore),
   marketingInstagram: createMarketingInstagramRouter(marketingInstagram),
   finance: createFinanceRouter(financeService),
   people: createPeopleRouter(peopleStore),
@@ -182,13 +187,13 @@ const platformRouter = createPlatformRouter({ agentPackages, agentManagement: cr
   gob: createGobRouter({ clients, service: gobService, collection: gobCollection }), dossierRouter, smtpNotifications, support: createSupportRouter(supportStore) });
 const server = createApiServer({ agentMonitor, agentPackages, store, consultationStore: clients, agentRegistry: platformStore, platformRouter, whatsapp,
   questorAgent: createQuestorAgentRouter({ store: questor, clientSchedules: documents => clients.collectionSchedules(documents) }),
-  publicCrm: createPublicCrmRouter(marketingCrmStore, crmMail), clientPortal, publicDossier, bioStore:maxhubCore,
+  publicCrm: createPublicCrmRouter(marketingCrmStore, () => crmCentral.emailConfig()), clientPortal, publicDossier, bioStore:maxhubCore,
   centralAdnCompanies: documents => adnCollection.centralCompanies(documents),
   clientSchedules: documents => clients.collectionSchedules(documents) });
 const io = chat.attach(server);
 const stopAdnCollection = startAdnCollection(adnCollection);
 const stopGobCollection = startGobCollection(gobCollection);
-const stopCrmDelivery = startCrmDelivery(marketingCrmStore, crmMail);
+const stopCrmDelivery = startCrmDelivery(marketingCrmStore, () => crmCentral.emailConfig());
 const stopSmtpDelivery = startSmtpDelivery(smtpStore);
 server.listen(port, host, () => console.log(`TRIBUTO API ouvindo em ${host}:${port}`));
 let stopping = false;
