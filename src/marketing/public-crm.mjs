@@ -1,3 +1,4 @@
+import { TRACKING_GIF } from './crm-feedback.mjs';
 import { ApiError } from '../api/validation.mjs';
 import { escapeHtml, verifiedDeliveryEvent } from './delivery.mjs';
 import { isIP } from 'node:net';
@@ -5,6 +6,9 @@ import { isIP } from 'node:net';
 const LANDING = /^\/inscricao\/([a-z0-9][a-z0-9-]{0,99})$/;
 const EMAIL_ACTION = /^\/crm\/(confirmar|descadastrar)\/([a-zA-Z0-9_-]{24,128})$/;
 const UNSUBSCRIBE_PREVIEW = /^\/crm\/descadastro\/([a-z0-9][a-z0-9-]{0,99})$/;
+const TRACK_OPEN = /^\/crm\/abertura\/([a-f0-9]{64})\.gif$/;
+const TRACK_CLICK = /^\/crm\/clique\/([a-f0-9]{64})$/;
+const TRACK_ANSWER = /^\/crm\/avaliar\/([a-f0-9]{64})\/([A-Za-z0-9][A-Za-z0-9_-]{0,63})$/;
 const WEBHOOK = '/v1/marketing/resend/webhook';
 const PAGE_EVENTS = '/crm/pagina/eventos';
 const WINDOW_MS = 15 * 60_000;
@@ -290,6 +294,61 @@ export function createPublicCrmRouter(store, mail, logger = console) {
     return page(res, { title: design.title, body: unsubscribeBody(pathname, design, { preview: true }), landing: true, remoteImages: false });
   }
 
+  async function handleOpen(req, res, token) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return; }
+    if (req.method === 'GET') {
+      try { await store.feedback?.recordOpen(token); }
+      catch { logger.error('Falha ao computar uma abertura estimada de e-mail.'); }
+    }
+    res.writeHead(200, { 'content-type': 'image/gif', 'cache-control': 'no-store, max-age=0',
+      'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex, nofollow' });
+    res.end(req.method === 'HEAD' ? undefined : TRACKING_GIF);
+  }
+
+  async function handleClick(req, res, token) {
+    if (req.method !== 'GET') {
+      res.writeHead(405); res.end(); return;
+    }
+    const query = new URL(req.url, 'http://localhost').searchParams;
+    const target = store.feedback?.verifyClick(token, query.get('link'), query.get('id'), query.get('sig'));
+    if (!target) return page(res, { title: 'Link indisponível',
+      description: 'Este link não é válido. Procure a mensagem original da Maximum Contábil.', status: 404 });
+    try { await store.feedback.recordClick(token, target, query.get('id')); }
+    catch { logger.error('Não foi possível computar o clique de um e-mail.'); }
+    res.writeHead(302, { location: target, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex, nofollow' });
+    res.end();
+  }
+
+  async function handleAnswer(req, res, pathname, token, blockId) {
+    const params = new URL(req.url, 'http://localhost').searchParams;
+    if (params.getAll('resposta').length !== 1 || params.getAll('sig').length !== 1
+      || !store.feedback?.verifyAnswer(token, blockId, params.get('resposta'), params.get('sig'))) {
+      return page(res, { title: 'Avaliação indisponível', description: 'O endereço da resposta é inválido.', status: 404 });
+    }
+    const answer = params.get('resposta');
+    const question = await store.feedback.question(token, blockId, answer);
+    if (req.method === 'GET') {
+      const label = question.block.type === 'rating' ? 'Nota selecionada' : 'Opção selecionada';
+      const answerPage = '<section style="margin-top:16px;padding:15px;background:#fff5f0;border-radius:12px">'
+        + '<strong>' + escapeHtml(question.title) + '</strong><p>' + escapeHtml(label) + ': '
+        + escapeHtml(answer) + '</p></section>'
+        + '<form method="post" action="' + escapeHtml(pathname + '?' + params.toString()) + '">'
+        + '<p>Confirme sua escolha para registrar a resposta no CRM da Maximum. Abrir este link não registra a resposta automaticamente.</p>'
+        + '<button type="submit">Confirmar minha resposta</button></form>';
+      return page(res, { title: 'Confirmar avaliação', description: '', body: answerPage });
+    }
+    if (req.method !== 'POST') {
+      res.writeHead(405); res.end(); return;
+    }
+    sameSiteForm(req);
+    // Read a bounded form and never register a response from GET/link scanning.
+    await readBytes(req, 256, 'application/x-www-form-urlencoded');
+    await store.feedback.submitAnswer(token, blockId, answer, params.get('sig'));
+    return page(res, { title: 'Resposta registrada',
+      description: 'Obrigado! Sua resposta foi enviada para o painel de Marketing da Maximum.' });
+  }
+
   async function handleWebhook(req, res) {
     const currentMail = await resolveMail();
     if (req.method !== 'POST' || !currentMail?.webhookKey?.length) { res.writeHead(404); return res.end(); }
@@ -304,12 +363,18 @@ export function createPublicCrmRouter(store, mail, logger = console) {
   return async (req, res, pathname) => {
     const landing = LANDING.exec(pathname);
     const emailAction = EMAIL_ACTION.exec(pathname);
+    const openEvent = TRACK_OPEN.exec(pathname);
+    const clickEvent = TRACK_CLICK.exec(pathname);
+    const answerEvent = TRACK_ANSWER.exec(pathname);
     const unsubscribePreview = UNSUBSCRIBE_PREVIEW.exec(pathname);
     const webhook = pathname === WEBHOOK;
     const event = pathname === PAGE_EVENTS;
-    if (!landing && !emailAction && !unsubscribePreview && !webhook && !event) return false;
+    if (!landing && !emailAction && !unsubscribePreview && !webhook && !event && !openEvent && !clickEvent && !answerEvent) return false;
     try {
-      if (landing) await handleLanding(req, res, pathname, landing[1]);
+      if (openEvent) await handleOpen(req, res, openEvent[1]);
+      else if (clickEvent) await handleClick(req, res, clickEvent[1]);
+      else if (answerEvent) await handleAnswer(req, res, pathname, answerEvent[1], answerEvent[2]);
+      else if (landing) await handleLanding(req, res, pathname, landing[1]);
       else if (emailAction) await handleEmailAction(req, res, pathname, emailAction[1], emailAction[2]);
       else if (unsubscribePreview) await handleUnsubscribePreview(req, res, pathname, unsubscribePreview[1]);
       else if (event) await handlePageEvent(req, res);
@@ -317,7 +382,7 @@ export function createPublicCrmRouter(store, mail, logger = console) {
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 500;
       if (status >= 500) logger.error('Falha em um endpoint público do CRM.');
-      if (webhook || event) { res.writeHead(status); res.end(); }
+      if (webhook || event || openEvent) { res.writeHead(status); res.end(); }
       else page(res, { title: 'Não foi possível concluir', description: status < 500 ? error.message : 'Houve uma falha temporária. Tente novamente em instantes.', status });
     }
     return true;
