@@ -208,7 +208,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
       </div>
     </header>
     <div class="mcrm-kpis" data-crm="metrics" aria-label="Indicadores do CRM"></div>
-    <aside class="mcrm-provider"><i class="bi bi-broadcast" aria-hidden="true"></i><p><strong data-crm="providerTitle"></strong><span data-crm="providerNote"></span></p><button class="mcrm-action" type="button" data-crm="refresh" hidden>Atualizar dados</button></aside>
+    <aside class="mcrm-provider" data-crm="provider"><i class="bi bi-broadcast" aria-hidden="true"></i><p><strong data-crm="providerTitle"></strong><span data-crm="providerNote"></span></p><button class="mcrm-action" type="button" data-crm="refresh" hidden>Atualizar dados</button></aside>
     <section class="mcrm-board" aria-labelledby="mcrm-section-title">
         <div class="mcrm-board-heading">
           <h2 id="mcrm-section-title" data-crm="sectionTitle" tabindex="-1"></h2>
