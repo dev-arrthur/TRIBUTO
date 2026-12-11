@@ -28,6 +28,7 @@ const SECTIONS = {
   landings: { label: 'Páginas', singular: 'página', create: 'Criar página', statuses: LANDING_STATUS },
   segments: { label: 'Segmentos', singular: '' },
   automations: { label: 'Automações', singular: '' },
+  feedback: { label: 'Avaliações', singular: '' },
   analytics: { label: 'Google Analytics', singular: '' },
   integrations: { label: 'Integrações', singular: '' },
 };
@@ -353,7 +354,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
 
   function render() {
     renderSummary();
-    const isCentralView = ['overview', 'analytics', 'integrations', 'segments', 'automations'].includes(view);
+    const isCentralView = ['overview', 'analytics', 'integrations', 'segments', 'automations', 'feedback'].includes(view);
     ui.metrics.hidden = isCentralView;
     ui.provider.hidden = isCentralView;
     ui.providerTitle.textContent = data ? data.deliveryConfigured ? 'Envio de e-mail disponível' : 'Provedor de e-mail pendente' : 'Serviço de e-mail';
@@ -368,7 +369,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
     ui.create.hidden = !canCreate || !data || !section.create;
     const createLabel = section.create || '';
     if (ui.create.textContent !== createLabel) ui.create.textContent = createLabel;
-    ui.tools.hidden = !data || ['overview', 'analytics', 'integrations', 'segments', 'automations'].includes(view);
+    ui.tools.hidden = !data || ['overview', 'analytics', 'integrations', 'segments', 'automations', 'feedback'].includes(view);
     ui.campaignViews.hidden = view !== 'campaigns';
     ui.working.setAttribute('aria-pressed', String(campaignView === 'working'));
     ui.history.setAttribute('aria-pressed', String(campaignView === 'history'));
@@ -411,7 +412,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
       ui.panel.replaceChildren(renderEmpty(error ? 'Não foi possível carregar o CRM' : 'Carregando…', '', error ? 'arrow-clockwise' : 'clock-history', error));
       return;
     }
-    if (['overview', 'analytics', 'integrations', 'segments', 'automations'].includes(view)) {
+    if (['overview', 'analytics', 'integrations', 'segments', 'automations', 'feedback'].includes(view)) {
       ui.panel.replaceChildren(centralPanels.render(view, data));
       return;
     }
