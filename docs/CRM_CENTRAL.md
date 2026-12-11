@@ -104,3 +104,40 @@ Roteiros de aceite:
 - Descadastro bloqueia envios posteriores; confirmação exige prova de intenção.
 - Envio de teste falha com mensagem segura em caso de domínio não verificado.
 - Anonimização/remoção de contatos não deve ser simulada por exclusão do navegador.
+
+---
+
+## Atualização 11/12/2026 — Maximum CRM: Google Workspace, templates e avaliações
+
+### Remetente e SMTP seguro
+
+O remetente oficial é **Maximum Contábil <no-reply@maximumcontabil.com.br>**. Em Marketing → CRM → Integrações → Google Workspace, o gestor cadastra a conta Workspace, a **senha de aplicativo do Google de 16 letras**, opcionalmente o endereço de resposta, testa a autenticação SMTP e envia um e-mail de teste. Não é possível utilizar a senha normal da conta. O cadastro exige CRM_INTEGRATIONS_KEY (Base64 de 32 bytes, estável entre implantações) e CRM_PUBLIC_URL (origem HTTPS terminada em /), configuradas somente no servidor. A senha fica criptografada com AES-256-GCM no banco.
+
+Nodemailer usa somente smtp.gmail.com:465 com TLS. O endereço remetente visível é sempre no-reply@maximumcontabil.com.br, que deve ser a conta autenticada ou um alias devidamente autorizado. O gestor deve confirmar políticas SMTP e autenticação de dois fatores do Google Workspace. O sistema aplica um intervalo de envio de aproximadamente 60 segundos por mensagem na fila para respeitar os limites operacionais, mas isso não garante cotas diárias ou a entrega final. Se senhas de app forem bloqueadas pelo administrador Google Workspace, este modo não pode ser ativado sem ajustar a política ou futuramente implementar um fluxo de autenticação SMTP OAuth2; a senha principal não é uma alternativa segura.
+
+### Google Analytics dentro do painel
+
+O gestor pode cadastrar Client ID e Client Secret de uma aplicação OAuth Web do Google Cloud, com os segredos criptografados em repouso. O painel gera a URI de redirecionamento HTTPS apropriada (SEU_DOMINIO/v1/platform/marketing/crm/google/callback), autoriza a conta via OAuth e permite escolher propriedades do GA4 e sites do Search Console. Se a conta autorizar exatamente uma propriedade ou site, a seleção inicial ocorre automaticamente.
+
+**A criação inicial do aplicativo OAuth e a ativação das APIs Google Analytics Data, Analytics Admin e Search Console no Google Cloud ainda precisam ser feitas no projeto Google Cloud pelo administrador.** Nenhum login de Analytics sozinho cria o aplicativo ou concede essas permissões. O painel exibe erros de conexão, e não números fictícios.
+
+### Templates exclusivamente para e-mail e páginas auxiliares
+
+Ao abrir Marketing → CRM → Páginas → Nova página, uma galeria mostra cards de prévia para Maximum Informa, Maximum Alerta, Maximum Avalia, Convite, Boas-vindas, Comunicado, Novidade, Inscrição e Descadastro. Há também opção de começar em branco.
+
+O tipo **E-mail HTML** guarda internamente o modelo para envio como corpo de campanha, sem publicar uma página web de conteúdo. O tipo **Inscrição** usa uma página segura para receber formulários de aceite. O tipo **Descadastro** utiliza confirmação segura via link individual; essas duas páginas auxiliares são necessárias porque clientes de e-mail não executam JavaScript e formulários HTML de maneira confiável.
+
+### Perguntas, cliques e métricas honestas
+
+O editor permite inserir avaliações de 0 a 5 e enquetes de 2 a 8 alternativas. Em mensagens HTML, as opções viram links assinados para confirmação em página segura. Uma resposta só é registrada após POST de confirmação; a área Avaliações do CRM mostra e-mail, nome, campanha, pergunta, resposta e data. Também há exportação CSV e gráficos de distribuição de notas.
+
+Abertura por pixel de imagem e clique por redirecionamento são **estimativas**: caches do Gmail, bloqueio de imagens, sistemas antiphishing e prévias podem gerar falsos positivos e falsos negativos. O tempo de leitura de uma mensagem dentro de uma caixa de entrada não é rastreável com precisão. O tempo visível medido em páginas web usa o sistema de tracking existente, sujeito às regras de identificação e consentimento. O sistema não deve declarar que um e-mail foi lido ou que a mensagem chegou à caixa de entrada somente porque o SMTP aceitou o envio.
+
+### Checklist de implantação
+
+1. Executar npm ci, npm test e npm run build, com GitHub Actions aprovado.
+2. Atualizar de fato o código do Hostinger Web App pela branch main e reiniciar o processo Node (merge isolado não publica o site).
+3. Verificar login, /healthz e a disponibilidade dos novos módulos /talk-quick-menu.js, /marketing-crm-central.js e /marketing-crm-journeys.js, sem disponibilizar arquivos internos.
+4. Testar Nodemailer com conta e senha de app reais; conferir domínio autorizado, cabeçalhos de descadastro e eventuais restrições de quota.
+5. Testar autorização do GA4/Search Console, gravação de respostas confirmadas e rotas de cancelamento de inscrição.
+6. Revisar a política de privacidade, a LGPD e o registro de consentimento antes de iniciar o acompanhamento individual de engajamento.
