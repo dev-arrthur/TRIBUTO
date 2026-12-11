@@ -111,6 +111,7 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
   let selectedRange = dateRange();
   let statusLoading = false;
   let optionsLoading = false;
+  let optionsFailed = false;
   let reportLoading = false;
   let statusFailed = false;
   let reportFailed = false;
@@ -140,14 +141,15 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
     }
   }
   async function loadOptions(force = false) {
-    if (optionsLoading || (!force && options)) return;
+    if (optionsLoading || (!force && (options || optionsFailed))) return;
     const version = epoch;
     optionsLoading = true;
+    optionsFailed = false;
     try {
       const result = await request(BASE + '/google/options');
       if (version === epoch && alive) options = result;
     } catch (error) {
-      if (version === epoch && alive) notify(error);
+      if (version === epoch && alive) { optionsFailed = true; notify(error); }
     } finally {
       if (version === epoch && alive) { optionsLoading = false; rerender(); }
     }
@@ -175,6 +177,7 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       showMessage(result?.message || 'Alterações salvas com sucesso.');
       integrations = null;
       options = null;
+      optionsFailed = false;
       report = null;
       await loadStatus(true);
       done?.(result);
@@ -576,7 +579,7 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
         connect.disabled = !google.readyToConnect;
         googleContent.append(connect);
       } else {
-        if (!options && !optionsLoading) void loadOptions();
+        if (!options && !optionsLoading && !optionsFailed) void loadOptions();
         if (options) {
           const form = el('form', 'mcrm-central-config-form');
           const properties = selector('Propriedade Google Analytics 4', [['', 'Nenhuma propriedade'], ...options.properties.map(item =>
@@ -596,6 +599,9 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
           googleContent.append(form);
           if (!options.analyticsAvailable || !options.searchAvailable) googleContent.append(el('p', 'mcrm-central-warning',
             'Uma das APIs não respondeu. Ative as APIs Analytics Data, Analytics Admin e Search Console no Google Cloud.'));
+        } else if (optionsFailed) {
+          googleContent.append(el('p', 'mcrm-central-warning', 'Não foi possível consultar as propriedades. Verifique as permissões do Google Cloud.'));
+          googleContent.append(button('Tentar novamente', () => void loadOptions(true), false, 'arrow-clockwise'));
         } else googleContent.append(el('p', 'mcrm-central-disclaimer', 'Consultando propriedades autorizadas...'));
         googleContent.append(button('Desconectar Google', async () => {
           if (!window.confirm('Desconectar o Google e interromper o acesso aos relatórios?')) return;
@@ -631,7 +637,7 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       lastData = null;
       integrations = options = report = feedbackReport = null;
       feedbackLoading = feedbackFailed = false;
-      statusLoading = optionsLoading = reportLoading = statusFailed = reportFailed = false;
+      statusLoading = optionsLoading = reportLoading = statusFailed = reportFailed = optionsFailed = false;
     },
   };
 }
