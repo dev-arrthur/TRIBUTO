@@ -13,6 +13,8 @@ const crmSections = [
   { key: 'subscribers', slug: 'contatos', label: 'Contatos', icon: 'people' },
   { key: 'campaigns', slug: 'campanhas', label: 'Campanhas', icon: 'envelope' },
   { key: 'landings', slug: 'paginas', label: 'Páginas', icon: 'file-earmark' },
+  { key: 'segments', slug: 'segmentos', label: 'Segmentos', icon: 'tags' },
+  { key: 'automations', slug: 'automacoes', label: 'Automações', icon: 'lightning-charge' },
   { key: 'analytics', slug: 'analytics', label: 'Google Analytics', icon: 'graph-up-arrow' },
   { key: 'integrations', slug: 'integracoes', label: 'Integrações', icon: 'plug' },
 ];
