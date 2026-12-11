@@ -618,12 +618,14 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
     const content = el('div', 'cpe-inspector-content');
     const edit = (label, name, settings) => inputFor(content, label, name, block[name], settings, value => updateBlock(block, name, value));
     const type = block.type;
-    if (['hero', 'heading', 'form', 'unsubscribe', 'button', 'quote', 'list', 'video', 'links'].includes(type)) {
+    if (['hero', 'heading', 'form', 'unsubscribe', 'button', 'quote', 'list', 'video', 'links', 'rating', 'poll'].includes(type)) {
       edit(type === 'button' || type === 'video' ? 'Texto do botão' : type === 'quote' ? 'Fonte ou autor' : 'Título', 'title', { maxLength: 200 });
     }
-    if (['hero', 'text', 'quote', 'list', 'links'].includes(type)) {
+    if (['hero', 'text', 'quote', 'list', 'links', 'poll', 'rating'].includes(type)) {
       const settings = { multiline: 5, maxLength: 4000 };
       if (type === 'list') settings.hint = 'Escreva um item em cada linha.';
+      if (type === 'poll') settings.hint = 'Uma alternativa por linha (2 a 8 opções). O clique no e-mail abre a confirmação da resposta.';
+      if (type === 'rating') settings.hint = 'Peça uma nota de 0 a 5. A resposta será identificada no CRM após confirmação.';
       if (type === 'links') settings.hint = 'Em cada linha, escreva o nome e a URL separados por |. Ex.: Instagram | https://instagram.com/…';
       edit(type === 'list' ? 'Itens' : type === 'links' ? 'Links' : 'Texto', 'text', settings);
     }
