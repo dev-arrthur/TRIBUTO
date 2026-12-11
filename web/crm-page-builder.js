@@ -12,14 +12,16 @@ const BLOCKS = {
   links: { name: 'Grupo de links', icon: 'arrow-up-right', defaults: { title: 'Mais conteúdos' } },
   divider: { name: 'Divisor', icon: 'dash-lg', defaults: {} },
   spacer: { name: 'Espaçador', icon: 'sliders', defaults: { padding: 14 } },
+  rating: { name: 'Avaliação de 0 a 5', icon: 'star-half', defaults: { title: 'Como você avalia nossa comunicação?', text: 'Selecione uma nota de 0 a 5.' } },
+  poll: { name: 'Pergunta de múltipla escolha', icon: 'ui-checks', defaults: { title: 'Qual assunto mais interessa?', text: 'Reforma tributária\nFinanças\nGestão' } },
   form: { name: 'Formulário', icon: 'card-text', defaults: { title: 'Receba nossas novidades', text: 'Quero me inscrever' } },
   unsubscribe: { name: 'Descadastro', icon: 'envelope', defaults: { title: 'Prefere deixar de receber nossos e-mails?', text: 'Confirmar descadastro' } },
 };
 const NUMBER = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const KINDS = { landing: 'Página de campanha', unsubscribe: 'Página de descadastro' };
-const BUILTIN_TEMPLATES = [
+export const BUILTIN_TEMPLATES = [
   {
-    name: 'Informativo', kind: 'landing', description: 'Capa, destaques e chamada para leitura.', title: 'Maximum Informa',
+    id: 'maximum-informa', name: 'Maximum Informa', kind: 'landing', description: 'Capa, destaques e chamada para leitura.', title: 'Maximum Informa',
     blocks: [
       { type: 'hero', title: 'Maximum Informa', text: 'Novidades, orientações e lembretes da Maximum Contábil.', color: '#ffffff', background: '#770004', padding: 32, borderRadius: 12, fontSize: 34 },
       { type: 'heading', title: 'Nesta edição', color: '#770004' },
@@ -33,7 +35,7 @@ const BUILTIN_TEMPLATES = [
     ],
   },
   {
-    name: 'Página de inscrição', kind: 'landing', description: 'Apresentação, detalhes e formulário de inscrição.', title: 'Inscrições Maximum',
+    id: 'maximum-inscricao', name: 'Maximum Inscrição', kind: 'landing', description: 'Apresentação, detalhes e formulário de inscrição.', title: 'Inscrições Maximum',
     blocks: [
       { type: 'hero', title: 'Inscrições abertas', text: 'Conte o que a pessoa vai receber ao se inscrever.', align: 'center' },
       { type: 'heading', title: 'O que você vai receber' },
@@ -42,10 +44,67 @@ const BUILTIN_TEMPLATES = [
     ],
   },
   {
-    name: 'Descadastro de e-mails', kind: 'unsubscribe', description: 'Confirmação de saída da lista de envios.', title: 'Descadastro de e-mails',
+    id: 'maximum-descadastro', name: 'Maximum Descadastro', kind: 'unsubscribe', description: 'Confirmação de saída da lista de envios.', title: 'Descadastro de e-mails',
     blocks: [
       { type: 'hero', title: 'Preferências de e-mail', text: 'Você pode escolher se quer continuar recebendo nossas comunicações.', align: 'center' },
       { type: 'unsubscribe', title: 'Cancelar inscrição', text: 'Confirmar descadastro', align: 'center' },
+    ],
+  },
+  {
+    id: 'maximum-alerta', name: 'Maximum Alerta', kind: 'landing', description: 'Comunicado urgente com orientação objetiva.', title: 'Maximum Alerta',
+    blocks: [
+      { type: 'hero', title: 'MAXIMUM ALERTA', text: 'Comunicado importante para sua empresa.', color: '#ffffff', background: '#770004', padding: 30 },
+      { type: 'heading', title: 'O que mudou?', color: '#770004' },
+      { type: 'text', text: 'Descreva a mudança, a data de vigência e os impactos para os clientes.' },
+      { type: 'quote', title: 'Atenção', text: 'Acompanhe o prazo e as providências necessárias.', background: '#fff5ea' },
+      { type: 'button', title: 'Ler orientações completas', url: 'https://maximumcontabil.com.br/' },
+    ],
+  },
+  {
+    id: 'maximum-convite', name: 'Convite & Evento', kind: 'landing', description: 'Convites para webinar, treinamento e encontros.', title: 'Convite Maximum',
+    blocks: [
+      { type: 'hero', title: 'Você é nosso convidado!', text: 'Um encontro especial preparado pela Maximum.', color: '#ffffff', background: '#770004', padding: 32 },
+      { type: 'heading', title: 'Data, horário e programação' },
+      { type: 'list', title: 'Programação', text: 'Boas-vindas\nPalestra\nPerguntas e respostas' },
+      { type: 'button', title: 'Confirmar presença', url: 'https://maximumcontabil.com.br/' },
+    ],
+  },
+  {
+    id: 'maximum-avaliacao', name: 'Pesquisa & Avaliação', kind: 'landing', description: 'Perguntas e nota de 0 a 5, com respostas identificadas no CRM.', title: 'Maximum Avalia',
+    blocks: [
+      { type: 'hero', title: 'Sua opinião é importante', text: 'Ajude-nos a aprimorar a experiência Maximum.', color: '#ffffff', background: '#770004', padding: 30 },
+      { type: 'rating', title: 'De 0 a 5, o quanto você indicaria a Maximum Contábil a um amigo?', text: 'Escolha uma nota para responder.' },
+      { type: 'poll', title: 'Sobre qual assunto você quer receber mais conteúdos?', text: 'Reforma tributária\nGestão financeira\nPrazos e obrigações' },
+      { type: 'text', text: 'Obrigado por fazer parte da comunidade Maximum.' },
+    ],
+  },
+  {
+    id: 'maximum-boas-vindas', name: 'Boas-vindas', kind: 'landing', description: 'Primeiro contato e apresentação dos canais.', title: 'Bem-vindo à Maximum',
+    blocks: [
+      { type: 'hero', title: 'Boas-vindas à Maximum', text: 'Estamos felizes em começar esta parceria.', color: '#ffffff', background: '#770004' },
+      { type: 'heading', title: 'Estamos com você' },
+      { type: 'text', text: 'Conheça os canais de contato, o funcionamento da Central e as novidades para sua empresa.' },
+      { type: 'button', title: 'Conhecer a Maximum', url: 'https://maximumcontabil.com.br/' },
+    ],
+  },
+  {
+    id: 'maximum-comunicado', name: 'Comunicado Oficial', kind: 'landing', description: 'Avisos institucionais e mudanças operacionais.', title: 'Comunicado Maximum',
+    blocks: [
+      { type: 'heading', title: 'Comunicado Maximum', color: '#770004' },
+      { type: 'text', text: 'Prezados clientes, informamos a seguinte atualização:' },
+      { type: 'divider' },
+      { type: 'text', text: 'Inclua as orientações e o prazo de aplicação.' },
+      { type: 'quote', title: 'Em caso de dúvida', text: 'Entre em contato com a equipe Maximum.' },
+    ],
+  },
+  {
+    id: 'maximum-novidade', name: 'Novidade & Lançamento', kind: 'landing', description: 'Apresentação de novos serviços e conteúdos.', title: 'Novidade Maximum',
+    blocks: [
+      { type: 'hero', title: 'Tem novidade na Maximum!', text: 'Apresente a novidade e os benefícios para os clientes.', color: '#ffffff', background: '#770004' },
+      { type: 'image', alt: 'Imagem de destaque da novidade' },
+      { type: 'heading', title: 'Como funciona' },
+      { type: 'list', title: 'Benefícios', text: 'Mais praticidade\nAcompanhamento simples\nAtendimento dedicado' },
+      { type: 'button', title: 'Saiba mais', url: 'https://maximumcontabil.com.br/' },
     ],
   },
 ];
@@ -188,6 +247,18 @@ function blockBody(block, submitLabel, kind) {
   if (block.type === 'heading') body.append(el('h2', 'cpe-preview-heading', block.title || 'Título'));
   if (block.type === 'text') body.append(el('p', 'cpe-preview-text', block.text || 'Texto da seção'));
   if (block.type === 'divider') body.append(el('hr', 'cpe-preview-divider'));
+  if (block.type === 'rating') {
+    body.append(el('h3', 'cpe-preview-heading', block.title || 'Avalie de 0 a 5'));
+    const rates = el('div', 'cpe-preview-rating');
+    for (let n = 0; n <= 5; n++) rates.append(previewCta(String(n)));
+    body.append(rates, el('p', 'cpe-note', 'Respostas vinculadas ao destinatário do e-mail, após confirmação.'));
+  }
+  if (block.type === 'poll') {
+    body.append(el('h3', 'cpe-preview-heading', block.title || 'Escolha uma opção'));
+    const rates = el('div', 'cpe-preview-rating');
+    for (const option of (block.text || '').split(/\r?\n/).filter(Boolean).slice(0, 8)) rates.append(previewCta(option));
+    body.append(rates, el('p', 'cpe-note', 'A escolha abre uma confirmação segura.'));
+  }
   if (block.type === 'spacer') body.append(el('div', 'cpe-preview-space'));
   if (block.type === 'button' || block.type === 'video') body.append(previewCta(block.title || (block.type === 'video' ? 'Assistir ao vídeo' : 'Botão'), block.type === 'video' ? 'play-fill' : undefined));
   if (block.type === 'hero') {
@@ -656,7 +727,15 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
         use.setAttribute('aria-label', `Usar ${template.name}`);
         use.disabled = !canEdit || !ready || Boolean(currentId && templateKind(template) !== page.kind);
         if (use.disabled && templateKind(template) !== page.kind) use.title = `Disponível para ${KINDS[templateKind(template)].toLocaleLowerCase('pt-BR')}.`;
-        tile.append(use);
+        const thumb = el('div', 'cpe-template-thumbnail');
+        thumb.append(el('strong', '', template.title || template.name));
+        for (const block of (template.blocks || []).slice(0, 4)) {
+          if (block.type === 'hero') thumb.append(el('span', 'cpe-template-hero', block.title));
+          else if (block.type === 'heading') thumb.append(el('span', 'cpe-template-line', block.title));
+          else if (block.type === 'rating') thumb.append(el('span', 'cpe-template-line', '0   1   2   3   4   5'));
+          else thumb.append(el('span', 'cpe-template-placeholder', ''));
+        }
+        tile.append(thumb, use);
         if (template.description) tile.append(el('p', '', template.description));
         targets.templateList.append(tile);
       }
@@ -895,7 +974,7 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
   }
 
   return {
-    async open({ id = null, canEdit: writable = true, kind = 'landing' } = {}) {
+    async open({ id = null, canEdit: writable = true, kind = 'landing', template = '' } = {}) {
       if (active && currentId === id && writable === canEdit) return;
       close();
       active = true;
@@ -908,6 +987,15 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
         page.title = template.title;
         page.slug = cleanSlug(template.title);
         page.blocks = templateBlocks(template);
+      }
+      if (!id && template) {
+        const selected = BUILTIN_TEMPLATES.find(item => item.id === template);
+        if (selected) {
+          page.kind = templateKind(selected);
+          page.title = selected.title;
+          page.slug = cleanSlug(selected.title);
+          page.blocks = templateBlocks(selected);
+        }
       }
       selectedId = '';
       section = 'settings';
