@@ -20,7 +20,7 @@ const CAMPAIGN_STATUS = {
 };
 const CAMPAIGN_TYPES = { promotion: 'Promocional', newsletter: 'Newsletter', welcome: 'Boas-vindas', announcement: 'Lançamento ou comunicado' };
 const LANDING_STATUS = { draft: 'Rascunho', published: 'Publicada' };
-const PAGE_KINDS = { landing: 'Inscrição', unsubscribe: 'Descadastro' };
+const PAGE_KINDS = { email: 'E-mail HTML', landing: 'Inscrição', unsubscribe: 'Descadastro' };
 const SECTIONS = {
   overview: { label: 'Visão Geral', singular: '' },
   subscribers: { label: 'Contatos', singular: 'contato', create: 'Novo contato', statuses: CONTACT_STATUS },
@@ -75,7 +75,7 @@ function statusPill(key, labels) {
   return pill;
 }
 
-function pageKind(page) { return page.kind === 'unsubscribe' ? 'unsubscribe' : 'landing'; }
+function pageKind(page) { return page.kind === 'unsubscribe' ? 'unsubscribe' : page.kind === 'email' ? 'email' : 'landing'; }
 
 function publishedPath(page) {
   const pattern = pageKind(page) === 'unsubscribe' ? /^\/crm\/descadastro\/[a-z0-9]+(?:-[a-z0-9]+)*$/ : /^\/inscricao\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -230,7 +230,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
             <label class="mcrm-search"><i class="bi bi-search" aria-hidden="true"></i><span class="sr-only">Buscar no CRM</span><input type="search" data-crm="search"></label>
             <label class="mcrm-filter" data-crm="statusFilter"><span class="sr-only">Filtrar por situação</span><select data-crm="status"></select></label>
             <label class="mcrm-filter" data-crm="interestFilter" hidden><span class="sr-only">Filtrar por interesse</span><select data-crm="interest"></select></label>
-            <label class="mcrm-filter" data-crm="pageKindFilter" hidden><span class="sr-only">Filtrar por tipo de página</span><select data-crm="pageKind"><option value="">Todos os tipos de página</option><option value="landing">Inscrição</option><option value="unsubscribe">Descadastro</option></select></label>
+            <label class="mcrm-filter" data-crm="pageKindFilter" hidden><span class="sr-only">Filtrar por tipo de página</span><select data-crm="pageKind"><option value="">Todos os tipos de página</option><option value="email">E-mail HTML</option><option value="landing">Inscrição</option><option value="unsubscribe">Descadastro</option></select></label>
           </div>
         </div>
         <p class="mcrm-message" data-crm="message" role="status" hidden></p>
@@ -550,7 +550,8 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
       if (item.hasUnpublishedChanges) card.append(node('p', 'mcrm-resource-meta', 'Alterações em rascunho'));
       if (item.publishedAt) card.append(node('p', 'mcrm-resource-meta', `Publicada em ${date(item.publishedAt)}`));
       if (unsubscribe) card.append(node('p', 'mcrm-resource-meta', 'A confirmação usa o link individual de descadastro enviado por e-mail.'));
-      else card.append(metricList([['Leads confirmados', item.leadCount], ['Aguardando confirmação', item.pendingCount]]));
+      if (kind === 'email') card.append(node('p', 'mcrm-resource-meta', 'Modelo HTML exclusivo para e-mail, sem URL pública.'));
+      else if (kind === 'landing') card.append(metricList([['Leads confirmados', item.leadCount], ['Aguardando confirmação', item.pendingCount]]));
       if (publicPath) {
         const link = node('a', 'mcrm-action');
         link.href = publicPath;
@@ -560,7 +561,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
         options.append(link);
         if (!unsubscribe) options.append(action('Copiar link', () => void copyLandingLink(publicPath), { symbol: 'link-45deg' }));
       }
-      if (!unsubscribe) options.append(action('Ver dados', (event) => showPageAnalysis(item, event.currentTarget), { symbol: 'graph-up' }));
+      if (kind === 'landing') options.append(action('Ver dados', (event) => showPageAnalysis(item, event.currentTarget), { symbol: 'graph-up' }));
       if (canUpdate) {
         options.append(action('Editar página', () => onOpenPage?.(item.id), { primary: true }));
         if (item.status === 'published') options.append(action('Retirar do ar', (event) => confirmPageAction(item, event.currentTarget, false)));
@@ -691,7 +692,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
 
   function openCampaign(campaign, trigger) {
     if (campaign ? !canUpdate : !canCreate) return;
-    const published = data.landings.filter((item) => pageKind(item) === 'landing' && (item.status === 'published' || item.id === campaign?.landingId));
+    const published = data.landings.filter((item) => ['email','landing'].includes(pageKind(item)) && (item.status === 'published' || item.id === campaign?.landingId));
     if (!campaign && !published.length) {
       const panel = node('div', 'mcrm-form-explanation');
       panel.append(node('p', '', 'Publique uma página para usar seus blocos na campanha.'),
@@ -939,7 +940,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
     const cards = node('div', 'mcrm-gallery-cards');
     const templates = [...BUILTIN_TEMPLATES].sort((a,b) =>
       Number(b.kind === preferredKind) - Number(a.kind === preferredKind));
-    const items = [{ id: '', name: 'Começar em branco', kind: 'landing',
+    const items = [{ id: '', name: 'Começar em branco', kind: 'email',
       title: 'Sua criação', description: 'Crie um e-mail totalmente personalizado a partir do zero.', blocks: [] }, ...templates];
     for (const template of items) {
       const tile = node('button', 'mcrm-gallery-card');
