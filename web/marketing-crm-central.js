@@ -1,3 +1,5 @@
+import { createCrmJourneys } from './marketing-crm-journeys.js';
+
 const BASE = '/marketing/crm';
 const FORMAT = new Intl.NumberFormat('pt-BR');
 const PERCENT = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
@@ -98,7 +100,8 @@ function table(headers, rows) {
   return wrap;
 }
 
-export function createCrmCentralPanels({ request, onAuthError, showMessage, refresh, navigate, canManage }) {
+export function createCrmCentralPanels({ request, onAuthError, showMessage, refresh, reload, navigate, canManage }) {
+  const journeys = createCrmJourneys({ request, onAuthError, showMessage, reload, canManage, navigate });
   let integrations = null;
   let options = null;
   let report = null;
@@ -193,7 +196,7 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
     stats.append(
       metric('Inscritos ativos', MONEYLESS(totals.subscribed), 'people', 'Base apta a receber campanhas'),
       metric('E-mails enviados', MONEYLESS(totals.sent), 'send', 'Total registrado'),
-      metric('Taxa de abertura', percent(totals.openRate), 'envelope-open', 'Quando disponível no provedor'),
+      metric('Taxa de abertura', percent(Number.isFinite(totals.openRate) ? totals.openRate / 100 : null), 'envelope-open', 'Quando disponível no provedor'),
       metric('Conversões', MONEYLESS(totals.conversions), 'bullseye', 'Conversões rastreadas'),
     );
     panel.append(stats);
@@ -474,6 +477,7 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       if (view === 'overview') return overview(data);
       if (view === 'analytics') return analytics();
       if (view === 'integrations') return integrationsView();
+      if (view === 'segments' || view === 'automations') return journeys.render(view, data);
       return el('div');
     },
     refresh() { if (current === 'integrations') void loadStatus(true); },
