@@ -351,6 +351,9 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
 
   function render() {
     renderSummary();
+    const isCentralView = ['overview', 'analytics', 'integrations', 'segments', 'automations'].includes(view);
+    ui.metrics.hidden = isCentralView;
+    ui.provider.hidden = isCentralView;
     ui.providerTitle.textContent = data ? data.deliveryConfigured ? 'Envio de e-mail disponível' : 'Provedor de e-mail pendente' : 'Serviço de e-mail';
     ui.providerNote.textContent = data?.deliveryConfigured ? 'Use a fila da Central para enviar campanhas às pessoas inscritas.'
       : 'Prepare campanhas e exporte a lista de inscritos. Envio direto e confirmação de leads exigem um provedor configurado.';
