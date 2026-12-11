@@ -542,6 +542,41 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
   }
 
   function renderMetrics(parent, summary) {
+    if (page.kind === 'email') {
+      if (!currentId || !analytics) {
+        parent.append(el('p', 'cpe-note', currentId
+          ? 'As métricas do modelo HTML estão sendo consultadas.' : 'Salve o HTML para acompanhar suas campanhas.'));
+        return;
+      }
+      const metrics = analytics.totals || {};
+      const responses = (analytics.answers || []).filter(item => !selectedId || item.block_id === selectedId);
+      const values = [
+        ['Aceitos pelo SMTP', metrics.accepted],
+        ['Aberturas estimadas', metrics.opensEstimated],
+        ['Cliques únicos', metrics.clicksUnique],
+        ['Respostas confirmadas', selectedId ? responses.length : metrics.answers],
+      ];
+      const panel = el('dl', 'cpe-metrics');
+      for (const [label,value] of values) {
+        const entry = el('div');
+        entry.append(el('dt', '', label), el('dd', '', Number.isFinite(value) ? NUMBER.format(value) : '—'));
+        panel.append(entry);
+      }
+      parent.append(panel, el('p', 'cpe-note',
+        'Os dados são associados aos envios deste modelo HTML. Sem medição de tempo dentro da caixa de entrada.'));
+      if (responses.length) {
+        parent.append(el('h3', 'cpe-side-heading', 'Respostas identificadas'));
+        const entries = el('div', 'cpe-feedback-answers');
+        responses.slice(0, 20).forEach(item => {
+          const row = el('div', 'cpe-feedback-answer');
+          row.append(el('strong', '', item.email || 'Contato'),
+            el('span', '', (item.question || 'Pergunta') + ': ' + (item.answer || '—')));
+          entries.append(row);
+        });
+        parent.append(entries);
+      }
+      return;
+    }
     if (!currentId || !analytics) {
       parent.append(el('p', 'cpe-note', currentId ? 'Os dados de desempenho ainda estão indisponíveis.' : 'Salve a página para consultar suas métricas.'));
       return;
@@ -878,7 +913,8 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
   async function loadAnalytics(when) {
     if (!currentId) return;
     try {
-      const report = await request(`${PATH}/landings/${encodeURIComponent(currentId)}/analytics`);
+      const report = await request(page.kind === 'email' ? `${PATH}/feedback/pages/${encodeURIComponent(currentId)}`
+        : `${PATH}/landings/${encodeURIComponent(currentId)}/analytics`);
       if (when !== generation) return;
       analytics = report;
       if (propertiesMode === 'metrics') renderInspector();
