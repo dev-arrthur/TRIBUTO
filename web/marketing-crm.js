@@ -202,6 +202,7 @@ const numericValues = new Set(resultFields.map(({ name }) => name));
 
 export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSectionChange } = {}) {
   root.classList.add('mcrm');
+  root.dataset.crmActive = 'false';
   root.innerHTML = `
     <header class="mcrm-header">
       <div>
@@ -242,7 +243,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
         <button class="mcrm-action" type="button" data-crm="speedMetrics"><i class="bi bi-graph-up" aria-hidden="true"></i>Métricas</button>
         <button class="mcrm-action" type="button" data-crm="speedPages"><i class="bi bi-file-earmark" aria-hidden="true"></i>Páginas</button>
       </div>
-      <button class="mcrm-speed-toggle" type="button" data-crm="speedToggle" aria-expanded="false" aria-controls="mcrm-speed-list" aria-label="Ações rápidas do CRM"><span aria-hidden="true">⋮</span></button>
+      <button class="mcrm-speed-toggle" type="button" data-crm="speedToggle" aria-expanded="false" aria-controls="mcrm-speed-list" aria-label="Mais ações do CRM" title="Mais ações do CRM"><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></button>
     </div>
     <dialog class="mcrm-template-gallery" aria-label="Escolher template para nova página" data-crm="templateGallery"></dialog>
     <dialog class="mcrm-dialog" aria-labelledby="mcrm-dialog-title" data-crm="dialog">
@@ -1077,6 +1078,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
     ui.panel.replaceChildren();
     ui.metrics.replaceChildren();
     speedMenu(false);
+    root.dataset.crmActive = 'false';
     formError();
     displayMessage();
     setBusy(false);
@@ -1097,6 +1099,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
       if (active) close();
       generation += 1;
       active = true;
+      root.dataset.crmActive = 'true';
       canCreate = mayCreate;
       canUpdate = mayUpdate;
       view = initialView;
