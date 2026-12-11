@@ -1,4 +1,5 @@
 import { createCrmCentralPanels } from './marketing-crm-central.js';
+import { BUILTIN_TEMPLATES } from './crm-page-builder.js';
 
 const API_PATH = '/marketing/crm';
 const NUMBER = new Intl.NumberFormat('pt-BR');
@@ -242,6 +243,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
       </div>
       <button class="mcrm-speed-toggle" type="button" data-crm="speedToggle" aria-expanded="false" aria-controls="mcrm-speed-list" aria-label="Ações rápidas do CRM"><span aria-hidden="true">⋮</span></button>
     </div>
+    <dialog class="mcrm-template-gallery" aria-label="Escolher template para nova página" data-crm="templateGallery"></dialog>
     <dialog class="mcrm-dialog" aria-labelledby="mcrm-dialog-title" data-crm="dialog">
       <form data-crm="form">
         <header class="mcrm-dialog-head">
@@ -923,6 +925,60 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
     });
   }
 
+
+  function showTemplateGallery(preferredKind = '') {
+    if (!canCreate) return;
+    const dialog = ui.templateGallery;
+    const header = node('header', 'mcrm-gallery-head');
+    const words = node('div');
+    words.append(node('span', 'mcrm-eyebrow', 'BIBLIOTECA DE E-MAIL'), node('h2', '', 'Escolha um modelo'),
+      node('p', '', 'Templates com prévia de estrutura, adaptados para e-mail e personalizáveis no editor.'));
+    const close = action('Fechar', () => dialog.close(), { symbol: 'x-lg' });
+    header.append(words, close);
+    const cards = node('div', 'mcrm-gallery-cards');
+    const templates = [...BUILTIN_TEMPLATES].sort((a,b) =>
+      Number(b.kind === preferredKind) - Number(a.kind === preferredKind));
+    const items = [{ id: '', name: 'Começar em branco', kind: 'landing',
+      title: 'Sua criação', description: 'Crie um e-mail totalmente personalizado a partir do zero.', blocks: [] }, ...templates];
+    for (const template of items) {
+      const tile = node('button', 'mcrm-gallery-card');
+      tile.type = 'button';
+      const thumb = node('div', 'mcrm-gallery-thumbnail');
+      const top = node('div', 'mcrm-gallery-thumbnail-head');
+      top.append(node('span', '', 'MAXIMUM CONTÁBIL'), node('span', '', '● ● ●'));
+      thumb.append(top);
+      const hero = template.blocks?.find(block => block.type === 'hero');
+      if (hero) thumb.append(node('strong', 'mcrm-gallery-hero', hero.title || template.title));
+      else thumb.append(node('strong', 'mcrm-gallery-title', template.title));
+      let shown = 0;
+      for (const block of template.blocks || []) {
+        if (shown > 3) break;
+        if (block.type === 'heading') thumb.append(node('b', 'mcrm-gallery-mini-heading', block.title));
+        else if (block.type === 'rating') thumb.append(node('span', 'mcrm-gallery-rating', '0  1  2  3  4  5'));
+        else if (block.type === 'poll') thumb.append(node('span', 'mcrm-gallery-mini-copy', '○ Sim  ○ Não  ○ Outro'));
+        else if (block.type === 'text' || block.type === 'list') thumb.append(node('span', 'mcrm-gallery-mini-copy',
+          (block.text || '').slice(0, 80)));
+        else if (block.type === 'button' || block.type === 'form' || block.type === 'unsubscribe') thumb.append(node('span', 'mcrm-gallery-mini-cta', block.title || 'Saiba mais'));
+        else continue;
+        shown++;
+      }
+      if (!template.blocks?.length) thumb.append(node('span', 'mcrm-gallery-mini-copy', 'Personalize conteúdos, links, avaliações e elementos.'));
+      const copy = node('div', 'mcrm-gallery-copy');
+      copy.append(node('strong', '', template.name), node('p', '', template.description));
+      const meta = node('span', 'mcrm-gallery-select', 'Usar template');
+      tile.append(thumb, copy, meta);
+      tile.addEventListener('click', () => {
+        dialog.close();
+        onOpenPage?.(null, { kind: template.kind, template: template.id });
+      });
+      cards.append(tile);
+    }
+    const note = node('p', 'mcrm-central-footnote',
+      'Conteúdos são renderizados em HTML compatível com e-mail. Formulários e avaliações usam links para páginas seguras — JavaScript não é executado na caixa de entrada.');
+    dialog.replaceChildren(header, cards, note);
+    dialog.showModal();
+  }
+
   ui.search.addEventListener('input', renderResults);
   ui.status.addEventListener('change', renderResults);
   ui.interest.addEventListener('change', renderResults);
@@ -933,11 +989,11 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
   ui.importContacts.addEventListener('click', () => importContacts(ui.importContacts));
   ui.exportContacts.addEventListener('click', () => void exportContacts());
   ui.createUnsubscribe.addEventListener('click', () => {
-    if (canCreate && data && view === 'landings') onOpenPage?.(null, { kind: 'unsubscribe' });
+    if (canCreate && data && view === 'landings') showTemplateGallery('unsubscribe');
   });
   ui.create.addEventListener('click', () => {
     if (!canCreate || !data) return;
-    if (view === 'landings') onOpenPage?.(null);
+    if (view === 'landings') showTemplateGallery();
     else if (view === 'campaigns') openCampaign(null, ui.create);
     else openContact(null, ui.create);
   });
