@@ -27,6 +27,7 @@ export function createMarketingCrmRouter(store, central = null) {
         const match = ITEM.exec(path);
         if (req.method === 'GET') {
           if (path === '/templates') return send(res, 200, await store.pages.listTemplates());
+          if (path === '/feedback/report') return send(res, 200, await store.feedback.report());
           if (page && !page[2]) return send(res, 200, await store.pages.get(page[1]));
           if (page?.[2] === 'analytics') {
             const campaignId = new URL(req.url ?? route, 'http://localhost').searchParams.get('campaignId');
