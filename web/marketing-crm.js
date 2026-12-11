@@ -29,7 +29,6 @@ const SECTIONS = {
   segments: { label: 'Segmentos', singular: '' },
   automations: { label: 'Automações', singular: '' },
   feedback: { label: 'Avaliações', singular: '' },
-  analytics: { label: 'Google Analytics', singular: '' },
   integrations: { label: 'Integrações', singular: '' },
 };
 const REPORT_PERCENT = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
@@ -240,7 +239,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
     <div class="mcrm-speed-actions">
       <div class="mcrm-speed-list" id="mcrm-speed-list" aria-label="Atalhos do CRM" data-crm="speedList" hidden>
         <button class="mcrm-action" type="button" data-crm="speedCampaign"><span class="mcrm-speed-icon" aria-hidden="true">+</span>Criar campanha</button>
-        <button class="mcrm-action" type="button" data-crm="speedMetrics"><i class="bi bi-graph-up" aria-hidden="true"></i>Métricas</button>
+        <button class="mcrm-action" type="button" data-crm="speedMetrics"><i class="bi bi-graph-up" aria-hidden="true"></i>Resultados do HTML</button>
         <button class="mcrm-action" type="button" data-crm="speedPages"><i class="bi bi-file-earmark" aria-hidden="true"></i>Páginas</button>
       </div>
       <button class="mcrm-speed-toggle" type="button" data-crm="speedToggle" aria-expanded="false" aria-controls="mcrm-speed-list" aria-label="Mais ações do CRM" title="Mais ações do CRM"><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></button>
@@ -355,7 +354,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
 
   function render() {
     renderSummary();
-    const isCentralView = ['overview', 'analytics', 'integrations', 'segments', 'automations', 'feedback'].includes(view);
+    const isCentralView = ['overview', 'integrations', 'segments', 'automations', 'feedback'].includes(view);
     ui.metrics.hidden = isCentralView;
     ui.provider.hidden = isCentralView;
     ui.providerTitle.textContent = data ? data.deliveryConfigured ? 'Envio de e-mail disponível' : 'Provedor de e-mail pendente' : 'Serviço de e-mail';
@@ -370,7 +369,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
     ui.create.hidden = !canCreate || !data || !section.create;
     const createLabel = section.create || '';
     if (ui.create.textContent !== createLabel) ui.create.textContent = createLabel;
-    ui.tools.hidden = !data || ['overview', 'analytics', 'integrations', 'segments', 'automations', 'feedback'].includes(view);
+    ui.tools.hidden = !data || ['overview', 'integrations', 'segments', 'automations', 'feedback'].includes(view);
     ui.campaignViews.hidden = view !== 'campaigns';
     ui.working.setAttribute('aria-pressed', String(campaignView === 'working'));
     ui.history.setAttribute('aria-pressed', String(campaignView === 'history'));
@@ -413,7 +412,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
       ui.panel.replaceChildren(renderEmpty(error ? 'Não foi possível carregar o CRM' : 'Carregando…', '', error ? 'arrow-clockwise' : 'clock-history', error));
       return;
     }
-    if (['overview', 'analytics', 'integrations', 'segments', 'automations', 'feedback'].includes(view)) {
+    if (['overview', 'integrations', 'segments', 'automations', 'feedback'].includes(view)) {
       ui.panel.replaceChildren(centralPanels.render(view, data));
       return;
     }
@@ -1122,7 +1121,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
   });
   ui.speedMetrics.addEventListener('click', () => {
     speedMenu(false);
-    selectView('campaigns', true, 'history');
+    selectView('feedback', true);
   });
   ui.speedPages.addEventListener('click', () => {
     speedMenu(false);
