@@ -162,6 +162,7 @@ await crmEmailFeedback.initialize();
 marketingCrmStore.feedback = crmEmailFeedback;
 crmCentral.attachCrmStore(marketingCrmStore);
 crmCentral.attachFeedbackStore(crmEmailFeedback);
+await crmCentral.refreshFlags();
 const peopleStore = new PeopleMySqlStore(platformStore);
 await peopleStore.initialize();
 const objectives = new ObjectiveStore(platformStore);
