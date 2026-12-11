@@ -124,11 +124,11 @@ export function pageBlocks(value, { kind } = {}) {
     if (typeof block.id !== 'string' || !SAFE_BLOCK_ID.test(block.id) || ids.has(block.id)) invalidGrowth('Cada bloco precisa ter um identificador único.');
     ids.add(block.id);
     if (block.type === 'form') {
-      if (kind !== 'landing') invalidGrowth('Formulários de inscrição são exclusivos das páginas de captura.');
+      if (kind && kind !== 'landing') invalidGrowth('Formulários de inscrição são exclusivos das páginas de captura.');
       if (++forms > 1) invalidGrowth('Uma página pode ter um formulário de inscrição.');
     }
     if (block.type === 'unsubscribe') {
-      if (kind !== 'unsubscribe') invalidGrowth('O bloco Descadastro pertence a uma página de descadastro.');
+      if (kind && kind !== 'unsubscribe') invalidGrowth('O bloco Descadastro pertence a uma página de descadastro.');
       if (++unsubscribes > 1) invalidGrowth('Uma página pode ter um formulário de descadastro.');
     }
     const align = block.align || 'left';
