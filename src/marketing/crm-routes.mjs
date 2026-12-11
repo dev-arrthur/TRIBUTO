@@ -10,14 +10,18 @@ const GROWTH = /^\/(segments|landings|automations)(?:\/([a-f0-9]{8}(?:-[a-f0-9]{
 const PAGE_ACTION = new RegExp(`^/landings/(${ID})(?:/(unpublish|analytics))?$`);
 const TEMPLATE = new RegExp(`^/templates/(${ID})$`);
 
-export function createMarketingCrmRouter(store) {
+export function createMarketingCrmRouter(store, central = null) {
   return {
-    async handleHttp({ req, res, route, user, send, readBody, logger = console }) {
+    async handleHttp({ req, res, route, user, session, send, readBody, logger = console }) {
       try {
         if (!canPerform(user, 'marketing', 'marketingCrmRead')) {
           throw new ApiError(403, 'CRM_FORBIDDEN', 'Você não tem acesso ao CRM de Marketing.');
         }
         const path = route.slice(BASE.length);
+        if (central && (/^\/(integrations|google)(?:\/|$)/.test(path) || path === '/analytics')) {
+          return central.handle({ req, res, path, user, session, send, readBody,
+            canManage: canPerform(user, 'marketing', 'marketingCrmManage') });
+        }
         if (!path && req.method === 'GET') return send(res, 200, await store.list());
         const page = PAGE_ACTION.exec(path);
         const match = ITEM.exec(path);
