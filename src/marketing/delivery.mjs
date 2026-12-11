@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { buildCrmEmailMarkup, emailBody, escapeHtml } from './crm-email-template.mjs';
+import { sendWorkspaceEmail } from './workspace-mail.mjs';
 
 export { escapeHtml } from './crm-email-template.mjs';
 
@@ -48,6 +49,13 @@ class DeliveryError extends Error {
 }
 
 export async function sendCrmEmail(config, job, fetchEmail = fetch) {
+  if (config?.provider === 'workspace') {
+    try { return await sendWorkspaceEmail(config, messageFor(config, job)); }
+    catch (error) {
+      const delivery = new DeliveryError(error?.retryable !== false);
+      throw delivery;
+    }
+  }
   const response = await fetchEmail(RESEND_EMAILS, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15_000),
     headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `maximum-crm/${job.id}` },
