@@ -178,6 +178,7 @@ const ALLOWED = new Map([
   ['/company-import.js', ['company-import.js', 'text/javascript; charset=utf-8']],
   ['/company-directory.js', ['company-directory.js', 'text/javascript; charset=utf-8']],
   ['/chat.js', ['chat.js', 'text/javascript; charset=utf-8']],
+  ['/talk-quick-menu.js', ['talk-quick-menu.js', 'text/javascript; charset=utf-8']],
   ['/chat.css', ['chat.css', 'text/css; charset=utf-8']],
   ['/icons.css', ['icons.css', 'text/css; charset=utf-8']],
   ['/bootstrap-icons.woff2', ['bootstrap-icons.woff2', 'font/woff2']],
