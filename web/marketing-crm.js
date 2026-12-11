@@ -1,3 +1,5 @@
+import { createCrmCentralPanels } from './marketing-crm-central.js';
+
 const API_PATH = '/marketing/crm';
 const NUMBER = new Intl.NumberFormat('pt-BR');
 const DATE = new Intl.DateTimeFormat('pt-BR', {
@@ -19,9 +21,12 @@ const CAMPAIGN_TYPES = { promotion: 'Promocional', newsletter: 'Newsletter', wel
 const LANDING_STATUS = { draft: 'Rascunho', published: 'Publicada' };
 const PAGE_KINDS = { landing: 'Inscrição', unsubscribe: 'Descadastro' };
 const SECTIONS = {
+  overview: { label: 'Visão Geral', singular: '' },
   subscribers: { label: 'Contatos', singular: 'contato', create: 'Novo contato', statuses: CONTACT_STATUS },
   campaigns: { label: 'Campanhas', singular: 'campanha', create: 'Criar campanha', statuses: CAMPAIGN_STATUS },
   landings: { label: 'Páginas', singular: 'página', create: 'Criar página', statuses: LANDING_STATUS },
+  analytics: { label: 'Google Analytics', singular: '' },
+  integrations: { label: 'Integrações', singular: '' },
 };
 const REPORT_PERCENT = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
 
@@ -196,8 +201,8 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
   root.innerHTML = `
     <header class="mcrm-header">
       <div>
-        <h1>CRM de Marketing</h1>
-        <p>Organize públicos, publique páginas de inscrição e acompanhe campanhas de e-mail.</p>
+        <h1>Maximum CRM <span>Central de Marketing</span></h1>
+        <p>Relacionamento, campanhas, automações e métricas em um único espaço.</p>
       </div>
     </header>
     <div class="mcrm-kpis" data-crm="metrics" aria-label="Indicadores do CRM"></div>
@@ -253,7 +258,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
   let active = false;
   let canCreate = false;
   let canUpdate = false;
-  let view = 'subscribers';
+  let view = 'overview';
   let campaignView = 'working';
   let data;
   let loading = false;
@@ -263,6 +268,10 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
   let generation = 0;
   let revision = 0;
   let opener;
+  const centralPanels = createCrmCentralPanels({
+    request, onAuthError, showMessage: (message, error) => displayMessage(message, error),
+    refresh: () => render(), navigate: next => selectView(next, true), canManage: () => canUpdate,
+  });
 
   function displayMessage(message = '', error = false) {
     ui.message.textContent = message;
@@ -289,6 +298,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
         campaigns: result.campaigns || [],
         segments: result.segments || [],
         landings: result.landings || [],
+        automations: result.automations || [],
         deliveryConfigured: Boolean(result.deliveryConfigured),
         analyticsConfigured: Boolean(result.analyticsConfigured),
         totals: result.totals || {},
@@ -351,7 +361,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
     ui.create.hidden = !canCreate || !data || !section.create;
     const createLabel = section.create || '';
     if (ui.create.textContent !== createLabel) ui.create.textContent = createLabel;
-    ui.tools.hidden = !data;
+    ui.tools.hidden = !data || ['overview', 'analytics', 'integrations'].includes(view);
     ui.campaignViews.hidden = view !== 'campaigns';
     ui.working.setAttribute('aria-pressed', String(campaignView === 'working'));
     ui.history.setAttribute('aria-pressed', String(campaignView === 'history'));
@@ -373,7 +383,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
   }
 
   function resetOptions() {
-    const statuses = view !== 'campaigns' ? SECTIONS[view].statuses : Object.fromEntries(Object.entries(CAMPAIGN_STATUS)
+    const statuses = view !== 'campaigns' ? (SECTIONS[view].statuses || {}) : Object.fromEntries(Object.entries(CAMPAIGN_STATUS)
       .filter(([status]) => (status === 'sent') === (campaignView === 'history')));
     setOptions(ui.status, { '': 'Todas as situações', ...statuses });
     ui.interest.value = '';
@@ -392,6 +402,10 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
     if (!data) {
       const error = loadFailed && !loading;
       ui.panel.replaceChildren(renderEmpty(error ? 'Não foi possível carregar o CRM' : 'Carregando…', '', error ? 'arrow-clockwise' : 'clock-history', error));
+      return;
+    }
+    if (['overview', 'analytics', 'integrations'].includes(view)) {
+      ui.panel.replaceChildren(centralPanels.render(view, data));
       return;
     }
     const status = ui.status.value;
@@ -995,6 +1009,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
     operation = undefined;
     opener = undefined;
     ui.dialog.close();
+    centralPanels.clear();
     ui.content.replaceChildren();
     ui.panel.replaceChildren();
     ui.metrics.replaceChildren();
@@ -1011,7 +1026,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
   return {
     open({ canCreate: mayCreate = true, canUpdate: mayUpdate = true, section, initialSection, campaignView: selectedCampaignView } = {}) {
       const requestedView = section ?? initialSection;
-      const initialView = Object.hasOwn(SECTIONS, requestedView) ? requestedView : 'subscribers';
+      const initialView = Object.hasOwn(SECTIONS, requestedView) ? requestedView : 'overview';
       if (active && canCreate === mayCreate && canUpdate === mayUpdate) {
         selectSection({ section: initialView, campaignView: selectedCampaignView });
         return;
