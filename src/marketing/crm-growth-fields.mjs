@@ -4,7 +4,7 @@ export const CRM_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 export const CRM_TOKEN = /^[a-f0-9]{64}$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const TYPES = new Set(['promotion', 'newsletter', 'welcome', 'announcement']);
-const PAGE_KINDS = new Set(['landing', 'unsubscribe']);
+const PAGE_KINDS = new Set(['email', 'landing', 'unsubscribe']);
 
 export function invalidGrowth(message) {
   throw new ApiError(400, 'CRM_INVALID_INPUT', message);
@@ -47,7 +47,7 @@ export function segmentFields(input, current = {}) {
   };
 }
 export function landingFields(input, current = {}) {
-  const slug = growthText(input.slug ?? current.slug, 'o endereço da página', 80, true).toLowerCase();
+  const slug = growthText(input.slug ?? current.slug, 'o identificador da página', 80, true).toLowerCase();
   if (slug.length < 3 || !SLUG.test(slug)) invalidGrowth('Use letras, números e hífens no endereço da página.');
   const kind = pageKind(input.kind ?? current.kind);
   return {
