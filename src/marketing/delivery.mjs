@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { buildCrmEmailMarkup, emailBody, escapeHtml } from './crm-email-template.mjs';
 import { sendWorkspaceEmail } from './workspace-mail.mjs';
+import { instrumentCrmEmail } from './crm-email-tracking.mjs';
 
 export { escapeHtml } from './crm-email-template.mjs';
 
@@ -36,9 +37,13 @@ function messageFor(config, job) {
     .filter(block => copyTypes.includes(block.type))
     .flatMap(block => legacy ? [block.type === 'heading' ? block.title || block.text : block.text || block.title] : [block.title, block.text]) : [];
   const text = [job.content, ...blockCopy, action && `${actionLabel}: ${action}`, unsubscribe && `Cancelar inscrição: ${unsubscribe}`].filter(Boolean).join('\n\n');
-  const html = job.emailPublication ? buildCrmEmailMarkup({ subject: job.subject, content: job.content, blocks: job.emailPublication.blocks,
-    action, unsubscribe, origin: config.origin, legacy }) : [`<p>${emailBody(job.content)}</p>`, action && `<p><a href="${escapeHtml(action)}">${actionLabel}</a></p>`,
+  const rawHtml = job.emailPublication ? buildCrmEmailMarkup({ subject: job.subject, content: job.content, blocks: job.emailPublication.blocks,
+    action, unsubscribe, origin: config.origin, legacy,
+    feedback: (blockId, answer) => config.feedbackStore?.surveyUrl(config.origin, job.trackingToken, blockId, answer),
+  }) : [`<p>${emailBody(job.content)}</p>`, action && `<p><a href="${escapeHtml(action)}">${actionLabel}</a></p>`,
     unsubscribe && `<p><a href="${escapeHtml(unsubscribe)}">Cancelar inscrição</a></p>`].filter(Boolean).join('');
+  const html = instrumentCrmEmail(rawHtml, { origin: config.origin,
+    feedbackStore: config.feedbackStore, trackingToken: job.trackingToken });
   return { from: config.from, to: [job.email], subject: job.subject, text, html,
     ...(config.replyTo && { reply_to: config.replyTo }),
     ...(unsubscribe && { headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }) };
