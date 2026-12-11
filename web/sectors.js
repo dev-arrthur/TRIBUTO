@@ -15,6 +15,7 @@ const crmSections = [
   { key: 'landings', slug: 'paginas', label: 'Páginas', icon: 'file-earmark' },
   { key: 'segments', slug: 'segmentos', label: 'Segmentos', icon: 'tags' },
   { key: 'automations', slug: 'automacoes', label: 'Automações', icon: 'lightning-charge' },
+  { key: 'feedback', slug: 'avaliacoes', label: 'Avaliações', icon: 'star-half' },
   { key: 'analytics', slug: 'analytics', label: 'Google Analytics', icon: 'graph-up-arrow' },
   { key: 'integrations', slug: 'integracoes', label: 'Integrações', icon: 'plug' },
 ];
