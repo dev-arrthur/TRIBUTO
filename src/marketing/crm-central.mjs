@@ -168,7 +168,7 @@ export class CrmCentralService {
     if (this.mailCache && this.mailCache.until > Date.now()) return this.mailCache.value;
     const row = await this.settings();
     let result = this.envMail;
-    if (row.resend_key_cipher && row.sender_email && this.origin) {
+    if (row.resend_key_cipher && row.sender_email && this.origin && this.keyReady) {
       const apiKey = this.cipher.decrypt(row.resend_key_cipher, 'resend');
       result = {
         apiKey, from: (row.sender_name ? row.sender_name + ' ' : '') + '<' + row.sender_email + '>',
