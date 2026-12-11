@@ -21,18 +21,211 @@ const NUMBER = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const KINDS = { email: 'Modelo HTML para e-mail', landing: 'Página de inscrição', unsubscribe: 'Página de descadastro' };
 export const BUILTIN_TEMPLATES = [
   {
-    id: 'maximum-informa', name: 'Maximum Informa', kind: 'email', description: 'Capa, destaques e chamada para leitura.', title: 'Maximum Informa',
-    blocks: [
-      { type: 'hero', title: 'Maximum Informa', text: 'Novidades, orientações e lembretes da Maximum Contábil.', color: '#ffffff', background: '#770004', padding: 32, borderRadius: 12, fontSize: 34 },
-      { type: 'heading', title: 'Nesta edição', color: '#770004' },
-      { type: 'list', title: '', text: 'Orientações para sua empresa\nPrazos para acompanhar\nConteúdos para consultar' },
-      { type: 'divider' },
-      { type: 'heading', title: 'O que merece sua atenção', color: '#770004' },
-      { type: 'text', text: 'Use esta seção para explicar a principal novidade da edição, quem é afetado e o que precisa ser feito.' },
-      { type: 'quote', title: 'Fique de olho', text: 'Reserve este espaço para um aviso importante ou um prazo que mereça destaque.' },
-      { type: 'heading', title: 'Acompanhe os próximos informativos', color: '#770004' },
-      { type: 'button', title: 'Conheça nossas novidades', url: 'https://maximumcontabil.com.br/' },
-    ],
+    "id": "maximum-informa",
+    "name": "Maximum Informa",
+    "kind": "email",
+    "title": "Maximum Informa",
+    "description": "Modelo editorial da edição #22: cabeçalho marsala, acento laranja, sumário, reportagens, Conecta Max, radar e enquete.",
+    "blocks": [
+      {
+        "type": "hero",
+        "variant": "maximum-informa-v22",
+        "title": "MAXIMUM INFORMA",
+        "text": "Notícias que esclarecem. Orientação para as decisões do seu negócio.",
+        "background": "#590D1B",
+        "color": "#FFFFFF",
+        "padding": 30
+      },
+      {
+        "type": "heading",
+        "title": "Especial Reforma Tributária | Dezembro de 2026",
+        "color": "#590D1B"
+      },
+      {
+        "type": "text",
+        "text": "O ano de 2027 está se aproximando e, com ele, uma nova realidade tributária para as empresas brasileiras. Nesta edição, reunimos as principais atualizações da Reforma Tributária, mudanças na legislação e oportunidades que merecem atenção."
+      },
+      {
+        "type": "heading",
+        "title": "Nesta edição",
+        "color": "#590D1B"
+      },
+      {
+        "type": "list",
+        "title": "Leituras essenciais",
+        "text": "Senado aprova alíquota de 10,5% da CBS para 2027\nRecebe aluguel? Entenda o que muda com a Reforma Tributária\nSimples Nacional: IBS e CBS pelo adquirente\nProfissionais regulamentados: redução de 30%\nCrédito de CBS sobre estoques em 2027\nSTJ e créditos de PIS/Cofins\nConecta Max — Um Senhor Estagiário\nRadar da Reforma Tributária"
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "heading",
+        "title": "01 | Senado aprova alíquota de 10,5% da CBS para 2027",
+        "color": "#590D1B"
+      },
+      {
+        "type": "image",
+        "url": "https://maximumcontabil.com.br/wp-content/uploads/2026/12/Imagem1.jpg",
+        "alt": "Imagem editorial da edição Maximum Informa #22",
+        "align": "center",
+        "borderRadius": 8
+      },
+      {
+        "type": "text",
+        "text": "O Senado Federal aprovou, em dezembro de 2026, uma alíquota de referência da CBS para 2027. Confira os detalhes, os efeitos da transição e as orientações do seu contador."
+      },
+      {
+        "type": "quote",
+        "title": "Orientação Maximum:",
+        "text": "Revise preços, margens de lucro, contratos e projeções tributárias para 2027.",
+        "background": "#F9EDE1",
+        "borderColor": "#E9945B"
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "heading",
+        "title": "02 | Recebe aluguel? Entenda o que muda com a Reforma Tributária",
+        "color": "#590D1B"
+      },
+      {
+        "type": "image",
+        "url": "https://maximumcontabil.com.br/wp-content/uploads/2026/12/Imagem2.jpg",
+        "alt": "Imagem editorial da edição Maximum Informa #22",
+        "align": "center",
+        "borderRadius": 8
+      },
+      {
+        "type": "text",
+        "text": "A cobrança de IBS e CBS nas operações de locação depende de regras e requisitos próprios. Analise o enquadramento, as reduções e os contratos existentes."
+      },
+      {
+        "type": "quote",
+        "title": "Orientação Maximum:",
+        "text": "Proprietários e administradoras de imóveis devem revisar seus contratos e avaliar o enquadramento tributário de cada operação."
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "heading",
+        "title": "03 | Simples Nacional: recolhimento do IBS e da CBS pelo adquirente",
+        "color": "#590D1B"
+      },
+      {
+        "type": "image",
+        "url": "https://maximumcontabil.com.br/wp-content/uploads/2026/12/Imagem3.jpg",
+        "alt": "Imagem editorial da edição Maximum Informa #22",
+        "align": "center",
+        "borderRadius": 8
+      },
+      {
+        "type": "text",
+        "text": "A Reforma Tributária prevê modalidades de recolhimento que demandam atenção aos documentos fiscais e aos processos entre fornecedores e adquirentes."
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "heading",
+        "title": "04 | Profissionais regulamentados poderão ter redução de 30%",
+        "color": "#590D1B"
+      },
+      {
+        "type": "image",
+        "url": "https://maximumcontabil.com.br/wp-content/uploads/2026/12/Imagem4.jpg",
+        "alt": "Imagem editorial da edição Maximum Informa #22",
+        "align": "center",
+        "borderRadius": 8
+      },
+      {
+        "type": "text",
+        "text": "Algumas profissões regulamentadas previstas em lei podem ter redução nas alíquotas dos novos tributos, desde que todos os requisitos sejam atendidos."
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "heading",
+        "title": "05 | Seu estoque pode gerar créditos de CBS em 2027",
+        "color": "#590D1B"
+      },
+      {
+        "type": "image",
+        "url": "https://maximumcontabil.com.br/wp-content/uploads/2026/12/Imagem5.png",
+        "alt": "Imagem editorial da edição Maximum Informa #22",
+        "align": "center",
+        "borderRadius": 8
+      },
+      {
+        "type": "text",
+        "text": "Prepare o inventário de fim de ano, a documentação fiscal e a memória de cálculo necessária para verificar o aproveitamento de créditos."
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "heading",
+        "title": "Conecta Max | Um Senhor Estagiário",
+        "color": "#590D1B"
+      },
+      {
+        "type": "image",
+        "url": "https://maximumcontabil.com.br/wp-content/uploads/2026/12/Imagem7.jpg",
+        "alt": "Cartaz de Um Senhor Estagiário",
+        "align": "center",
+        "maxWidth": 260
+      },
+      {
+        "type": "text",
+        "text": "Nossa dica da vez convida a pensar sobre escuta, confiança e divisão de responsabilidades na liderança."
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "heading",
+        "title": "Radar da Reforma Tributária | Dezembro de 2026",
+        "color": "#590D1B"
+      },
+      {
+        "type": "list",
+        "title": "Datas para acompanhar",
+        "text": "09/12 — Alíquota de referência da CBS\n14/12 — Atualizações dos documentos fiscais\n15/12 — Eventos periódicos da DeRE\n20/12 — Prazos do Simples Nacional\n31/12 — Inventário dos estoques"
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "heading",
+        "title": "Queremos ouvir você",
+        "color": "#590D1B"
+      },
+      {
+        "type": "poll",
+        "title": "Com a nova alíquota da CBS e as mudanças tributárias previstas para 2027, qual é a sua maior preocupação como empresário?",
+        "text": "O aumento da carga tributária.\nA necessidade de reajustar preços sem perder clientes.\nA redução da margem de lucro.\nNão conseguir me adaptar às novas regras a tempo."
+      },
+      {
+        "type": "divider"
+      },
+      {
+        "type": "heading",
+        "title": "06 | STJ veta créditos de PIS e Cofins sobre insumos com alíquota zero",
+        "color": "#590D1B"
+      },
+      {
+        "type": "image",
+        "url": "https://maximumcontabil.com.br/wp-content/uploads/2026/12/Imagem6.png",
+        "alt": "Profissional analisa documentos fiscais",
+        "align": "center"
+      },
+      {
+        "type": "text",
+        "text": "Confira o entendimento do STJ e as possíveis repercussões para empresas sujeitas ao regime não cumulativo, com orientações para revisão das rotinas fiscais."
+      }
+    ]
   },
   {
     id: 'maximum-inscricao', name: 'Maximum Inscrição', kind: 'landing', description: 'Apresentação, detalhes e formulário de inscrição.', title: 'Inscrições Maximum',

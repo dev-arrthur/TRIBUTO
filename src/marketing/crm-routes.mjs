@@ -55,6 +55,39 @@ export function createMarketingCrmRouter(store, central = null) {
         }
 
         const actor = user._id;
+        if (req.method === 'POST' && path === '/campaigns/preview') {
+          const input = await readBody(req);
+          if (!input || typeof input !== 'object' || Array.isArray(input)) {
+            throw new ApiError(400, 'CRM_PREVIEW_INVALID', 'Informe os dados da campanha.');
+          }
+          const subject = typeof input.subject === 'string' ? input.subject.trim() : '';
+          const content = typeof input.content === 'string' ? input.content : '';
+          const landingId = input.landingId || '';
+          const validLandingId = !landingId || (typeof landingId === 'string'
+            && landingId.length === 36 && new RegExp('^' + ID).test(landingId));
+          if (subject.length > 160 || content.length > 24000 || !validLandingId) {
+            throw new ApiError(400, 'CRM_PREVIEW_INVALID', 'Revise os campos da prévia.');
+          }
+          const publication = landingId ? await store.pages.publishedById(landingId) : null;
+          if (landingId && !publication) {
+            throw new ApiError(409, 'CRM_PREVIEW_NOT_PUBLISHED',
+              'Publique o modelo HTML antes de selecioná-lo.');
+          }
+          const action = publication?.kind === 'landing' ? '/inscricao/' + publication.slug : null;
+          const html = buildCrmEmailMarkup({
+            subject: subject || 'Assunto do e-mail',
+            content,
+            blocks: publication?.blocks ?? null,
+            action,
+            legacy: false,
+          });
+          return send(res, 200, {
+            subject: subject || 'Assunto do e-mail',
+            html,
+            template: publication?.title || null,
+            disclaimer: 'Descadastro e rastreamento individual são incluídos apenas no envio real.',
+          });
+        }
         if (req.method === 'POST' && path === '/contacts/import') {
           const { csv } = await readBody(req);
           return send(res, 200, await importCrmContacts(store, csv, actor));
