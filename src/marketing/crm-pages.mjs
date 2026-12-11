@@ -124,11 +124,11 @@ export function pageBlocks(value, { kind } = {}) {
     if (typeof block.id !== 'string' || !SAFE_BLOCK_ID.test(block.id) || ids.has(block.id)) invalidGrowth('Cada bloco precisa ter um identificador único.');
     ids.add(block.id);
     if (block.type === 'form') {
-      if (kind === 'unsubscribe') invalidGrowth('Use o bloco Descadastro nas páginas de descadastro.');
+      if (kind !== 'landing') invalidGrowth('Formulários de inscrição são exclusivos das páginas de captura.');
       if (++forms > 1) invalidGrowth('Uma página pode ter um formulário de inscrição.');
     }
     if (block.type === 'unsubscribe') {
-      if (kind === 'landing') invalidGrowth('O bloco Descadastro pertence a uma página de descadastro.');
+      if (kind !== 'unsubscribe') invalidGrowth('O bloco Descadastro pertence a uma página de descadastro.');
       if (++unsubscribes > 1) invalidGrowth('Uma página pode ter um formulário de descadastro.');
     }
     const align = block.align || 'left';
@@ -169,7 +169,7 @@ function publicationOf(row) {
 }
 
 function pagePath(slug, kind) {
-  return kind === 'unsubscribe' ? `/crm/descadastro/${slug}` : `/inscricao/${slug}`;
+  return kind === 'email' ? null : kind === 'unsubscribe' ? `/crm/descadastro/${slug}` : `/inscricao/${slug}`;
 }
 
 export function crmPageRecord(row, { includeBlocks = true } = {}) {
@@ -281,7 +281,7 @@ export class CrmPages {
 
   async publishedById(id, connection) {
     const query = `${LANDING_SELECT} WHERE page.id = ? AND page.status = 'published' AND design.archived_at IS NULL
-      AND COALESCE(page_type.page_kind,'landing') = 'landing'${connection ? ' FOR UPDATE' : ''}`;
+      AND COALESCE(page_type.page_kind,'landing') IN ('landing','email')${connection ? ' FOR UPDATE' : ''}`;
     const row = connection ? (await connection.execute(query, [id]))[0][0] : await this.store.one(query, [id]);
     return row ? publicationOf(row) : null;
   }
