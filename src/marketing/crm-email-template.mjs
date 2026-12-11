@@ -1,3 +1,5 @@
+import { buildMaximumInformaMarkup, isMaximumInformaLayout } from './crm-informa-template.mjs';
+
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 export function escapeHtml(value) {
@@ -170,6 +172,9 @@ function renderBlock(block, { action, unsubscribe, origin, feedback }) {
 export function buildCrmEmailMarkup({ subject, content, blocks, action: rawAction, unsubscribe: rawUnsubscribe, origin, legacy = false, feedback = null } = {}) {
   const action = safeUrl(rawAction, origin);
   const unsubscribe = safeUrl(rawUnsubscribe, origin);
+  if (!legacy && isMaximumInformaLayout(blocks)) {
+    return buildMaximumInformaMarkup({ subject, content, blocks, action, unsubscribe, origin, feedback, renderBlock });
+  }
   const render = legacy ? renderLegacyBlock : renderBlock;
   const rows = (Array.isArray(blocks) ? blocks : []).slice(0, 60).filter(block => block && typeof block.type === 'string')
     .map(block => render(block, { action, unsubscribe, origin, feedback })).join('');
