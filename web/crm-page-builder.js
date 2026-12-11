@@ -354,9 +354,10 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
 
   function renderHeader() {
     targets.pageName.textContent = page.title || 'Nova página';
-    const state = page.published || page.status === 'published' ? 'Publicada' : 'Rascunho';
+    const state = page.published || page.status === 'published' ? (page.kind === 'email' ? 'Pronto para envio' : 'Publicada') : 'Rascunho';
     targets.badge.textContent = state;
-    targets.badge.dataset.published = String(state === 'Publicada');
+    targets.badge.dataset.published = String(state === 'Publicada' || state === 'Pronto para envio');
+    if (targets.publish) targets.publish.textContent = page.kind === 'email' ? 'Disponibilizar HTML' : 'Publicar';
     targets.unsaved.hidden = !dirty && !page.hasUnpublishedChanges;
     targets.unsaved.textContent = dirty ? 'Alterações locais' : 'Rascunho com alterações';
     for (const item of [targets.draft, targets.publish]) item.disabled = !ready || busy || !canEdit;
@@ -848,7 +849,7 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
       renderCanvas();
       renderTemplates();
       renderInspector();
-      announce(status === 'published' ? 'Página publicada.' : 'Rascunho salvo.');
+      announce(status === 'published' ? page.kind === 'email' ? 'HTML disponível para campanhas de e-mail.' : 'Página publicada.' : 'Rascunho salvo.');
       onSaved?.(page);
       void loadAnalytics(when);
     } catch (error) { if (when === generation) await reportError(error); }
@@ -901,7 +902,7 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
           <section class="cpe-library-templates"><div class="cpe-template-heading"><h2>Templates</h2><span data-cpe="templateSave"></span></div><div class="cpe-template-list" data-cpe="templateList"></div></section>
         </aside>
         <section class="cpe-center" aria-label="Prévia da página">
-          <div class="cpe-toolbar" data-cpe="toolbar"><p><i class="bi bi-eye" aria-hidden="true"></i> Prévia da página</p><span class="cpe-toggle" data-cpe="viewport"></span></div>
+          <div class="cpe-toolbar" data-cpe="toolbar"><p><i class="bi bi-eye" aria-hidden="true"></i> Prévia do HTML</p><span class="cpe-toggle" data-cpe="viewport"></span></div>
           <div class="cpe-surface"><div class="cpe-device" data-cpe="canvas"></div></div>
         </section>
         <aside class="cpe-inspector" aria-label="Propriedades e métricas" data-cpe="inspector"></aside>
