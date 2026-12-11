@@ -219,7 +219,9 @@ export class CrmCentralService {
     const mail = await this.emailConfig();
     if (this.crmStore) {
       this.crmStore.deliveryConfigured = Boolean(mail);
-      this.crmStore.analyticsConfigured = Boolean(mail?.webhookKey?.length);
+      this.crmStore.deliveryReceiptsConfigured = Boolean(mail?.webhookKey?.length);
+      this.crmStore.analyticsConfigured = Boolean(mail?.webhookKey?.length
+        || (mail?.provider === 'workspace' && this.feedbackStore?.configured));
     }
     return mail;
   }
