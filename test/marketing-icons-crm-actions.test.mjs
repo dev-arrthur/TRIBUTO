@@ -60,5 +60,5 @@ test('os três pontos ficam exclusivos no CRM e não criam botão flutuante na C
   assert.match(crmCss, /\.mcrm\s+\[hidden\]\s*\{\s*display:\s*none\s*!important/);
   assert.match(crmCss, /\.mcrm\[data-crm-active="false"\]\s+\.mcrm-speed-actions/);
   assert.match(index, /href="\/icons\.css"/);
-  assert.match(chat, /class="maximum-chat"/);
+  assert.match(chat, /el\('dialog', 'maximum-chat'\)/);
 });
