@@ -202,6 +202,7 @@ const numericValues = new Set(resultFields.map(({ name }) => name));
 
 export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSectionChange } = {}) {
   root.classList.add('mcrm');
+  root.dataset.crmActive = 'false';
   root.innerHTML = `
     <header class="mcrm-header">
       <div>
