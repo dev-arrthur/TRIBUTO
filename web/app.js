@@ -1337,6 +1337,7 @@ function openCrmPageEditor(id, { kind = 'landing', template = '' } = {}) {
   url.searchParams.set('pagina', id || 'nova');
   url.searchParams.set('crm', 'paginas');
   if (!id && kind === 'unsubscribe') url.searchParams.set('tipo', 'descadastro');
+  else if (!id && kind === 'email') url.searchParams.set('tipo', 'email');
   else url.searchParams.delete('tipo');
   if (!id && /^[a-z0-9-]{1,80}$/.test(template)) url.searchParams.set('modelo', template);
   else url.searchParams.delete('modelo');
@@ -1364,7 +1365,8 @@ function showMarketingPanel(panel) {
   const query = new URLSearchParams(location.search);
   const pageId = panel === 'crm' && canUse('marketing', 'marketingCrmManage') ? query.get('pagina') : null;
   const screen = CRM_PAGE.test(pageId || '') ? 'editor' : panel;
-  const kind = pageId === 'nova' && query.get('tipo') === 'descadastro' ? 'unsubscribe' : 'landing';
+  const kind = pageId === 'nova' && query.get('tipo') === 'descadastro' ? 'unsubscribe'
+    : pageId === 'nova' && query.get('tipo') === 'email' ? 'email' : 'landing';
   const crmLocation = crmSectionFromQuery(query);
   const taskId = screen === 'tasks' ? query.get('atividade') : null;
   const newPostDate = screen === 'tasks' && validPublicationDate(query.get('novoPost')) ? query.get('novoPost') : null;
