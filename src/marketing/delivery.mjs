@@ -80,25 +80,27 @@ export function startCrmDelivery(store, config, logger = console) {
   let running;
   async function deliverNext() {
     const currentConfig = await resolveConfig();
-    if (!currentConfig) return;
+    if (!currentConfig) return null;
     const job = await store.claimDelivery();
-    if (!job || job.skipped) return;
-    if (!await store.validateDeliveryClaim(job.id, job.claim)) return;
+    if (!job || job.skipped) return currentConfig.provider || 'resend';
+    if (!await store.validateDeliveryClaim(job.id, job.claim)) return currentConfig.provider || 'resend';
     let providerId;
     try {
       providerId = await sendCrmEmail(currentConfig, job);
     } catch (error) {
       const delay = error.retryable === false ? null : DELAYS[job.attempts - 1];
       await store.failDelivery(job.id, job.claim, { retryAt: delay ? new Date(Date.now() + delay) : null });
-      return;
+      return currentConfig.provider || 'resend';
     }
     await store.completeDelivery(job.id, job.claim, providerId);
+    return currentConfig.provider || 'resend';
   }
-  function schedule() {
+  function schedule(delay = 1_400) {
     if (stopped) return;
     timer = setTimeout(() => {
-      running = deliverNext().catch(() => logger.error('Falha ao processar a fila de e-mail do CRM.')).finally(schedule);
-    }, 1_400);
+      running = deliverNext().then(provider => schedule(provider === 'workspace' ? 60_000 : 1_400))
+        .catch(() => { logger.error('Falha ao processar a fila de e-mail do CRM.'); schedule(); });
+    }, delay);
     timer.unref();
   }
   schedule();
