@@ -175,6 +175,7 @@ export class CrmCentralService {
   }
 
   attachCrmStore(crmStore) { this.crmStore = crmStore; }
+  attachFeedbackStore(feedbackStore) { this.feedbackStore = feedbackStore; this.mailCache = null; }
 
   async settings() {
     const [rows] = await this.store.pool.execute('SELECT * FROM platform_crm_central_settings WHERE id = 1');
@@ -208,6 +209,7 @@ export class CrmCentralService {
         replyTo: row.reply_to || undefined, origin: this.origin, webhookKey: this.webhookKey,
       };
     }
+    if (result && this.feedbackStore) result = { ...result, feedbackStore: this.feedbackStore };
     this.mailCache = { value: result, until: Date.now() + 10_000 };
     return result;
   }
