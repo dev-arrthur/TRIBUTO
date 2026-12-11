@@ -290,16 +290,16 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       metric('Conversões', MONEYLESS(totals.conversions), 'bullseye', 'Conversões rastreadas'),
     );
     panel.append(stats);
-    const recent = [];
+    const contactDays = [];
     const today = new Date();
     for (let d = 13; d >= 0; d--) {
       const day = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - d));
       const key = day.toISOString().slice(0,10);
-      recent.push({ date: key.replaceAll('-', ''), sessions: (data?.subscribers || [])
+      contactDays.push({ date: key.replaceAll('-', ''), sessions: (data?.subscribers || [])
         .filter(person => String(person.createdAt || '').slice(0,10) === key).length });
     }
     const charts = el('div', 'mcrm-central-grid');
-    charts.append(card('Novos contatos • últimos 14 dias', chart(recent, 'contatos'), 'graph-up-arrow'));
+    charts.append(card('Novos contatos • últimos 14 dias', chart(contactDays, 'contatos'), 'graph-up-arrow'));
     const engagement = el('div', 'mcrm-central-health');
     engagement.append(el('p', '', 'Desempenho das campanhas'),
       el('strong', '', MONEYLESS(totals.clicked) + ' cliques registrados'),
