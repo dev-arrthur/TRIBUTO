@@ -597,12 +597,13 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
     ui.form.setAttribute('aria-busy', String(value));
   }
 
-  function openDialog({ title, content, submit, save = 'Salvar', trigger }) {
+  function openDialog({ title, content, submit, save = 'Salvar', trigger, wide = false }) {
     if (ui.dialog.open) return;
     operation = submit;
     opener = trigger;
     formError();
     ui.title.textContent = title;
+    ui.dialog.classList.toggle('mcrm-dialog-campaign',wide);
     ui.content.replaceChildren(content);
     ui.cancel.textContent = submit ? 'Cancelar' : 'Fechar';
     ui.save.hidden = !submit;
@@ -693,34 +694,138 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
 
   function openCampaign(campaign, trigger) {
     if (campaign ? !canUpdate : !canCreate) return;
-    const published = data.landings.filter((item) => ['email','landing'].includes(pageKind(item)) && (item.status === 'published' || item.id === campaign?.landingId));
-    if (!campaign && !published.length) {
-      const panel = node('div', 'mcrm-form-explanation');
-      panel.append(node('p', '', 'Publique uma página para usar seus blocos na campanha.'),
-        action('Abrir Páginas', () => { ui.dialog.close(); selectView('landings', true); }, { symbol: 'file-earmark' }));
-      openDialog({ title: 'Criar campanha', content: panel, trigger });
-      return;
-    }
-    const landings = Object.fromEntries([['', campaign ? 'Sem página vinculada' : 'Selecione uma página publicada'], ...published.map(({ id, title, status }) =>
-      [id, status === 'published' ? title : `${title} (fora do ar)`])]);
-    const unsubscribe = data.landings.filter((item) => pageKind(item) === 'unsubscribe'
+    const published = (data?.landings || []).filter(item =>
+      ['email', 'landing'].includes(pageKind(item))
+      && (item.status === 'published' || item.id === campaign?.landingId));
+    const pages = Object.fromEntries([
+      ['', 'Somente texto de abertura (sem modelo HTML)'],
+      ...published.map(item => [
+        item.id,
+        (pageKind(item) === 'email' ? '✉ HTML · ' : '↗ Inscrição · ')
+          + item.title + (item.status === 'published' ? '' : ' · Indisponível'),
+      ]),
+    ]);
+    const unsubscribes = (data?.landings || []).filter(item => pageKind(item) === 'unsubscribe'
       && (item.status === 'published' || item.id === campaign?.unsubscribePageId));
-    const unsubscribePages = Object.fromEntries([['', 'Automática (mais recente ou padrão)'], ...unsubscribe.map(({ id, title, status }) =>
-      [id, status === 'published' ? title : `${title} (fora do ar)`])]);
-    if (campaign?.unsubscribePageId && !Object.hasOwn(unsubscribePages, campaign.unsubscribePageId)) {
+    const unsubscribePages = Object.fromEntries([
+      ['', 'Automático · link individual seguro'],
+      ...unsubscribes.map(item => [item.id, item.title + (item.status === 'published' ? '' : ' · Fora do ar')]),
+    ]);
+    if (campaign?.unsubscribePageId && !Object.hasOwn(unsubscribePages,campaign.unsubscribePageId)) {
       unsubscribePages[campaign.unsubscribePageId] = 'Página vinculada indisponível';
     }
-    const fields = fieldGrid([...campaignFields.slice(0, 2),
-      { name: 'landingId', label: 'Página da campanha', type: 'select', options: landings, wide: true, required: !campaign,
-        hint: 'A Central gera o HTML do e-mail com os blocos publicados e inclui o link da página.' },
-      { name: 'unsubscribePageId', label: 'Página de descadastro', type: 'select', options: unsubscribePages, wide: true },
-      ...campaignFields.slice(2)], { type: 'promotion', ...campaign });
-    fields.querySelector('[name="subject"]').required = !campaign;
-    const path = `${API_PATH}/campaigns${campaign ? `/${encodeURIComponent(campaign.id)}` : ''}`;
+    const wrapper = node('div', 'mcrm-campaign-composer');
+    const left = node('section', 'mcrm-campaign-composer-form');
+    const eyebrow = node('div', 'mcrm-campaign-composer-eyebrow');
+    eyebrow.append(icon('envelope-paper'), node('span','', 'EDITOR DE CAMPANHA · GOOGLE WORKSPACE'));
+    left.append(eyebrow);
+    const explainer = node('p', 'mcrm-campaign-composer-description',
+      'Crie e personalize a campanha. O e-mail à direita acompanha suas alterações antes de salvar, sem enviar mensagens.');
+    left.append(explainer);
+    const steps = node('div','mcrm-campaign-composer-steps');
+    for (const [number,label] of [['01','Identificação'],['02','Conteúdo e HTML'],['03','Público e envio']]) {
+      const step = node('span');
+      step.append(node('strong','',number),document.createTextNode(label));
+      steps.append(step);
+    }
+    left.append(steps);
+
+    const fields = fieldGrid([
+      ...campaignFields.slice(0,2),
+      { name:'landingId', label:'Modelo HTML do e-mail', type:'select', options:pages, wide:true,
+        hint:'Os modelos publicados em CRM → Páginas são renderizados integralmente no corpo do e-mail.' },
+      ...campaignFields.slice(2),
+      { name:'unsubscribePageId',label:'Página de descadastro',type:'select',
+        options:unsubscribePages,wide:true,hint:'O link de descadastro individual é obrigatório e será incluído automaticamente no envio.' },
+    ], { type:'newsletter', ...campaign });
+    const subject = fields.querySelector('[name="subject"]');
+    const content = fields.querySelector('[name="content"]');
+    const template = fields.querySelector('[name="landingId"]');
+    subject.required = true;
+    subject.placeholder = 'Ex.: Maximum Informa #22 | Dezembro de 2026';
+    content.placeholder = 'Texto que aparece antes do conteúdo do HTML selecionado.';
+    content.rows = 5;
+    const hint = node('p','mcrm-form-note',
+      'Remetente: Maximum Contábil <no-reply@maximumcontabil.com.br>. Nenhum envio ocorre neste formulário. A preparação do público e a confirmação do envio são etapas separadas.');
+    left.append(fields,hint);
+    if (!published.length) left.append(node('p','mcrm-campaign-template-note',
+      'Ainda não há modelos HTML publicados. Salve a campanha com texto ou crie um modelo para usar na próxima edição.'));
+    const templateActions = node('div','mcrm-campaign-template-actions');
+    templateActions.append(action('Criar modelo Maximum Informa', () => {
+      if (!window.confirm('Abrir o editor de HTML? Os dados ainda não salvos desta campanha serão descartados.')) return;
+      ui.dialog.close();
+      onOpenPage?.(null,{kind:'email',template:'maximum-informa'});
+    },{symbol:'file-earmark-plus'}));
+    left.append(templateActions);
+
+    const right = node('aside','mcrm-campaign-composer-preview');
+    const top = node('header','mcrm-campaign-preview-head');
+    const title = node('div');
+    title.append(node('span','mcrm-eyebrow','PRÉVIA DO E-MAIL'),
+      node('h3','', 'Assim seu cliente receberá'));
+    const chip = node('span','mcrm-campaign-preview-chip');
+    chip.append(icon('shield-check'),document.createTextNode('Prévia segura'));
+    top.append(title,chip);
+    const meta = node('div','mcrm-campaign-preview-meta');
+    const from = node('p','');
+    from.append(node('strong','', 'De: '),document.createTextNode('Maximum Contábil <no-reply@maximumcontabil.com.br>'));
+    const to = node('p','');
+    to.append(node('strong','', 'Para: '),document.createTextNode('destinatario@exemplo.com'));
+    const subj = node('p','mcrm-campaign-preview-subject');
+    subj.append(node('strong','', 'Assunto: '),document.createTextNode('Assunto do e-mail'));
+    meta.append(from,to,subj);
+    const state = node('p','mcrm-campaign-preview-status','Preparando prévia…');
+    state.setAttribute('role','status');
+    const device = node('div','mcrm-campaign-preview-device');
+    const frame = node('iframe','mcrm-campaign-preview-frame');
+    frame.setAttribute('title','Prévia visual do e-mail HTML em ambiente isolado');
+    frame.setAttribute('sandbox','');
+    frame.setAttribute('referrerpolicy','no-referrer');
+    frame.setAttribute('loading','lazy');
+    frame.srcdoc = '<!doctype html><html lang="pt-BR"><body style="font:14px Arial;padding:25px;color:#545454;background:#fff">Escolha um modelo ou escreva uma mensagem para ver a prévia.</body></html>';
+    device.append(frame);
+    const footnote = node('p','mcrm-campaign-preview-footnote',
+      'O HTML enviado será o mesmo do modelo salvo. Links e pesquisas individuais, pixel de abertura estimada e descadastro são personalizados somente durante o envio.');
+    right.append(top,meta,state,device,footnote);
+    wrapper.append(left,right);
+    const path = API_PATH + '/campaigns' + (campaign ? '/' + encodeURIComponent(campaign.id) : '');
+
     openDialog({
-      title: campaign ? 'Editar campanha' : 'Criar campanha', content: fields, trigger,
-      submit: (body) => request(path, { method: campaign ? 'PATCH' : 'POST', body }),
+      title: campaign ? 'Editar campanha de e-mail' : 'Nova campanha de e-mail',
+      content: wrapper, trigger, wide:true, save:campaign ? 'Salvar alterações' : 'Salvar campanha',
+      submit: body => request(path,{method:campaign?'PATCH':'POST',body}),
     });
+
+    let timer;
+    let version = 0;
+    const renderPreview = async () => {
+      const current = ++version;
+      state.dataset.error = 'false';
+      state.textContent = 'Atualizando prévia do HTML…';
+      const body = {subject:subject.value.trim(),content:content.value,landingId:template.value};
+      try {
+        const result = await request(API_PATH + '/campaigns/preview',{method:'POST',body});
+        if (current!==version || !ui.dialog.open || !ui.content.contains(frame)) return;
+        subj.replaceChildren(node('strong','', 'Assunto: '),document.createTextNode(result.subject || 'Assunto do e-mail'));
+        frame.srcdoc = result.html;
+        state.textContent = result.template ? 'Modelo: '+result.template+' · Prévia atualizada' : 'Prévia atualizada · Sem modelo vinculado';
+      } catch (error) {
+        if (current!==version || !ui.dialog.open || !ui.content.contains(frame)) return;
+        state.dataset.error = 'true';
+        state.textContent = error?.message || 'Não foi possível gerar a prévia. Tente novamente.';
+      }
+    };
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void renderPreview(),350);
+    };
+    fields.addEventListener('input',schedule);
+    fields.addEventListener('change',schedule);
+    ui.dialog.addEventListener('close',() => {
+      ++version;
+      clearTimeout(timer);
+    },{once:true});
+    void renderPreview();
   }
 
   function preview(campaign, trigger) {
@@ -1033,6 +1138,7 @@ export function mountMarketingCrm(root, { request, onAuthError, onOpenPage, onSe
   for (const button of [ui.cancel, ui.dismiss]) button.addEventListener('click', () => ui.dialog.close());
   ui.dialog.addEventListener('cancel', (event) => { if (busy) event.preventDefault(); });
   ui.dialog.addEventListener('close', () => {
+    ui.dialog.classList.remove('mcrm-dialog-campaign');
     operation = undefined;
     const target = opener?.isConnected ? opener : ui.create.hidden ? ui.sectionTitle : ui.create;
     if (active) target.focus();
