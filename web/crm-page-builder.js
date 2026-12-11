@@ -18,10 +18,10 @@ const BLOCKS = {
   unsubscribe: { name: 'Descadastro', icon: 'envelope', defaults: { title: 'Prefere deixar de receber nossos e-mails?', text: 'Confirmar descadastro' } },
 };
 const NUMBER = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
-const KINDS = { landing: 'Página de campanha', unsubscribe: 'Página de descadastro' };
+const KINDS = { email: 'Modelo HTML para e-mail', landing: 'Página de inscrição', unsubscribe: 'Página de descadastro' };
 export const BUILTIN_TEMPLATES = [
   {
-    id: 'maximum-informa', name: 'Maximum Informa', kind: 'landing', description: 'Capa, destaques e chamada para leitura.', title: 'Maximum Informa',
+    id: 'maximum-informa', name: 'Maximum Informa', kind: 'email', description: 'Capa, destaques e chamada para leitura.', title: 'Maximum Informa',
     blocks: [
       { type: 'hero', title: 'Maximum Informa', text: 'Novidades, orientações e lembretes da Maximum Contábil.', color: '#ffffff', background: '#770004', padding: 32, borderRadius: 12, fontSize: 34 },
       { type: 'heading', title: 'Nesta edição', color: '#770004' },
@@ -31,7 +31,7 @@ export const BUILTIN_TEMPLATES = [
       { type: 'text', text: 'Use esta seção para explicar a principal novidade da edição, quem é afetado e o que precisa ser feito.' },
       { type: 'quote', title: 'Fique de olho', text: 'Reserve este espaço para um aviso importante ou um prazo que mereça destaque.' },
       { type: 'heading', title: 'Acompanhe os próximos informativos', color: '#770004' },
-      { type: 'form', title: 'Receba o Maximum Informa', text: 'Quero receber o informativo' },
+      { type: 'button', title: 'Conheça nossas novidades', url: 'https://maximumcontabil.com.br/' },
     ],
   },
   {
@@ -51,7 +51,7 @@ export const BUILTIN_TEMPLATES = [
     ],
   },
   {
-    id: 'maximum-alerta', name: 'Maximum Alerta', kind: 'landing', description: 'Comunicado urgente com orientação objetiva.', title: 'Maximum Alerta',
+    id: 'maximum-alerta', name: 'Maximum Alerta', kind: 'email', description: 'Comunicado urgente com orientação objetiva.', title: 'Maximum Alerta',
     blocks: [
       { type: 'hero', title: 'MAXIMUM ALERTA', text: 'Comunicado importante para sua empresa.', color: '#ffffff', background: '#770004', padding: 30 },
       { type: 'heading', title: 'O que mudou?', color: '#770004' },
@@ -61,7 +61,7 @@ export const BUILTIN_TEMPLATES = [
     ],
   },
   {
-    id: 'maximum-convite', name: 'Convite & Evento', kind: 'landing', description: 'Convites para webinar, treinamento e encontros.', title: 'Convite Maximum',
+    id: 'maximum-convite', name: 'Convite & Evento', kind: 'email', description: 'Convites para webinar, treinamento e encontros.', title: 'Convite Maximum',
     blocks: [
       { type: 'hero', title: 'Você é nosso convidado!', text: 'Um encontro especial preparado pela Maximum.', color: '#ffffff', background: '#770004', padding: 32 },
       { type: 'heading', title: 'Data, horário e programação' },
@@ -70,7 +70,7 @@ export const BUILTIN_TEMPLATES = [
     ],
   },
   {
-    id: 'maximum-avaliacao', name: 'Pesquisa & Avaliação', kind: 'landing', description: 'Perguntas e nota de 0 a 5, com respostas identificadas no CRM.', title: 'Maximum Avalia',
+    id: 'maximum-avaliacao', name: 'Pesquisa & Avaliação', kind: 'email', description: 'Perguntas e nota de 0 a 5, com respostas identificadas no CRM.', title: 'Maximum Avalia',
     blocks: [
       { type: 'hero', title: 'Sua opinião é importante', text: 'Ajude-nos a aprimorar a experiência Maximum.', color: '#ffffff', background: '#770004', padding: 30 },
       { type: 'rating', title: 'De 0 a 5, o quanto você indicaria a Maximum Contábil a um amigo?', text: 'Escolha uma nota para responder.' },
@@ -79,7 +79,7 @@ export const BUILTIN_TEMPLATES = [
     ],
   },
   {
-    id: 'maximum-boas-vindas', name: 'Boas-vindas', kind: 'landing', description: 'Primeiro contato e apresentação dos canais.', title: 'Bem-vindo à Maximum',
+    id: 'maximum-boas-vindas', name: 'Boas-vindas', kind: 'email', description: 'Primeiro contato e apresentação dos canais.', title: 'Bem-vindo à Maximum',
     blocks: [
       { type: 'hero', title: 'Boas-vindas à Maximum', text: 'Estamos felizes em começar esta parceria.', color: '#ffffff', background: '#770004' },
       { type: 'heading', title: 'Estamos com você' },
@@ -88,7 +88,7 @@ export const BUILTIN_TEMPLATES = [
     ],
   },
   {
-    id: 'maximum-comunicado', name: 'Comunicado Oficial', kind: 'landing', description: 'Avisos institucionais e mudanças operacionais.', title: 'Comunicado Maximum',
+    id: 'maximum-comunicado', name: 'Comunicado Oficial', kind: 'email', description: 'Avisos institucionais e mudanças operacionais.', title: 'Comunicado Maximum',
     blocks: [
       { type: 'heading', title: 'Comunicado Maximum', color: '#770004' },
       { type: 'text', text: 'Prezados clientes, informamos a seguinte atualização:' },
@@ -98,7 +98,7 @@ export const BUILTIN_TEMPLATES = [
     ],
   },
   {
-    id: 'maximum-novidade', name: 'Novidade & Lançamento', kind: 'landing', description: 'Apresentação de novos serviços e conteúdos.', title: 'Novidade Maximum',
+    id: 'maximum-novidade', name: 'Novidade & Lançamento', kind: 'email', description: 'Apresentação de novos serviços e conteúdos.', title: 'Novidade Maximum',
     blocks: [
       { type: 'hero', title: 'Tem novidade na Maximum!', text: 'Apresente a novidade e os benefícios para os clientes.', color: '#ffffff', background: '#770004' },
       { type: 'image', alt: 'Imagem de destaque da novidade' },
@@ -483,7 +483,7 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
     targets.canvas.replaceChildren();
     for (const paletteButton of targets.library.querySelectorAll('[data-type]')) {
       const type = paletteButton.dataset.type;
-      paletteButton.hidden = type === 'form' && page.kind === 'unsubscribe' || type === 'unsubscribe' && page.kind === 'landing';
+      paletteButton.hidden = type === 'form' && page.kind !== 'landing' || type === 'unsubscribe' && page.kind !== 'unsubscribe';
       paletteButton.disabled = !canEdit || !ready || page.blocks.length >= BLOCK_LIMIT || !canInsert(type);
     }
     if (!ready) return;
@@ -565,8 +565,8 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
     const content = el('div', 'cpe-inspector-content');
     const title = field('Título da página', 'title', page.title, { maxLength: 160, placeholder: 'Ex.: Newsletter Maximum' });
     const unsubscribe = page.kind === 'unsubscribe';
-    const slug = field('Endereço da página', 'slug', page.slug, { maxLength: 80, placeholder: unsubscribe ? 'cancelar-inscricao' : 'newsletter-maximum',
-      hint: unsubscribe ? 'Prévia pública em /crm/descadastro/. O link de descadastro é individual, enviado por e-mail.' : 'Endereço público em /inscricao/.' });
+    const slug = field(page.kind === 'email' ? 'Identificador interno do HTML' : 'Endereço da página', 'slug', page.slug, { maxLength: 80, placeholder: unsubscribe ? 'cancelar-inscricao' : 'newsletter-maximum',
+      hint: page.kind === 'email' ? 'HTML exclusivo para campanhas por e-mail. Não cria página pública.' : unsubscribe ? 'Prévia pública em /crm/descadastro/. O link de descadastro é individual, enviado por e-mail.' : 'Endereço público em /inscricao/.' });
     const purpose = field('Tipo de página', 'kind', page.kind, { options: KINDS });
     title.input.disabled = !canEdit;
     slug.input.disabled = !canEdit;
@@ -983,7 +983,7 @@ export function mountCrmPageBuilder(root, { request, onBack, onSaved, onAuthErro
       canEdit = writable;
       const when = generation;
       currentId = id;
-      page = blankPage(!id && kind === 'unsubscribe' ? kind : 'landing');
+      page = blankPage(!id && ['email','landing','unsubscribe'].includes(kind) ? kind : 'email');
       if (page.kind === 'unsubscribe') {
         const template = BUILTIN_TEMPLATES.find(item => item.kind === 'unsubscribe');
         page.title = template.title;
