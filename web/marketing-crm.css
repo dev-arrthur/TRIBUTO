@@ -170,7 +170,7 @@
   position: fixed;
   z-index: 42;
   right: max(20px, env(safe-area-inset-right));
-  bottom: calc(var(--portal-fab-bottom) + var(--portal-fab-step) * 2);
+  bottom: calc(var(--portal-fab-bottom) + var(--portal-fab-step));
   display: grid;
   justify-items: end;
   gap: 8px;
@@ -747,3 +747,8 @@
 .mcrm-feedback-bar > div { height: 12px; border-radius: 99px; overflow: hidden; background: var(--mcrm-floor); }
 .mcrm-feedback-bar > div > span { height: 100%; border-radius: 99px; background: linear-gradient(90deg,#770004,#e49451); display: block; }
 .mcrm-feedback-bar > strong { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* CRM actions belong to the CRM only; hidden controls must never escape into other panels. */
+.mcrm [hidden] { display: none !important; }
+.mcrm[data-crm-active="false"] .mcrm-speed-actions { display: none !important; }
+.mcrm-speed-toggle > .bi { font-size: 22px; line-height: 1; }
