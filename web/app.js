@@ -1331,13 +1331,15 @@ function rememberMarketingCalendar({ date, view, post }) {
 
 const CRM_PAGE = /^(?:nova|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
 
-function openCrmPageEditor(id, { kind = 'landing' } = {}) {
+function openCrmPageEditor(id, { kind = 'landing', template = '' } = {}) {
   if (!canUse('marketing', 'marketingCrmManage')) return;
   const url = new URL(location.href);
   url.searchParams.set('pagina', id || 'nova');
   url.searchParams.set('crm', 'paginas');
   if (!id && kind === 'unsubscribe') url.searchParams.set('tipo', 'descadastro');
   else url.searchParams.delete('tipo');
+  if (!id && /^[a-z0-9-]{1,80}$/.test(template)) url.searchParams.set('modelo', template);
+  else url.searchParams.delete('modelo');
   history.pushState(null, '', url);
   showMarketingPanel('crm');
   window.scrollTo({ top: 0, behavior: 'instant' });
@@ -1352,6 +1354,7 @@ function retainCrmEditorAddress(page) {
   if (!CRM_PAGE.test(page?.id || '') || url.searchParams.get('pagina') === page.id) return;
   url.searchParams.set('pagina', page.id);
   url.searchParams.delete('tipo');
+  url.searchParams.delete('modelo');
   history.replaceState(null, '', url);
   marketingLinkedItem = `editor:${page.id}`;
 }
@@ -1444,7 +1447,8 @@ function showMarketingPanel(panel) {
     const builder = mountCrmPageBuilder($('crmPageEditor'), {
       request, onBack: returnToCrmPages, onAuthError: displayError, onSaved: retainCrmEditorAddress,
     });
-    builder.open({ id: pageId === 'nova' ? null : pageId, canEdit: true, kind });
+    builder.open({ id: pageId === 'nova' ? null : pageId, canEdit: true, kind,
+      template: pageId === 'nova' ? query.get('modelo') || '' : '' });
     marketingCleanup = () => builder.close();
   }
 }
