@@ -9,22 +9,25 @@ const areas = ['setor', 'whatsapp'];
 const titles = { setor: 'Setor', whatsapp: 'WhatsApp' };
 const icons = { 'app-cliente':'person-badge', 'clientes-sucesso':'buildings', overview: 'grid', obrigacoes: 'list-task', entregas: 'check2', carteira: 'briefcase', activities: 'list-task', tasks: 'list-task', metrics: 'graph-up', crm: 'envelope', stories: 'broadcast', humor: 'graph-up', fiscal: 'receipt', users: 'people', agents: 'broadcast', dossier: 'folder2-open', notifications: 'envelope' };
 const crmSections = [
+  { key: 'overview', slug: 'visao-geral', label: 'Visão Geral', icon: 'grid-1x2' },
   { key: 'subscribers', slug: 'contatos', label: 'Contatos', icon: 'people' },
   { key: 'campaigns', slug: 'campanhas', label: 'Campanhas', icon: 'envelope' },
   { key: 'landings', slug: 'paginas', label: 'Páginas', icon: 'file-earmark' },
+  { key: 'analytics', slug: 'analytics', label: 'Google Analytics', icon: 'graph-up-arrow' },
+  { key: 'integrations', slug: 'integracoes', label: 'Integrações', icon: 'plug' },
 ];
 
 export function crmSectionFromQuery(query) {
   const slug = query.get('crm');
   return {
-    section: slug === 'historico' ? 'campaigns' : crmSections.find(item => item.slug === slug)?.key || 'subscribers',
+    section: slug === 'historico' ? 'campaigns' : crmSections.find(item => item.slug === slug)?.key || 'overview',
     campaignView: slug === 'historico' ? 'history' : 'working',
   };
 }
 
 function crmSlug(section, campaignView) {
   if (section === 'campaigns' && campaignView === 'history') return 'historico';
-  return crmSections.find(item => item.key === section)?.slug || 'contatos';
+  return crmSections.find(item => item.key === section)?.slug || 'visao-geral';
 }
 
 function activityPanel(sector) {
