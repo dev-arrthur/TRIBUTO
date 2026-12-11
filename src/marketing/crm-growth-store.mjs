@@ -142,6 +142,7 @@ export class CrmGrowthStore {
     this.platformStore = platformStore;
     this.deliveryConfigured = deliveryConfigured;
     this.analyticsConfigured = analyticsConfigured;
+    this.deliveryReceiptsConfigured = analyticsConfigured;
     this.pages = new CrmPages(platformStore);
     this.pageAnalytics = new CrmPageAnalytics(platformStore);
   }
@@ -218,7 +219,7 @@ export class CrmGrowthStore {
         queuedCount: Number(job?.queued || 0), failedCount: Number(job?.failed || 0),
         conversionCount: job ? (conversionStats.get(row.id) ?? 0) : row.conversions ?? null,
         unsubscribeCount: job ? Number(job.unsubscribed) : row.unsubscribes ?? null,
-        ...(job ? { sentCount: Number(job.sent), deliveredCount: measured(job.delivered), openCount: measured(job.opened),
+        ...(job ? { sentCount: Number(job.sent), deliveredCount: this.deliveryReceiptsConfigured ? measured(job.delivered) : null, openCount: measured(job.opened),
           clickCount: measured(job.clicked), sentAt: iso(job.first_sent) } : {}) }];
     }));
     return { tagsFor, campaignDetails, segments: segments.map(segmentRecord), landings, automations: automations.map(automationRecord) };
