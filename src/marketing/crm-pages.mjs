@@ -145,6 +145,7 @@ export function pageBlocks(value, { kind } = {}) {
       color: blockColor(block.color), background: blockColor(block.background),
       ...(block.type === 'image' && block.linkUrl && { linkUrl: blockUrl(block.linkUrl, 'image-link') }),
       ...(block.type === 'hero' && block.linkLabel && { linkLabel: growthText(block.linkLabel, 'o texto do botão', 80) }),
+      ...(block.type === 'hero' && block.variant === 'maximum-informa-v22' && { variant: 'maximum-informa-v22' }),
       ...blockStyles(block),
     };
   });
