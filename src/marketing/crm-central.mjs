@@ -161,6 +161,16 @@ export class CrmCentralService {
 
   async initialize() {
     for (const statement of TABLES) await this.store.pool.query(statement);
+    // Tables from older releases already exist; add the new encrypted columns without dropping data.
+    for (const column of [
+      "workspace_user VARCHAR(254) NOT NULL DEFAULT ''",
+      'workspace_password_cipher TEXT NULL',
+      "google_client_id VARCHAR(250) NOT NULL DEFAULT ''",
+      'google_client_cipher TEXT NULL',
+    ]) {
+      try { await this.store.pool.query('ALTER TABLE platform_crm_central_settings ADD COLUMN ' + column); }
+      catch (error) { if (error?.code !== 'ER_DUP_FIELDNAME' && error?.errno !== 1060) throw error; }
+    }
     await this.store.pool.execute('INSERT IGNORE INTO platform_crm_central_settings (id,updated_at) VALUES (1,?)', [new Date()]);
   }
 
@@ -345,8 +355,8 @@ export class CrmCentralService {
         content: 'Esta mensagem confirma que o remetente de Marketing está configurado para enviar e-mails.',
       });
     } catch { throw new ApiError(502, 'CRM_MAIL_TEST_FAILED', 'O provedor recusou o teste. Confirme a chave, o domínio verificado e o remetente.'); }
-    await this.store.audit('marketing.crm.integrations.email.test', actorId, 'resend', { to });
-    return { message: 'Teste encaminhado ao provedor. Confira a caixa de entrada.' };
+    await this.store.audit('marketing.crm.integrations.email.test', actorId, mail?.provider || 'resend', { to });
+    return { message: 'Mensagem aceita pelo servidor de envio. Confira a caixa de entrada (a entrega final não é garantida).' };
   }
 
   async connectGoogle(user, session) {
