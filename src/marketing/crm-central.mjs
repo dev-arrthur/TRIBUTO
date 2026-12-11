@@ -143,6 +143,8 @@ export class CrmCentralService {
   constructor(platformStore, { envMail = null, env = process.env } = {}) {
     this.store = platformStore;
     this.envMail = envMail;
+    const secret = /^whsec_([A-Za-z0-9+/]+=*)$/.exec(String(env.CRM_RESEND_WEBHOOK_SECRET || '').trim());
+    this.webhookKey = secret ? Buffer.from(secret[1], 'base64') : envMail?.webhookKey || null;
     this.env = env;
     this.cipher = makeCipher(keyFrom(env));
     this.keyReady = Boolean(keyFrom(env));
@@ -172,7 +174,7 @@ export class CrmCentralService {
       const apiKey = this.cipher.decrypt(row.resend_key_cipher, 'resend');
       result = {
         apiKey, from: (row.sender_name ? row.sender_name + ' ' : '') + '<' + row.sender_email + '>',
-        replyTo: row.reply_to || undefined, origin: this.origin, webhookKey: this.envMail?.webhookKey || null,
+        replyTo: row.reply_to || undefined, origin: this.origin, webhookKey: this.webhookKey,
       };
     }
     this.mailCache = { value: result, until: Date.now() + 10_000 };
