@@ -669,3 +669,25 @@
 @media (prefers-reduced-motion: reduce) {
   .mcrm-central-bar { transition: none; }
 }
+
+.mcrm .mcrm-kpis[hidden], .mcrm .mcrm-provider[hidden] { display: none !important; }
+.mcrm-central-section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+.mcrm-central-section-head > div { min-width: 0; flex: 1 1 270px; }
+.mcrm-central-section-head h3 { margin: 6px 0 4px; font-size: clamp(19px, 2.3vw, 24px); letter-spacing: -.035em; }
+.mcrm-central-section-head p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.mcrm-central-resource-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 13px; }
+.mcrm-central-resource-card { align-content: start; }
+.mcrm-central-resource-card > .mcrm-action { justify-self: start; align-self: end; }
+.mcrm-central-resource-detail { display: grid; gap: 9px; min-width: 0; }
+.mcrm-central-resource-detail > strong { font-size: 13px; }
+.mcrm-central-resource-detail .mcrm-tags { margin: 0; }
+.mcrm-central-steps-preview { display: grid; gap: 7px; margin: 0; padding-left: 19px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.mcrm-central-status-label { justify-self: start; border: 1px solid var(--mcrm-edge); border-radius: 99px; background: var(--mcrm-floor); padding: 4px 9px; font-size: 11px; font-weight: 650; }
+.mcrm-central-journey-dialog { width: min(760px, calc(100vw - 22px)); }
+.mcrm-central-journey-dialog .mcrm-dialog-content { max-height: min(67vh, 700px); overflow: auto; }
+.mcrm-central-journey-form { margin: 0; }
+.mcrm-central-automation-heading, .mcrm-central-automation-step-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.mcrm-central-automation-heading > strong, .mcrm-central-automation-step-title > strong { font-size: 13px; }
+.mcrm-central-automation-steps { display: grid; gap: 12px; }
+.mcrm-central-automation-step { display: grid; gap: 12px; padding: 15px; border: 1px solid var(--mcrm-edge); border-radius: 12px; background: var(--mcrm-floor); }
+@container (max-width: 650px) { .mcrm-central-resource-grid { grid-template-columns: 1fr; } }
