@@ -60,27 +60,10 @@ function textField(label, value = '', type = 'text', required = false) {
   group.append(el('span', '', label), input);
   return { group, input };
 }
-function selector(label, options, selected) {
-  const group = el('label', 'mcrm-central-field');
-  const select = el('select');
-  for (const [value, description] of options) select.append(new Option(description, value));
-  select.value = selected ?? '';
-  group.append(el('span', '', label), select);
-  return { group, select };
-}
 function percent(value) { return Number.isFinite(value) ? PERCENT.format(value) : '—'; }
 function humanDate(value) {
   const stamp = value ? new Date(value) : null;
   return stamp && Number.isFinite(stamp.getTime()) ? new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' }).format(stamp) : '—';
-}
-function dateRange() {
-  const today = new Date();
-  const end = new Date(today);
-  end.setDate(end.getDate() - 1);
-  const start = new Date(end);
-  start.setDate(start.getDate() - 27);
-  const local = value => [value.getFullYear(), String(value.getMonth() + 1).padStart(2, '0'), String(value.getDate()).padStart(2, '0')].join('-');
-  return { from: local(start), to: local(end) };
 }
 function table(headers, rows) {
   const wrap = el('div', 'mcrm-central-table-wrap');
@@ -103,18 +86,11 @@ function table(headers, rows) {
 export function createCrmCentralPanels({ request, onAuthError, showMessage, refresh, reload, navigate, canManage }) {
   const journeys = createCrmJourneys({ request, onAuthError, showMessage, reload, canManage, navigate });
   let integrations = null;
-  let options = null;
-  let report = null;
   let feedbackReport = null;
   let feedbackLoading = false;
   let feedbackFailed = false;
-  let selectedRange = dateRange();
   let statusLoading = false;
-  let optionsLoading = false;
-  let optionsFailed = false;
-  let reportLoading = false;
   let statusFailed = false;
-  let reportFailed = false;
   let current = '';
   let lastData = null;
   let alive = true;
@@ -140,45 +116,11 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       if (version === epoch && alive) { statusLoading = false; rerender(); }
     }
   }
-  async function loadOptions(force = false) {
-    if (optionsLoading || (!force && (options || optionsFailed))) return;
-    const version = epoch;
-    optionsLoading = true;
-    optionsFailed = false;
-    try {
-      const result = await request(BASE + '/google/options');
-      if (version === epoch && alive) options = result;
-    } catch (error) {
-      if (version === epoch && alive) { optionsFailed = true; notify(error); }
-    } finally {
-      if (version === epoch && alive) { optionsLoading = false; rerender(); }
-    }
-  }
-  async function loadReport(force = false) {
-    if (reportLoading || (!force && report)) return;
-    if (!integrations?.google?.connected) return;
-    const version = epoch;
-    reportLoading = true;
-    reportFailed = false;
-    if (force) report = null;
-    try {
-      const url = BASE + '/analytics?' + new URLSearchParams(selectedRange);
-      const result = await request(url);
-      if (version === epoch && alive) report = result;
-    } catch (error) {
-      if (version === epoch && alive) { reportFailed = true; notify(error); }
-    } finally {
-      if (version === epoch && alive) { reportLoading = false; rerender(); }
-    }
-  }
   async function mutation(path, opts, done) {
     try {
       const result = await request(BASE + path, opts);
       showMessage(result?.message || 'Alterações salvas com sucesso.');
       integrations = null;
-      options = null;
-      optionsFailed = false;
-      report = null;
       await loadStatus(true);
       done?.(result);
       return result;
@@ -280,7 +222,7 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       el('p', '', 'Visualize seus contatos, acompanhe resultados e organize comunicações com controle de consentimento.'));
     const actions = el('div', 'mcrm-central-hero-actions');
     actions.append(button('Nova campanha', () => navigate('campaigns'), true, 'plus-lg'),
-      button('Ver relatórios', () => navigate('analytics'), false, 'graph-up-arrow'));
+      button('Resultados dos e-mails', () => navigate('feedback'), false, 'graph-up-arrow'));
     hero.append(copy, actions);
     panel.append(hero);
 
@@ -352,13 +294,24 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
     grid.append(campaignCard, baseCard);
     panel.append(grid);
 
-    const line = el('div', 'mcrm-central-integration-line');
-    const connected = Boolean(integrations?.google?.connected);
-    line.append(glyph(connected ? 'check-circle' : 'plug'),
-      el('span', '', connected ? 'Google conectado: relatórios de tráfego disponíveis no Analytics.'
-        : 'Conecte Google Analytics 4 e Search Console para acompanhar o desempenho do site.'),
-      button(connected ? 'Abrir Analytics' : 'Configurar Google', () => navigate(connected ? 'analytics' : 'integrations')));
-    panel.append(line);
+    const htmlCard = el('div', 'mcrm-central-integration-line');
+    htmlCard.append(glyph('envelope-open'),
+      el('span', '', 'Métricas dos HTMLs enviados pela Maximum: aberturas estimadas, cliques em links, pesquisas e descadastros. Não é necessário Google Analytics.'),
+      button('Ver respostas e cliques', () => navigate('feedback'), false, 'arrow-right'));
+    panel.append(htmlCard);
+    if (!feedbackReport && !feedbackLoading && !feedbackFailed) void loadFeedback();
+    if (feedbackReport) {
+      const box = el('div', 'mcrm-central-stats mcrm-central-stats-compact');
+      box.append(metric('Respostas confirmadas', MONEYLESS(feedbackReport.totals?.answers), 'star-half', 'Respostas com contato identificado'),
+        metric('Destinatários que responderam', MONEYLESS(feedbackReport.totals?.respondents), 'people', 'Sem duplicar destinatários'),
+        metric('Links mais clicados', MONEYLESS(feedbackReport.topLinks?.reduce((n, item)=>n + Number(item.clicks || 0),0)), 'cursor','Soma dos links exibidos'));
+      panel.append(box);
+      const recentAnswers = (feedbackReport.answers || []).slice(0, 5);
+      if (recentAnswers.length) {
+        const entries = recentAnswers.map(item => [item.name || item.email, item.campaign, item.answer]);
+        panel.append(card('Últimas respostas do e-mail', table(['Contato','Campanha','Resposta'],entries),'chat-square-text'));
+      }
+    }
     if (!integrations && !statusLoading) void loadStatus();
     return panel;
   }
@@ -379,97 +332,15 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
     return wrap;
   }
 
-  function analytics() {
-    const panel = el('div', 'mcrm-central-stack');
-    panel.append(sectionHeading('GOOGLE • DADOS REAIS', 'Analytics & aquisição', 'Consulte o GA4 e as pesquisas do Google Search Console diretamente no CRM.'));
-    if (!integrations) {
-      if (!statusLoading && !statusFailed) void loadStatus();
-      panel.append(empty(statusFailed ? 'Não foi possível carregar as integrações' : 'Verificando conexão...', statusFailed
-        ? 'Atualize o painel para tentar novamente.' : 'Consultando permissões e dados disponíveis.', 'arrow-repeat'));
-      if (statusFailed) panel.append(button('Tentar novamente', () => void loadStatus(true)));
-      return panel;
-    }
-    if (!integrations.google.connected) {
-      const box = empty('Conecte sua conta Google', 'Autorize uma conta que tenha acesso ao Analytics 4 e ao Search Console. Nenhuma métrica será inventada.', 'google');
-      box.append(button('Ir para integrações', () => navigate('integrations'), true, 'plug'));
-      panel.append(box);
-      return panel;
-    }
-    const filters = el('div', 'mcrm-central-date-bar');
-    const from = textField('De', selectedRange.from, 'date', true);
-    const to = textField('Até', selectedRange.to, 'date', true);
-    const go = button('Atualizar indicadores', () => {
-      if (!from.input.reportValidity() || !to.input.reportValidity()) return;
-      const start = new Date(from.input.value), end = new Date(to.input.value);
-      if (end < start || end - start > 90 * 86400000) { showMessage('Selecione um período de até 90 dias.', true); return; }
-      selectedRange = { from: from.input.value, to: to.input.value };
-      void loadReport(true);
-    }, true, 'arrow-clockwise');
-    filters.append(from.group, to.group, go);
-    panel.append(filters);
-    if (!integrations.google.propertyId && !integrations.google.siteUrl) {
-      const box = empty('Selecione as propriedades', 'Defina uma propriedade do GA4 ou um site do Search Console na aba Integrações.', 'sliders');
-      box.append(button('Escolher propriedades', () => navigate('integrations'), true));
-      panel.append(box);
-      return panel;
-    }
-    if (!report && !reportLoading && !reportFailed) void loadReport();
-    if (!report) {
-      panel.append(empty(reportFailed ? 'Não foi possível obter os relatórios' : 'Consultando dados do Google...', reportFailed
-        ? 'Confira se o acesso às propriedades ainda está autorizado.' : 'As métricas são consultadas por API, sem valores simulados.', 'graph-up'));
-      return panel;
-    }
-    if (report.warnings?.length) {
-      const warning = el('p', 'mcrm-central-warning', report.warnings.join(' '));
-      panel.append(warning);
-    }
-    if (report.ga4) {
-      panel.append(sectionHeading('GA4', 'Visão do site', 'Usuários, visitas e engajamento no período selecionado.'));
-      const stats = el('div', 'mcrm-central-stats');
-      const totals = report.ga4.totals || {};
-      stats.append(
-        metric('Usuários', MONEYLESS(totals.totalUsers), 'people', 'Pessoas com atividade'),
-        metric('Sessões', MONEYLESS(totals.sessions), 'activity', 'Visitas registradas'),
-        metric('Visualizações', MONEYLESS(totals.screenPageViews), 'eye', 'Páginas e telas'),
-        metric('Engajamento', percent(totals.sessions ? totals.engagedSessions / totals.sessions : null), 'graph-up-arrow', 'Sessões engajadas / sessões'),
-      );
-      panel.append(stats);
-      const grid = el('div', 'mcrm-central-grid');
-      const trend = card('Sessões por dia', report.ga4.daily?.length ? chart(report.ga4.daily) : empty('Sem dados no período', 'Não há sessões registradas.', 'graph-up'), 'bar-chart');
-      const channels = card('Canais de aquisição', report.ga4.channels?.length
-        ? table(['Origem', 'Sessões'], report.ga4.channels.map(item => [item.name, MONEYLESS(item.sessions)]))
-        : empty('Sem canais registrados', 'Nenhum canal disponível.', 'diagram-3'), 'diagram-3');
-      grid.append(trend, channels);
-      panel.append(grid);
-    }
-    if (report.searchConsole) {
-      panel.append(sectionHeading('SEARCH CONSOLE', 'Desempenho nas pesquisas', 'Consultas de busca que trouxeram visibilidade para o site.'));
-      const sc = report.searchConsole;
-      if (sc.topQueries?.length) {
-        const stats = el('div', 'mcrm-central-stats mcrm-central-stats-compact');
-        stats.append(metric('Cliques nas consultas exibidas', MONEYLESS(sc.clicks), 'cursor', 'Soma das consultas retornadas'),
-          metric('Impressões nas consultas exibidas', MONEYLESS(sc.impressions), 'eye', 'Não representa necessariamente o total do site'));
-        panel.append(stats);
-        panel.append(card('Principais buscas', table(['Consulta', 'Cliques', 'Impressões', 'CTR', 'Posição'], sc.topQueries.map(item => [
-          item.query, MONEYLESS(item.clicks), MONEYLESS(item.impressions), percent(item.ctr), Number(item.position || 0).toFixed(1).replace('.', ','),
-        ])), 'search'));
-      } else panel.append(empty('Sem pesquisas no período', 'Não há consultas disponíveis para o intervalo selecionado.', 'search'));
-    }
-    return panel;
-  }
-
   function integrationsView() {
     const panel = el('div', 'mcrm-central-stack');
-    panel.append(sectionHeading('CONEXÕES', 'Central de integrações', 'Gerencie o remetente de e-mail e as contas Google com credenciais protegidas no servidor.'));
+    panel.append(sectionHeading('ENVIO DE E-MAIL', 'Integração Google Workspace', 'Configure somente o remetente seguro do Nodemailer. As métricas são coletadas dos HTMLs enviados pelo CRM.'));
     if (!integrations) {
       if (!statusLoading && !statusFailed) void loadStatus();
       panel.append(empty(statusFailed ? 'Falha ao consultar conexões' : 'Carregando conexões...', 'As credenciais não são exibidas no navegador.', 'plug'));
       if (statusFailed) panel.append(button('Tentar novamente', () => void loadStatus(true)));
       return panel;
     }
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('google') === 'connected') panel.append(el('p', 'mcrm-central-success', 'Conta Google conectada. Agora escolha as propriedades a acompanhar.'));
-    if (params.get('google') === 'error') panel.append(el('p', 'mcrm-central-warning', 'Não foi possível concluir a autorização Google. Tente conectar novamente.'));
     const grid = el('div', 'mcrm-central-grid');
     const mail = integrations.email;
     const mailContent = el('div', 'mcrm-central-setting');
@@ -534,83 +405,6 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
     }
     grid.append(card('Envio via Google Workspace • Nodemailer', mailContent, 'envelope-paper'));
 
-    const google = integrations.google;
-    const googleContent = el('div', 'mcrm-central-setting');
-    googleContent.append(el('p', '', google.connected
-      ? 'Conta conectada: ' + google.email : 'Conecte uma conta Google com acesso autorizado ao GA4 e ao Search Console.'));
-    googleContent.append(el('p', 'mcrm-central-disclaimer', 'Permissões solicitadas: leitura do Analytics, leitura do Search Console e identificação da conta.'));
-    if (canManage()) {
-      const setup = el('form', 'mcrm-central-config-form');
-      const clientId = textField('OAuth Client ID (Google Cloud)', google.clientId || '', 'text', true);
-      const clientSecret = textField('OAuth Client Secret', '', 'password', !google.clientConfigured);
-      clientSecret.input.autocomplete = 'new-password';
-      clientSecret.input.placeholder = google.clientConfigured ? 'Deixe vazio para manter o segredo atual' : 'GOCSPX-…';
-      const callback = el('div', 'mcrm-central-callback');
-      callback.append(el('strong', '', 'URI de retorno HTTPS para cadastrar no Google Cloud'),
-        el('code', '', google.redirectUri || 'Configure CRM_PUBLIC_URL para gerar a URI.'));
-      setup.append(clientId.group, clientSecret.group, callback);
-      const saveOAuth = button('Salvar aplicativo OAuth', () => setup.requestSubmit(), false, 'shield-lock');
-      saveOAuth.disabled = !mail.readyToConfigure;
-      setup.append(saveOAuth);
-      setup.addEventListener('submit', async event => {
-        event.preventDefault();
-        if (!setup.reportValidity()) return;
-        saveOAuth.disabled = true;
-        try {
-          await mutation('/integrations/google-client', { method: 'PUT',
-            body: { clientId: clientId.input.value.trim(), clientSecret: clientSecret.input.value.trim() } });
-        } finally { if (saveOAuth.isConnected) saveOAuth.disabled = !mail.readyToConfigure; }
-      });
-      googleContent.append(setup);
-      googleContent.append(el('p', 'mcrm-central-disclaimer',
-        'O Google exige uma criação inicial do aplicativo no Google Cloud. Depois disso, a autorização e a seleção das propriedades são feitas inteiramente aqui no CRM.'));
-      if (!google.readyToConnect) googleContent.append(el('p', 'mcrm-central-warning',
-        'Cadastre o cliente OAuth acima e configure CRM_INTEGRATIONS_KEY e CRM_PUBLIC_URL no servidor.'));
-      if (!google.connected) {
-        const connect = button('Conectar conta Google', async () => {
-          connect.disabled = true;
-          try {
-            const data = await request(BASE + '/google/connect', { method: 'POST' });
-            const url = new URL(data.authorizationUrl);
-            if (url.origin !== 'https://accounts.google.com' || url.pathname !== '/o/oauth2/v2/auth') throw new Error();
-            window.location.assign(url.href);
-          } catch (error) { notify(error); connect.disabled = false; }
-        }, true, 'google');
-        connect.disabled = !google.readyToConnect;
-        googleContent.append(connect);
-      } else {
-        if (!options && !optionsLoading && !optionsFailed) void loadOptions();
-        if (options) {
-          const form = el('form', 'mcrm-central-config-form');
-          const properties = selector('Propriedade Google Analytics 4', [['', 'Nenhuma propriedade'], ...options.properties.map(item =>
-            [item.id, item.name + ' • ' + item.id])], google.propertyId);
-          const sites = selector('Site do Google Search Console', [['', 'Nenhum site'], ...options.sites.map(item =>
-            [item.url, item.url])], google.siteUrl);
-          form.append(properties.group, sites.group);
-          const save = button('Salvar propriedades', () => form.requestSubmit(), true, 'check2');
-          form.append(save);
-          form.addEventListener('submit', async event => {
-            event.preventDefault();
-            save.disabled = true;
-            await mutation('/google/selection', {
-              method: 'PUT', body: { propertyId: properties.select.value, siteUrl: sites.select.value },
-            });
-          });
-          googleContent.append(form);
-          if (!options.analyticsAvailable || !options.searchAvailable) googleContent.append(el('p', 'mcrm-central-warning',
-            'Uma das APIs não respondeu. Ative as APIs Analytics Data, Analytics Admin e Search Console no Google Cloud.'));
-        } else if (optionsFailed) {
-          googleContent.append(el('p', 'mcrm-central-warning', 'Não foi possível consultar as propriedades. Verifique as permissões do Google Cloud.'));
-          googleContent.append(button('Tentar novamente', () => void loadOptions(true), false, 'arrow-clockwise'));
-        } else googleContent.append(el('p', 'mcrm-central-disclaimer', 'Consultando propriedades autorizadas...'));
-        googleContent.append(button('Desconectar Google', async () => {
-          if (!window.confirm('Desconectar o Google e interromper o acesso aos relatórios?')) return;
-          await mutation('/google/disconnect', { method: 'POST' });
-        }, false, 'plug'));
-      }
-    } else if (google.connected) googleContent.append(el('p', 'mcrm-central-disclaimer',
-      'GA4: ' + (google.propertyId || 'não selecionada') + ' • Search Console: ' + (google.siteUrl || 'não selecionado')));
-    grid.append(card('Google Analytics & Search Console', googleContent, 'google'));
     panel.append(grid);
     panel.append(el('p', 'mcrm-central-footnote',
       'Os envios em massa seguem os limites do provedor. O descadastro por link e o bloqueio de contatos descadastrados continuam ativos nas campanhas.'));
@@ -623,7 +417,6 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       current = view;
       lastData = data;
       if (view === 'overview') return overview(data);
-      if (view === 'analytics') return analytics();
       if (view === 'integrations') return integrationsView();
       if (view === 'feedback') return feedbackView();
       if (view === 'segments' || view === 'automations') return journeys.render(view, data);
@@ -635,9 +428,9 @@ export function createCrmCentralPanels({ request, onAuthError, showMessage, refr
       alive = false;
       current = '';
       lastData = null;
-      integrations = options = report = feedbackReport = null;
+      integrations = feedbackReport = null;
       feedbackLoading = feedbackFailed = false;
-      statusLoading = optionsLoading = reportLoading = statusFailed = reportFailed = optionsFailed = false;
+      statusLoading = statusFailed = false;
     },
   };
 }
