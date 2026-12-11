@@ -393,8 +393,8 @@ export class CrmCentralService {
     });
     if (!valid) invalid('Esta autorização já foi utilizada ou expirou.');
     if (error || typeof code !== 'string' || code.length > 4000 || !code.length) invalid('Autorização cancelada ou não concluída.');
-    if (!this.keyReady || !this.googleConfig.ready) unavailable('A integração do Google não está configurada.');
     const googleConfig = await this.googleClientConfig();
+    if (!this.keyReady || !googleConfig.ready) unavailable('A integração do Google não está configurada.');
     const token = await providerJson('https://oauth2.googleapis.com/token', {
       method: 'POST',
       form: {
