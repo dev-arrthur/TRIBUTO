@@ -412,6 +412,17 @@ export class CrmCentralService {
       ].join(' '), [address(profile.email), this.cipher.encrypt(token.refresh_token, 'google'), new Date()]);
       await this.store.insertAudit(connection, 'marketing.crm.integrations.google.connect', user._id, 'google');
     });
+    // Autodetect when the account has exactly one authorized property and site.
+    // Multiple accessible properties require an explicit, informed selection.
+    try {
+      const available = await this.googleOptions();
+      const property = available.properties.length === 1 ? available.properties[0].id : '';
+      const site = available.sites.length === 1 ? available.sites[0].url : '';
+      if (property || site) {
+        await this.store.pool.execute('UPDATE platform_crm_central_settings SET ga4_property=?,search_site=?,updated_at=? WHERE id=1',
+          [property,site,new Date()]);
+      }
+    } catch { /* OAuth success remains valid when analytics APIs are unavailable. */ }
     return { ok: true };
   }
 
